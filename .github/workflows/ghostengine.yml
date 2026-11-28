@@ -80,9 +80,9 @@ jobs:
         shell: bash
         run: |
           mkdir -p target
-          cargo deny list --layout crate > target/ghostengine-license-report.txt
+          cargo deny --all-features list --layout crate > target/ghostengine-license-report.txt
           set -o pipefail
-          cargo deny check licenses 2>&1 | tee target/ghostengine-license-check.log
+          cargo deny --all-features check licenses 2>&1 | tee target/ghostengine-license-check.log
 
       - name: Preserve resolved lockfile and license audit report
         if: always() && runner.os == 'Linux'
