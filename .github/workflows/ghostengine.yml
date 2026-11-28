@@ -70,6 +70,32 @@ jobs:
             cargo generate-lockfile
           fi
 
+      - name: Install pinned cargo-deny
+        if: runner.os == 'Linux'
+        run: cargo install cargo-deny --version 0.22.2 --locked
+
+      - name: Audit direct and transitive dependency licenses
+        if: runner.os == 'Linux'
+        working-directory: ghostengine
+        shell: bash
+        run: |
+          mkdir -p target
+          cargo deny list --layout crate > target/ghostengine-license-report.txt
+          set -o pipefail
+          cargo deny check licenses 2>&1 | tee target/ghostengine-license-check.log
+
+      - name: Preserve resolved lockfile and license audit report
+        if: always() && runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ghostengine-release-audit
+          path: |
+            ghostengine/Cargo.lock
+            ghostengine/target/ghostengine-license-report.txt
+            ghostengine/target/ghostengine-license-check.log
+          if-no-files-found: warn
+          retention-days: 14
+
       - name: Verify distributable crate includes documentation and license notices
         working-directory: ghostengine
         shell: bash
