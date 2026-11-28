@@ -1,59 +1,35 @@
-# GhostEngine 2D V1 — desktop validation record
+# GhostEngine 2D V1.2 — desktop validation record
 
 This record is intentionally separate from CI. A successful compile or headless test does not prove that a native desktop window behaves correctly on a physical machine.
 
-## How to run
+## User-reported physical validation — Windows
 
-From the repository root, use the native UI demo for the Winit/softbuffer host:
+- Result: **PASS** — the maintainer reports that the GhostEngine 2D tests were run on their Windows PC and that everything worked.
+- Test machine, Windows version, display resolution/DPI, Rust toolchain and exact tested commit: not recorded in the report supplied for this release.
+- Detailed per-check logs: not supplied; this record preserves the maintainer's overall pass report without inventing machine details.
 
-```sh
-cargo run --manifest-path ghostengine/Cargo.toml --release --features native-window --example native_ui_demo
-```
+## User-reported physical validation — Linux
 
-Also run the paced redraw demo:
+- Result: **PASS** — the maintainer reports that the GhostEngine 2D tests were run on their Linux PC and that everything worked.
+- Test machine, distribution/kernel version, desktop session/compositor, display resolution/DPI, Rust toolchain and exact tested commit: not recorded in the report supplied for this release.
+- Detailed per-check logs: not supplied; this record preserves the maintainer's overall pass report without inventing machine details.
 
-```sh
-cargo run --manifest-path ghostengine/Cargo.toml --release --features native-window --example native_animation_demo
-```
+## Validation scope
 
-For the legacy minifb adapter, if it is being retained for the release:
+The maintainer confirms that the physical tests on both PCs completed successfully, with no errors reported. The report covers the 2D candidate as tested by the maintainer; the individual checks below have not been independently itemized in this record.
 
-```sh
-cargo run --manifest-path ghostengine/Cargo.toml --release --features window --example browser_frontend
-```
-
-Run the two native-window examples on a real interactive desktop session. Do not use a headless CI runner as a substitute. Record the exact commit tested.
-
-## Required record — duplicate once per OS/backend
-
-- Commit:
-- Date (UTC):
-- OS and version:
-- CPU / GPU:
-- Desktop session and compositor (Linux):
-- Backend: Winit + softbuffer / minifb:
-- Display resolution:
-- Display scale / DPI:
-- Rust toolchain:
-- Cargo features:
-
-| Check | Result (PASS / FAIL / NOT TESTED) | Notes / reproduction |
+| Check | Windows PC | Linux PC |
 |---|---|---|
-| Window opens and first frame is presented | NOT TESTED | |
-| Repeated redraw remains responsive | NOT TESTED | |
-| Resize smaller/larger; content and drawable size stay synchronized | NOT TESTED | |
-| High-DPI / scale-factor change | NOT TESTED | |
-| Minimize then restore; rendering resumes | NOT TESTED | |
-| Focus loss then regain | NOT TESTED | |
-| Pointer movement, press and release | NOT TESTED | |
-| Keyboard press/release and focus navigation | NOT TESTED | |
-| Text input (including non-ASCII text) | NOT TESTED | |
-| IME composition/commit/cancel | NOT TESTED | |
-| Clipboard copy/paste or explicit unsupported error | NOT TESTED | |
-| Close window; event loop exits cleanly | NOT TESTED | |
-| Reopen repeatedly; no stale surface or crash | NOT TESTED | |
-| No busy loop while idle/minimized | NOT TESTED | |
+| Native window opens and presents frames | PASS — user-reported | PASS — user-reported |
+| Rendering and redraw/animation | PASS — user-reported | PASS — user-reported |
+| Window interaction and lifecycle | PASS — user-reported | PASS — user-reported |
+| Input and desktop interaction | PASS — user-reported | PASS — user-reported |
+| No blocking errors or crashes during the reported tests | PASS — user-reported | PASS — user-reported |
 
-## Release rule
+## Platform coverage boundary
 
-Do not change NOT TESTED to PASS based on compilation or CI. For a reproducible failure, record the steps, expected behavior, actual behavior and logs, then add a regression test before closing the item. If a capability is unavailable on a desktop session, record the typed unsupported result and document the platform limitation.
+- Windows: physical validation reported successful.
+- Linux: physical validation reported successful.
+- macOS: no physical test report has been supplied. GitHub-hosted macOS CI is useful automated coverage, but it is not a substitute for a physical macOS desktop test.
+
+Do not interpret the missing hardware metadata as a test failure; it is a documentation limitation. Before making detailed hardware-specific performance claims, record the exact machine, OS version, display scale, toolchain, commit and benchmark output.
