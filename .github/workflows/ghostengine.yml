@@ -62,6 +62,14 @@ jobs:
           RUSTDOCFLAGS: -D warnings
         run: cargo doc --workspace --all-features --no-deps
 
+      - name: Generate a CI lockfile when the repository does not track one
+        working-directory: ghostengine
+        shell: bash
+        run: |
+          if [ ! -f Cargo.lock ]; then
+            cargo generate-lockfile
+          fi
+
       - name: Verify distributable crate includes documentation and license notices
         working-directory: ghostengine
         shell: bash
@@ -78,6 +86,51 @@ jobs:
       - name: Build the packaged crate
         working-directory: ghostengine
         run: cargo package -p ghostengine --locked
+
+      - name: Smoke-test the packaged crate from an independent Cargo project
+        working-directory: ghostengine
+        shell: bash
+        run: |
+          package_dir="${RUNNER_TEMP}/ghostengine-packaged-crate"
+          consumer_dir="${RUNNER_TEMP}/ghostengine-consumer"
+          mkdir -p "$package_dir" "$consumer_dir/src"
+          archive="$(find target/package -maxdepth 1 -type f -name 'ghostengine-*.crate' -print -quit)"
+          if [ -z "$archive" ]; then
+            echo "cargo package did not produce a ghostengine .crate archive"
+            exit 1
+          fi
+          tar -xzf "$archive" -C "$package_dir"
+          crate_dir="$(find "$package_dir" -mindepth 1 -maxdepth 1 -type d -name 'ghostengine-*' -print -quit)"
+          if [ -z "$crate_dir" ]; then
+            echo "Could not locate the extracted GhostEngine package"
+            exit 1
+          fi
+          cat > "$consumer_dir/Cargo.toml" <<EOF
+          [package]
+          name = "ghostengine-consumer-smoke"
+          version = "0.1.0"
+          edition = "2021"
+
+          [dependencies]
+          ghostengine = { path = "$crate_dir" }
+          EOF
+          cat > "$consumer_dir/src/main.rs" <<'EOF'
+          use ghostengine::rasterizer::fill_rect;
+          use ghostengine::{Color, Framebuffer, Rect};
+
+          fn main() -> Result<(), Box<dyn std::error::Error>> {
+              let mut framebuffer = Framebuffer::new(16, 16, Color::BLACK)?;
+              fill_rect(
+                  &mut framebuffer,
+                  Rect::new(2, 3, 5, 4),
+                  Color::rgb(20, 120, 220),
+              );
+              assert_eq!(framebuffer.pixels()[3 * 16 + 2], Color::rgb(20, 120, 220));
+              assert_eq!(framebuffer.pixels()[0], Color::BLACK);
+              Ok(())
+          }
+          EOF
+          cargo run --manifest-path "$consumer_dir/Cargo.toml" --locked
 
       - name: Test scalar fallback without automatic parallel selection
         working-directory: ghostengine
