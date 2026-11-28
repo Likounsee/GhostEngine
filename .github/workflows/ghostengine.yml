@@ -3,6 +3,12 @@ name: GhostEngine CI
 on:
   push:
     branches: [GhostEngine]
+    # CI-generated lockfiles and audit notices must not cancel the run that produced them.
+    # A later source/docs commit still runs the full matrix against the updated branch.
+    paths-ignore:
+      - 'ghostengine/Cargo.lock'
+      - 'ghostengine/crates/ghostengine/THIRD_PARTY_LICENSES.md'
+      - 'docs/DEPENDENCY_LICENSE_AUDIT.txt'
   pull_request:
     branches: [GhostEngine]
 
