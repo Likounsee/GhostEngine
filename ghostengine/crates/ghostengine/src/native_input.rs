@@ -33,7 +33,7 @@ pub struct NativeInputAdapter {
     super_down: bool,
     alt_down: bool,
     escape_down: bool,
-    ime_enabled: bool,
+    ime_composing: bool,
     left_click_tracker: ClickTracker,
 }
 
@@ -104,17 +104,23 @@ impl NativeInputAdapter {
                 self.process_keyboard_event(event);
             }
             WindowEvent::Ime(ime_event) => match ime_event {
-                Ime::Enabled => self.ime_enabled = true,
-                Ime::Preedit(text, _) => self
-                    .frame
-                    .text_events
-                    .push(TextInputEvent::CompositionUpdate(text.clone())),
-                Ime::Commit(text) => self
-                    .frame
-                    .text_events
-                    .push(TextInputEvent::CompositionCommit(text.clone())),
+                // Enabling IME only makes composition available; it does not mean
+                // that every subsequent key press belongs to an active composition.
+                Ime::Enabled => {}
+                Ime::Preedit(text, _) => {
+                    self.ime_composing = !text.is_empty();
+                    self.frame
+                        .text_events
+                        .push(TextInputEvent::CompositionUpdate(text.clone()));
+                }
+                Ime::Commit(text) => {
+                    self.ime_composing = false;
+                    self.frame
+                        .text_events
+                        .push(TextInputEvent::CompositionCommit(text.clone()));
+                }
                 Ime::Disabled => {
-                    self.ime_enabled = false;
+                    self.ime_composing = false;
                     self.frame
                         .text_events
                         .push(TextInputEvent::CompositionCancel);
@@ -130,7 +136,7 @@ impl NativeInputAdapter {
                 self.super_down = false;
                 self.alt_down = false;
                 self.escape_down = false;
-                self.ime_enabled = false;
+                self.ime_composing = false;
                 self.left_click_tracker = ClickTracker::default();
 
                 // Discard key, pointer and text edges accumulated before focus
@@ -224,10 +230,12 @@ impl NativeInputAdapter {
         // platform backends; inserting that value renders as an unknown glyph.
         let is_text_key = accepts_text(&event.logical_key);
         if is_text_key
-            && !self.ime_enabled
-            && !self.control_down
-            && !self.super_down
-            && !self.alt_down
+            && should_insert_key_text(
+                self.ime_composing,
+                self.control_down,
+                self.super_down,
+                self.alt_down,
+            )
         {
             if let Some(text) = event.text.as_deref().and_then(insertable_text) {
                 self.frame.text_events.push(TextInputEvent::Insert(text));
@@ -276,6 +284,17 @@ fn apply_logical_key(key: &Key, control: bool, input: &mut InputState) {
 
 fn accepts_text(key: &Key) -> bool {
     matches!(key, Key::Character(_) | Key::Named(NamedKey::Space))
+}
+
+/// Allows ordinary key text whenever no IME composition is actively in progress.
+/// Merely enabling the platform IME must not suppress normal Latin keyboard input.
+fn should_insert_key_text(
+    ime_composing: bool,
+    control_down: bool,
+    super_down: bool,
+    alt_down: bool,
+) -> bool {
+    !ime_composing && !control_down && !super_down && !alt_down
 }
 
 /// Removes control characters from native text and rejects empty insertions.
@@ -658,7 +677,7 @@ mod tests {
 
         let mut adapter = NativeInputAdapter::new();
         adapter.process_window_event(&WindowEvent::Ime(Ime::Enabled));
-        assert!(adapter.ime_enabled);
+        assert!(!adapter.ime_composing);
 
         adapter.process_window_event(&WindowEvent::Ime(Ime::Preedit("に".to_owned(), None)));
         adapter.process_window_event(&WindowEvent::Ime(Ime::Commit("日本".to_owned())));
@@ -672,15 +691,49 @@ mod tests {
         );
 
         // Taking a frame consumes composition updates but does not disable IME.
-        assert!(adapter.ime_enabled);
+        assert!(!adapter.ime_composing);
         assert!(adapter.take_frame().text_events.is_empty());
 
         adapter.process_window_event(&WindowEvent::Ime(Ime::Disabled));
-        assert!(!adapter.ime_enabled);
+        assert!(!adapter.ime_composing);
         assert_eq!(
             adapter.take_frame().text_events,
             vec![TextInputEvent::CompositionCancel]
         );
+    }
+
+    #[test]
+    fn enabling_ime_does_not_block_ordinary_keyboard_text() {
+        use winit::event::{Ime, WindowEvent};
+
+        let mut adapter = NativeInputAdapter::new();
+        adapter.process_window_event(&WindowEvent::Ime(Ime::Enabled));
+
+        assert!(super::should_insert_key_text(
+            adapter.ime_composing,
+            false,
+            false,
+            false,
+        ));
+
+        adapter.process_window_event(&WindowEvent::Ime(Ime::Preedit(
+            "かな".to_owned(),
+            None,
+        )));
+        assert!(!super::should_insert_key_text(
+            adapter.ime_composing,
+            false,
+            false,
+            false,
+        ));
+
+        adapter.process_window_event(&WindowEvent::Ime(Ime::Commit("仮名".to_owned())));
+        assert!(super::should_insert_key_text(
+            adapter.ime_composing,
+            false,
+            false,
+            false,
+        ));
     }
 
     #[test]
@@ -694,7 +747,7 @@ mod tests {
 
         let frame = adapter.take_frame();
         assert_eq!(frame.text_events, vec![TextInputEvent::CompositionCancel]);
-        assert!(!adapter.ime_enabled);
+        assert!(!adapter.ime_composing);
         assert!(adapter.take_frame().text_events.is_empty());
     }
 
@@ -755,7 +808,7 @@ mod tests {
         );
         adapter.left_mouse_down = true;
         adapter.right_mouse_down = true;
-        adapter.ime_enabled = true;
+        adapter.ime_composing = true;
 
         adapter.process_window_event(&WindowEvent::Focused(false));
 
@@ -767,7 +820,7 @@ mod tests {
         assert!(!frame.left_mouse_down);
         assert!(!frame.right_mouse_down);
         assert!(frame.left_mouse_released);
-        assert!(!adapter.ime_enabled);
+        assert!(!adapter.ime_composing);
         assert!(frame
             .text_events
             .contains(&TextInputEvent::CompositionCancel));
