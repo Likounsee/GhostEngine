@@ -5,7 +5,7 @@ This checklist is the final gate for a versioned 2D V1 release. It deliberately 
 ## 1. Source and automated validation
 
 - [x] Record the previously validated 2D baseline commit `64cae9212bd5872e174137b24db0d277e57bef00` and its historical green CI run `46181055239` (Windows, Linux, macOS; Rust 1.87).
-- [ ] Validate the current release candidate commit `8152991140fd934ec0fe810470ba141f415bfe48` with a completed, green GitHub Actions run on Windows, Linux and macOS using the latest stable Rust; retain the separate Rust 1.87 MSRV compatibility job.
+- [ ] Validate the exact current release-candidate HEAD with a completed, green GitHub Actions run on Windows, Linux and macOS using the latest stable Rust; retain the separate Rust 1.87 MSRV compatibility job. Record the final SHA only after that run completes, so this checklist does not point at a stale commit.
 - [ ] Confirm formatting, Clippy with warnings denied and public API docs with warnings denied on the current release candidate.
 - [ ] Confirm scalar fallback, SIMD, parallel rendering, native-input, native-window and all-feature test configurations on the current release candidate.
 - [ ] Confirm all headless examples, image decoding/mipmap showcase, Amethys integration and all 18 scripted PNG frames pass on the current release candidate.
@@ -42,7 +42,7 @@ This checklist is the final gate for a versioned 2D V1 release. It deliberately 
 - [x] Verify headless example commands and required Cargo features in CI; interactive native examples have been physically tested on Windows and Linux per maintainer report.
 - [x] Document physical Windows/Linux test outcomes and the absence of a physical macOS report.
 - [ ] Review direct and transitive dependency licenses from the exact resolved release dependency graph; preserve the audit output and include required notices in the release archive.
-- [ ] Add and preserve the exact `ghostengine/Cargo.lock` used for the release candidate. The repository currently does not track this lockfile; CI generates one when absent, which is not yet a reproducible committed release lock.
+- [x] Add and preserve the exact `ghostengine/Cargo.lock` used for the release candidate. The lockfile is now tracked in the `GhostEngine` branch; the final green CI run must validate it with `--locked`.
 - [x] Verify bundled font/image fixtures are clearly identified as test assets and their licenses/attributions are included.
 - [x] Review README, FEATURES, ARCHITECTURE, API docs and migration guidance for consistency.
 - [x] Confirm MIT and Apache-2.0 license files are present.
