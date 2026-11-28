@@ -5,6 +5,8 @@ include-build = true
 allow = [
   "Apache-2.0",
   "MIT",
+  "BSD-3-Clause",
+  "ISC",
   "Zlib",
   "Unicode-3.0",
   "BSL-1.0",
