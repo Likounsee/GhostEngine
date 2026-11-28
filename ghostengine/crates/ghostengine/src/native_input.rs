@@ -716,10 +716,7 @@ mod tests {
             false,
         ));
 
-        adapter.process_window_event(&WindowEvent::Ime(Ime::Preedit(
-            "かな".to_owned(),
-            None,
-        )));
+        adapter.process_window_event(&WindowEvent::Ime(Ime::Preedit("かな".to_owned(), None)));
         assert!(!super::should_insert_key_text(
             adapter.ime_composing,
             false,
