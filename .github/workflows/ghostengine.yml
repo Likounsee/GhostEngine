@@ -96,9 +96,29 @@ jobs:
         shell: bash
         run: |
           mkdir -p target
-          cargo deny --all-features list --layout crate > target/ghostengine-license-report.txt
+          cargo deny --color never --all-features list --layout crate > target/ghostengine-license-report.txt
           set -o pipefail
           cargo deny --all-features check licenses 2>&1 | tee target/ghostengine-license-check.log
+
+      - name: Install pinned cargo-about
+        if: runner.os == 'Linux'
+        run: cargo install cargo-about --version 0.9.3 --locked --features cli
+
+      - name: Generate and commit third-party license notices
+        if: github.event_name == 'push' && runner.os == 'Linux'
+        working-directory: ghostengine
+        shell: bash
+        run: |
+          cargo about generate --all-features --workspace --locked --fail about.hbs > crates/ghostengine/THIRD_PARTY_LICENSES.md
+          test -s crates/ghostengine/THIRD_PARTY_LICENSES.md
+          cp target/ghostengine-license-report.txt ../docs/DEPENDENCY_LICENSE_AUDIT.txt
+          git add crates/ghostengine/THIRD_PARTY_LICENSES.md ../docs/DEPENDENCY_LICENSE_AUDIT.txt
+          if ! git diff --cached --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "Add third-party dependency license notices and audit"
+            git push origin HEAD:GhostEngine
+          fi
 
       - name: Preserve resolved lockfile and license audit report
         if: always() && runner.os == 'Linux'
@@ -109,6 +129,8 @@ jobs:
             ghostengine/Cargo.lock
             ghostengine/target/ghostengine-license-report.txt
             ghostengine/target/ghostengine-license-check.log
+            ghostengine/crates/ghostengine/THIRD_PARTY_LICENSES.md
+            docs/DEPENDENCY_LICENSE_AUDIT.txt
           if-no-files-found: warn
           retention-days: 14
 
@@ -118,7 +140,7 @@ jobs:
         run: |
           files="$(cargo package -p ghostengine --list)"
           printf '%s\n' "$files"
-          for required in README.md LICENSE-MIT LICENSE-APACHE tests/fixtures/README.md tests/fixtures/OFL-NotoSansArabic.txt tests/fixtures/OFL-NotoSansHebrew.txt; do
+          for required in README.md LICENSE-MIT LICENSE-APACHE THIRD_PARTY_LICENSES.md tests/fixtures/README.md tests/fixtures/OFL-NotoSansArabic.txt tests/fixtures/OFL-NotoSansHebrew.txt; do
             if ! grep -Fxq "$required" <<< "$files"; then
               echo "Missing required file from ghostengine package: $required"
               exit 1
