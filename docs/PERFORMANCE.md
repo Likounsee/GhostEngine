@@ -262,3 +262,17 @@ rectangle-outline geometry, so the retained-memory figure covers all prepared
 vector commands rather than fills alone. The repeated-frame CPU benchmark
 already exercises regular and antialiased display-list strokes through the
 persistent renderer workspace.
+
+
+## Physical desktop validation status — 2026-11-28
+
+The maintainer has confirmed that the 2D test suite and interactive checks completed
+successfully on their physical Windows and Linux PCs, with no errors reported.
+This is a functional validation result, not a quantitative performance benchmark.
+
+No benchmark output, hardware identifiers, OS versions, resolution/scale settings,
+or exact tested commit were included in that confirmation. Therefore no physical
+FPS, frame-time, throughput, or memory figures are claimed here. The CI benchmark
+tables above remain virtual-runner diagnostics only. A reproducible physical
+performance baseline is still outstanding for Windows and Linux; no physical
+macOS benchmark has been reported.
