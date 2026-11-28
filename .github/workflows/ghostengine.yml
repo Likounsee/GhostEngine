@@ -106,6 +106,8 @@ jobs:
             echo "Could not locate the extracted GhostEngine package"
             exit 1
           fi
+          # TOML paths must use forward slashes on Windows; Git Bash returns backslashes here.
+          crate_path="$(cygpath -m "$crate_dir")"
           cat > "$consumer_dir/Cargo.toml" <<EOF
           [package]
           name = "ghostengine-consumer-smoke"
@@ -113,7 +115,7 @@ jobs:
           edition = "2021"
 
           [dependencies]
-          ghostengine = { path = "$crate_dir" }
+          ghostengine = { path = "$crate_path" }
           EOF
           cat > "$consumer_dir/src/main.rs" <<'EOF'
           use ghostengine::rasterizer::fill_rect;
