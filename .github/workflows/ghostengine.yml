@@ -91,8 +91,9 @@ jobs:
         working-directory: ghostengine
         shell: bash
         run: |
-          package_dir="${RUNNER_TEMP}/ghostengine-packaged-crate"
-          consumer_dir="${RUNNER_TEMP}/ghostengine-consumer"
+          temp_root="$(mktemp -d)"
+          package_dir="$temp_root/package"
+          consumer_dir="$temp_root/consumer"
           mkdir -p "$package_dir" "$consumer_dir/src"
           archive="$(find target/package -maxdepth 1 -type f -name 'ghostengine-*.crate' -print -quit)"
           if [ -z "$archive" ]; then
