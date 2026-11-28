@@ -39,6 +39,7 @@ CI compilation is not a substitute for physical desktop testing. If a capability
 - [x] Verify headless example commands and required Cargo features in CI; interactive native examples still need desktop runs.
 - [ ] Document supported capabilities and known per-platform limitations from actual physical validation.
 - [ ] Review dependency licenses and transitive notices from the exact release lockfile; include required notices in the release archive.
+- [ ] Preserve the resolved lockfile used for the release candidate so the dependency graph audited is reproducible.
 - [x] Verify bundled font/image fixtures are clearly identified as test assets and their licenses/attributions are included.
 - [x] Review README, FEATURES, ARCHITECTURE, API docs and migration guidance for consistency.
 - [x] Confirm MIT and Apache-2.0 license files are present.
@@ -52,6 +53,7 @@ For a dependency-license audit, run from `ghostengine/` with a current Rust tool
 - [ ] Run `cargo package --workspace --list` and inspect the package contents.
 - [ ] Run `cargo package --workspace --locked` and resolve missing files/metadata.
 - [ ] Build and test the packaged crate, not only the repository workspace.
+- [ ] Build and run the packaged `.crate` from an independent Cargo consumer project.
 - [ ] Tag the exact validated commit and publish the source/archive with release notes and notices.
 
 ## Current boundary
