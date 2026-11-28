@@ -43,7 +43,7 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Install stable Rust
+      - name: Install latest stable Rust
         uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -70,6 +70,14 @@ jobs:
             cargo generate-lockfile
           fi
 
+      - name: Generate a CI lockfile when the repository does not track one
+        working-directory: ghostengine
+        shell: bash
+        run: |
+          if [ ! -f Cargo.lock ]; then
+            cargo generate-lockfile
+          fi
+
       - name: Verify distributable crate includes documentation and license notices
         working-directory: ghostengine
         shell: bash
@@ -86,6 +94,59 @@ jobs:
       - name: Build the packaged crate
         working-directory: ghostengine
         run: cargo package -p ghostengine --locked
+
+      - name: Smoke-test the packaged crate from an independent Cargo project
+        working-directory: ghostengine
+        shell: bash
+        run: |
+          temp_root="$(mktemp -d)"
+          package_dir="$temp_root/package"
+          consumer_dir="$temp_root/consumer"
+          mkdir -p "$package_dir" "$consumer_dir/src"
+          archive="$(find target/package -maxdepth 1 -type f -name 'ghostengine-*.crate' -print -quit)"
+          if [ -z "$archive" ]; then
+            echo "cargo package did not produce a ghostengine .crate archive"
+            exit 1
+          fi
+          tar -xzf "$archive" -C "$package_dir"
+          crate_dir="$(find "$package_dir" -mindepth 1 -maxdepth 1 -type d -name 'ghostengine-*' -print -quit)"
+          if [ -z "$crate_dir" ]; then
+            echo "Could not locate the extracted GhostEngine package"
+            exit 1
+          fi
+          # Git Bash on Windows needs drive-letter paths; Unix shells already
+          # produce Cargo-compatible absolute paths.
+          if command -v cygpath >/dev/null 2>&1; then
+            crate_path="$(cygpath -m "$crate_dir")"
+          else
+            crate_path="$crate_dir"
+          fi
+          cat > "$consumer_dir/Cargo.toml" <<EOF
+          [package]
+          name = "ghostengine-consumer-smoke"
+          version = "0.1.0"
+          edition = "2021"
+
+          [dependencies]
+          ghostengine = { path = "$crate_path" }
+          EOF
+          cat > "$consumer_dir/src/main.rs" <<'EOF'
+          use ghostengine::rasterizer::fill_rect;
+          use ghostengine::{Color, Framebuffer, Rect};
+
+          fn main() -> Result<(), Box<dyn std::error::Error>> {
+              let mut framebuffer = Framebuffer::new(16, 16, Color::BLACK)?;
+              fill_rect(
+                  &mut framebuffer,
+                  Rect::new(2, 3, 5, 4),
+                  Color::rgb(20, 120, 220),
+              );
+              assert_eq!(framebuffer.pixels()[3 * 16 + 2], Color::rgb(20, 120, 220));
+              assert_eq!(framebuffer.pixels()[0], Color::BLACK);
+              Ok(())
+          }
+          EOF
+          cargo run --manifest-path "$consumer_dir/Cargo.toml"
 
       - name: Smoke-test the packaged crate from an independent Cargo project
         working-directory: ghostengine
