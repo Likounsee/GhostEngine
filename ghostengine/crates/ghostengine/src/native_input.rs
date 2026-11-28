@@ -690,7 +690,7 @@ mod tests {
             ]
         );
 
-        // Taking a frame consumes composition updates but does not disable IME.
+        // A committed composition leaves ordinary keyboard text enabled.
         assert!(!adapter.ime_composing);
         assert!(adapter.take_frame().text_events.is_empty());
 
