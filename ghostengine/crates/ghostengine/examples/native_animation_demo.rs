@@ -4,14 +4,18 @@
 
 use ghostengine::rasterizer::{draw_circle, fill_rect};
 use ghostengine::{Color, HostEvent, HostRunControl, NativeWindowSurface, Point, Rect};
-use std::{error::Error, time::Duration};
+use std::{
+    error::Error,
+    time::{Duration, Instant},
+};
 
 const WIDTH: u32 = 800;
 const HEIGHT: u32 = 480;
 const FRAME_INTERVAL: Duration = Duration::from_millis(16);
+const RECTANGLE_SPEED_PX_PER_SECOND: f64 = 250.0;
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let mut frame = 0_u32;
+    let animation_start = Instant::now();
 
     NativeWindowSurface::run_with_host_events_control(
         "GhostEngine — native animation",
@@ -27,7 +31,11 @@ fn main() -> Result<(), Box<dyn Error>> {
 
             framebuffer.clear(Color::rgb(16, 20, 30));
             let travel = framebuffer.width().saturating_sub(96).max(1);
-            let x = frame.wrapping_mul(4) % travel;
+            // Derive position from elapsed time, not callback count: native
+            // input events can request extra redraws on some platforms.
+            let elapsed_seconds = animation_start.elapsed().as_secs_f64();
+            let distance = (elapsed_seconds * RECTANGLE_SPEED_PX_PER_SECOND) as u64;
+            let x = (distance % u64::from(travel)) as u32;
             let center_y = framebuffer.height() / 2;
             fill_rect(
                 framebuffer,
@@ -44,7 +52,6 @@ fn main() -> Result<(), Box<dyn Error>> {
                 Color::rgb(245, 185, 75),
             );
 
-            frame = frame.wrapping_add(1);
             HostRunControl::RedrawAfter(FRAME_INTERVAL)
         },
     )?;
