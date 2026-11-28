@@ -1,16 +1,16 @@
-# GhostEngine 2D V1 — release checklist
+# GhostEngine 2D V1.2 — release checklist
 
 This checklist is the final gate for a versioned 2D V1 release. It deliberately excludes GPU acceleration, 3D and consumer-application migration (including Amethys Launcher).
 
 ## 1. Source and automated validation
 
-- [x] Freeze code candidate commit `64cae9212bd5872e174137b24db0d277e57bef00` and record its full SHA.
-- [x] Obtain a completed, green GitHub Actions matrix for that exact SHA on Windows, Linux and macOS (run `46181055239`); Rust 1.87 also passes.
-- [x] Confirm formatting, Clippy with warnings denied and public API docs with warnings denied.
-- [x] Confirm scalar fallback, SIMD, parallel rendering, native-input, native-window and all-feature test configurations.
-- [x] Confirm all headless examples, image decoding/mipmap showcase, Amethys integration and all 18 scripted PNG frames pass on Windows, Linux and macOS.
-- [x] Confirm no known critical correctness, memory-safety, lifecycle or input defects remain in the audited source and automated tests; physical desktop validation remains open.
+- [x] Record the previously validated 2D baseline commit `64cae9212bd5872e174137b24db0d277e57bef00` and its historical green CI run `46181055239` (Windows, Linux, macOS; Rust 1.87).
+- [ ] Validate the current release candidate commit `bf19febb99771f9c66609b7dda92ee0d0d7ef578` with a completed, green GitHub Actions run on Windows, Linux and macOS using the latest stable Rust; retain the separate Rust 1.87 MSRV compatibility job.
+- [ ] Confirm formatting, Clippy with warnings denied and public API docs with warnings denied on the current release candidate.
+- [ ] Confirm scalar fallback, SIMD, parallel rendering, native-input, native-window and all-feature test configurations on the current release candidate.
+- [ ] Confirm all headless examples, image decoding/mipmap showcase, Amethys integration and all 18 scripted PNG frames pass on the current release candidate.
 - [x] Review the public API for accidental unstable/internal exports and document intentional compatibility limits.
+- [ ] Reconfirm no known critical correctness, memory-safety, lifecycle or input defects remain after the release-preparation changes; physical desktop validation remains open.
 
 ## 2. Real desktop validation (required)
 
