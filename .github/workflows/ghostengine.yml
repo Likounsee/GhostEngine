@@ -130,7 +130,7 @@ jobs:
               Ok(())
           }
           EOF
-          cargo run --manifest-path "$consumer_dir/Cargo.toml" --locked
+          cargo run --manifest-path "$consumer_dir/Cargo.toml"
 
       - name: Test scalar fallback without automatic parallel selection
         working-directory: ghostengine
