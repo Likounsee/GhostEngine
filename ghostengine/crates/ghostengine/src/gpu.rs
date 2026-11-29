@@ -237,13 +237,25 @@ impl GpuRectInstance {
 /// Errors returned while creating or using a GPU render target.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GpuRenderError {
-    InvalidDimensions { width: u32, height: u32 },
-    DimensionsExceedDeviceLimit { width: u32, height: u32, limit: u32 },
+    InvalidDimensions {
+        width: u32,
+        height: u32,
+    },
+    DimensionsExceedDeviceLimit {
+        width: u32,
+        height: u32,
+        limit: u32,
+    },
     InvalidRectangle,
     InvalidColor,
-    AllocationFailed { requested_bytes: usize },
+    AllocationFailed {
+        requested_bytes: usize,
+    },
     UnsupportedDisplayListCommand,
-    BatchTooLarge { requested_bytes: u64, limit_bytes: u64 },
+    BatchTooLarge {
+        requested_bytes: u64,
+        limit_bytes: u64,
+    },
 }
 
 impl fmt::Display for GpuRenderError {
@@ -673,9 +685,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         self.context._queue.submit(Some(encoder.finish()));
         Ok(())
     }
-
 }
-
 
 #[cfg(test)]
 mod tests {
