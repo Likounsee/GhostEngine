@@ -26,12 +26,12 @@ decoders; applications can also decode images themselves and create textures.
 
 ```rust
 use ghostengine::{
-    Color, HostEvent, HostRunControl, NativeWindowSurface,
+    Color, DesktopHost, HostEvent, HostRunControl,
 };
 use std::time::Duration;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    NativeWindowSurface::run_with_host_events_control(
+    DesktopHost::run_with_host_events_control(
         "My application",
         1280,
         720,
