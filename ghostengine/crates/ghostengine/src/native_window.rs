@@ -303,7 +303,7 @@ where
     }
 
     fn present(&mut self) -> Result<(), NativeWindowError> {
-    crate::profile_scope!("native_window::present");
+    let _profile_scope = crate::profile_scope!("native_window::present");
         // A minimized window can have a zero-sized drawable. Keep the last
         // framebuffer, but do not ask softbuffer to present into an unavailable
         // surface; the next non-zero resize will resume normal presentation.
