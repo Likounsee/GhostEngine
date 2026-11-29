@@ -1,7 +1,8 @@
 #![forbid(unsafe_code)]
 
-//! GhostEngine's backend-independent foundations and CPU rendering primitives.
-//! The crate intentionally has no graphics API or platform dependencies.
+//! GhostEngine's backend-independent CPU renderer and common application API.
+//! The renderer core has no direct operating-system or graphics-API dependency.
+//! Optional host features provide cross-platform window, input and presentation adapters.
 
 pub mod cached_layer;
 pub mod prelude;
