@@ -960,7 +960,7 @@ pub fn fill_path_non_zero_aa(
     color: Color,
     tolerance: f32,
 ) -> Result<(), PathError> {
-    crate::profile_scope!("path::fill_path_non_zero_aa");
+    let _profile_scope = crate::profile_scope!("path::fill_path_non_zero_aa");
     fill_transformed_path_non_zero_aa_clipped(
         target,
         path,
