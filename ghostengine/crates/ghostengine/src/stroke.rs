@@ -84,10 +84,8 @@ pub struct StrokeScratch {
     joins: Vec<PreparedJoin>,
     row_segments_x: Vec<StrokeSegment>,
     row_joins_x: Vec<PreparedJoin>,
-    pixel_segments: Vec<usize>,
-    // Store indices into the row's stable candidate list instead of copying
-    // large prepared segment records for every pixel's active set.
-    pixel_joins: Vec<usize>,
+    pixel_segments: Vec<StrokeSegment>,
+    pixel_joins: Vec<PreparedJoin>,
     flattened: FlattenedPath,
     transformed: FlattenedPath,
     // Source-over lookup tables are expensive to rebuild and often reused for
@@ -170,12 +168,12 @@ impl StrokeScratch {
             .saturating_add(
                 self.pixel_segments
                     .capacity()
-                    .saturating_mul(core::mem::size_of::<usize>()),
+                    .saturating_mul(core::mem::size_of::<StrokeSegment>()),
             )
             .saturating_add(
                 self.pixel_joins
                     .capacity()
-                    .saturating_mul(core::mem::size_of::<usize>()),
+                    .saturating_mul(core::mem::size_of::<PreparedJoin>()),
             )
             .saturating_add(self.flattened.allocated_bytes())
             .saturating_add(self.transformed.allocated_bytes())
@@ -919,7 +917,7 @@ fn stroke_prepared_path_impl_rows(
                     while next_pixel_segment < row_segments_x.len()
                         && row_segments_x[next_pixel_segment].min_x <= sample_right
                     {
-                        pixel_segments.push(next_pixel_segment);
+                        pixel_segments.push(row_segments_x[next_pixel_segment]);
                         next_pixel_segment += 1;
                     }
                     // Candidate order is irrelevant during coverage tests. Remove
@@ -927,7 +925,7 @@ fn stroke_prepared_path_impl_rows(
                     // does not shift the remaining candidates on every pixel.
                     let mut segment_index = 0;
                     while segment_index < pixel_segments.len() {
-                        if row_segments_x[pixel_segments[segment_index]].max_x < sample_left {
+                        if pixel_segments[segment_index].max_x < sample_left {
                             pixel_segments.swap_remove(segment_index);
                         } else {
                             segment_index += 1;
@@ -937,12 +935,12 @@ fn stroke_prepared_path_impl_rows(
                     while next_pixel_join < row_joins_x.len()
                         && row_joins_x[next_pixel_join].min_x <= sample_right
                     {
-                        pixel_joins.push(next_pixel_join);
+                        pixel_joins.push(row_joins_x[next_pixel_join]);
                         next_pixel_join += 1;
                     }
                     let mut join_index = 0;
                     while join_index < pixel_joins.len() {
-                        if row_joins_x[pixel_joins[join_index]].max_x < sample_left {
+                        if pixel_joins[join_index].max_x < sample_left {
                             pixel_joins.swap_remove(join_index);
                         } else {
                             join_index += 1;
@@ -978,8 +976,7 @@ fn stroke_prepared_path_impl_rows(
                     // search and again for exact sample coverage.
                     let sample_x = SAMPLE_OFFSETS.map(|offset| x as f32 + offset);
                     let mut covered_mask = 0_u16;
-                    for &segment_index in pixel_segments.iter() {
-                        let segment = &row_segments_x[segment_index];
+                    for segment in pixel_segments.iter() {
                         if segment.fully_covers_pixel(x, y, radius_squared) {
                             covered_mask = u16::MAX;
                             break;
@@ -1005,8 +1002,7 @@ fn stroke_prepared_path_impl_rows(
                     }
 
                     if covered_mask != u16::MAX {
-                        for &join_index in pixel_joins.iter() {
-                            let join = &row_joins_x[join_index];
+                        for join in pixel_joins.iter() {
                             let mut remaining = !covered_mask;
                             while remaining != 0 {
                                 let sample_index = remaining.trailing_zeros() as usize;
