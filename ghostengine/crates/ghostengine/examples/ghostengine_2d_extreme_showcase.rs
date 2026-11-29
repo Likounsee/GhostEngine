@@ -12,8 +12,8 @@ use ghostengine::rasterizer::{
 };
 use ghostengine::{
     draw_text, fill_path_non_zero_aa, stroke_path_aa, Color, FontFace, Gradient, GradientStop,
-    HostEvent, HostRunControl, NativeWindowSurface, Path, Point, Rect, StrokeCap, StrokeJoin,
-    StrokeStyle, Vector,
+    DisplayList, DisplayListRenderer, HostEvent, HostRunControl, NativeWindowSurface, Path, Point,
+    Rect, StrokeCap, StrokeJoin, StrokeStyle, Texture, TextureFilter, Vector,
 };
 use std::{
     error::Error,
@@ -104,6 +104,46 @@ fn main() -> Result<(), Box<dyn Error>> {
     let font = find_system_font()
         .and_then(|path| std::fs::read(path).ok())
         .and_then(|bytes| FontFace::from_bytes(&bytes).ok());
+
+    // A small procedural sprite is recorded once into a retained display list.
+    // Replaying it every frame exercises texture sampling and command reuse.
+    let mut sprite_pixels = Vec::with_capacity(96 * 96);
+    for y in 0..96 {
+        for x in 0..96 {
+            let dx = x as f32 - 47.5;
+            let dy = y as f32 - 47.5;
+            let radius = dx.hypot(dy);
+            let angle = dy.atan2(dx);
+            let ring = (radius - 29.0).abs();
+            let pulse = ((angle * 8.0 + radius * 0.18).sin() * 0.5 + 0.5);
+            let alpha = if radius > 45.0 {
+                0
+            } else {
+                (35.0 + pulse * 180.0 + (1.0 - (ring / 5.0).min(1.0)) * 40.0)
+                    .clamp(0.0, 255.0) as u8
+            };
+            sprite_pixels.push(Color::rgba(
+                (45.0 + pulse * 65.0) as u8,
+                (145.0 + pulse * 80.0) as u8,
+                255,
+                alpha,
+            ));
+        }
+    }
+    let sprite = Texture::new(96, 96, sprite_pixels)
+        .map_err(|error| format!("could not create showcase sprite: {error:?}"))?;
+    let mut overlay = DisplayList::new();
+    let sprite_x = width.saturating_sub(190);
+    overlay.fill_rect(
+        Rect::new(sprite_x.saturating_sub(12), 22, 168, 126),
+        Color::rgba(7, 17, 38, 205),
+    );
+    overlay.draw_texture(
+        sprite,
+        Rect::new(sprite_x + 24, 36, 96, 96),
+        TextureFilter::Bilinear,
+    );
+    let mut overlay_renderer = DisplayListRenderer::new();
     let start = Instant::now();
     let mut last_frame = Instant::now();
     let mut frame_times = [0.0_f64; 120];
@@ -297,6 +337,9 @@ fn main() -> Result<(), Box<dyn Error>> {
                 (6.0 * scale) as u32,
                 Color::WHITE,
             );
+
+            // Replay the retained display list with a bilinear procedural texture sprite.
+            overlay_renderer.replay(&overlay, fb);
 
             // Side panels: high-contrast live telemetry over the animated scene.
             let panel_w = (260.0 * scale).clamp(210.0, 320.0) as u32;
