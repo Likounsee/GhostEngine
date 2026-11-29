@@ -28,3 +28,9 @@ pub use crate::{DesktopHost, NativeWindowError};
 pub use crate::{
     decode_texture, decode_texture_with_options, ImageDecodeError, ImageDecodeOptions,
 };
+
+#[cfg(feature = "gpu-wgpu")]
+pub use crate::gpu::{
+    GpuAdapterInfo, GpuColor, GpuContext, GpuInitError, GpuOffscreenTarget,
+    GpuPowerPreference, GpuRect, GpuRenderError, GpuRequestOptions,
+};
