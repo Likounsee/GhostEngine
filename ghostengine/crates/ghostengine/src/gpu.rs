@@ -186,6 +186,12 @@ pub struct GpuColor {
     pub alpha: f32,
 }
 
+impl From<crate::Color> for GpuColor {
+    fn from(color: crate::Color) -> Self {
+        Self::from_rgba8(color.r, color.g, color.b, color.a)
+    }
+}
+
 impl GpuColor {
     #[must_use]
     pub const fn rgba(red: f32, green: f32, blue: f32, alpha: f32) -> Self {
@@ -672,6 +678,13 @@ mod tests {
         assert!((color.green - 128.0 / 255.0).abs() < f32::EPSILON);
         assert_eq!(color.blue, 0.0);
         assert!((color.alpha - 64.0 / 255.0).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn cpu_color_converts_without_changing_straight_alpha_channels() {
+        let source = crate::Color::rgba(12, 128, 240, 96);
+        let converted = GpuColor::from(source);
+        assert_eq!(converted, GpuColor::from_rgba8(12, 128, 240, 96));
     }
 
     #[test]
