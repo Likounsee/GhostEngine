@@ -5,12 +5,14 @@
 //! one concise GhostEngine surface without learning operating-system APIs.
 
 pub use crate::{
-    CachedLayer, Color, ComponentId, ComponentTree, DisplayList, DisplayListRenderer,
-    FocusManager, FontFace, Framebuffer, FramebufferError, HostBackend, HostCapabilities,
-    HostError, HostEvent, HostPlatform, HostRunControl, HostWindowConfig, InputState,
-    Insets, LayoutDirection, LayoutItem, Path, Point, Rect, ScrollViewport, ShapedText,
-    StackLayout, StrokeStyle, SurfaceDescriptor, SurfaceError, Texture, TextureAtlas,
-    TextureCache, Transform2D, UiComponent, UiTheme, Vector,
+    CachedLayer, ClipboardAction, Color, ComponentEvents, ComponentId, ComponentKey,
+    ComponentKind, ComponentTree, ComponentTreeError, ContextMenuItem, ContextMenuShortcut,
+    DisplayList, DisplayListRenderer, FocusManager, FontFace, Framebuffer, FramebufferError,
+    HostBackend, HostCapabilities, HostError, HostEvent, HostPlatform, HostRunControl,
+    HostWindowConfig, InputState, Insets, LayoutDirection, LayoutItem, Path, PlacedComponent,
+    Point, Rect, ScrollViewport, ShapedText, StackLayout, StrokeStyle, SurfaceDescriptor,
+    SurfaceError, TextInputEvent, Texture, TextureAtlas, TextureCache, Transform2D, UiComponent,
+    UiTheme, Vector,
 };
 
 pub use crate::rasterizer::{fill_rect, fill_rect_clipped};
@@ -18,10 +20,10 @@ pub use crate::rasterizer::{fill_rect, fill_rect_clipped};
 pub use crate::{draw_text, draw_texture, HeadlessHost, HeadlessHostError};
 
 #[cfg(feature = "native-input")]
-pub use crate::{NativeClipboard, NativeClipboardError, NativeInputAdapter};
+pub use crate::{NativeClipboard, NativeClipboardError};
 
 #[cfg(feature = "native-window")]
-pub use crate::{DesktopHost, NativeWindowError, NativeWindowSurface};
+pub use crate::{DesktopHost, NativeWindowError};
 
 #[cfg(feature = "image-decoding")]
 pub use crate::{decode_texture, decode_texture_with_options, ImageDecodeError, ImageDecodeOptions};

@@ -45,7 +45,7 @@ The shared `InputState` and `ComponentTree::handle_window_input` API live in the
 The application-facing API is shared across Windows, Linux and macOS.
 Applications must not need three separate window, input or presentation code
 paths. The `native-window` feature is the current desktop path: GhostEngine's
-public `NativeWindowSurface` facade uses Winit for native event/window handling
+public `DesktopHost` facade uses Winit for native event/window handling
 and Softbuffer for CPU-framebuffer presentation. Those dependencies select
 platform implementations internally. Windows uses its native window system;
 Linux support is through Winit's supported X11/Wayland backends; macOS uses its
@@ -83,7 +83,12 @@ ownership. Real window behavior still requires validation on Windows, Linux
 The native adapter deliberately remains callback-driven: Winit owns event dispatch
 and redraw scheduling, while `HostBackend::poll_events` is a synchronous polling
 contract. These lifecycle models must not be joined by blocking, synthetic
-polling, or an adapter that hides event-loop ownership. The public host API now exposes both lifecycle models explicitly: synchronous
+polling, or an adapter that hides event-loop ownership. The recommended
+`ghostengine::prelude` exposes `DesktopHost` and normalized `HostEvent` /
+`InputState` values only. `NativeInputAdapter` remains a low-level opt-in
+helper for applications that deliberately own a separate Winit window; it is
+not needed when using `DesktopHost` and is intentionally not re-exported by
+the prelude. The public host API now exposes both lifecycle models explicitly: synchronous
 polling through `HostBackend` for headless/poll-driven hosts and callback-driven
 frame scheduling through `HostRunControl` for native event loops. Remaining host work is exact-HEAD CI and recording Linux X11/Wayland details. Windows and Linux functional tests have been reported successful. Physical macOS validation is unavailable because no Mac is available; hosted macOS CI remains required, and no physical macOS runtime claim is made.
 

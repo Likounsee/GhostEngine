@@ -8,6 +8,13 @@ Applications target one API:
 use ghostengine::prelude::{DesktopHost, HostEvent, HostRunControl};
 ```
 
+The prelude intentionally does not expose Winit types or the lower-level
+`NativeInputAdapter`. `DesktopHost` already translates native keyboard,
+pointer, text/IME and lifecycle input into `HostEvent` values. Applications
+that deliberately provide their own Winit window may opt into
+`ghostengine::NativeInputAdapter` from the crate root; this advanced path is
+not needed for normal integrations.
+
 The `native-window` Cargo feature enables the desktop adapter. The `DesktopHost`
 name is the application-facing facade; it deliberately hides native window
 handles, event types and presentation objects. Applications render through
