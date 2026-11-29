@@ -1033,7 +1033,11 @@ pub fn fill_rect_linear_gradient(
     gradient: &Gradient,
 ) {
     let _profile_scope = crate::profile_scope!("rasterizer::fill_rect_linear_gradient");
-    fill_rect_linear_gradient_with_threads(target, rect, start, end, gradient, 1);
+    // Large gradient fills are memory-bandwidth intensive. Use the same
+    // area-aware worker selection as the other parallel rectangle operations;
+    // small fills stay serial to avoid thread scheduling overhead.
+    let thread_count = parallel_thread_count_for_rect(target, rect);
+    fill_rect_linear_gradient_with_threads(target, rect, start, end, gradient, thread_count);
 }
 
 /// Fills a clipped linear gradient using safe parallel row bands.
@@ -6333,6 +6337,26 @@ mod tests {
         );
         assert_eq!(image.get_pixel(0, 0), Some(Color::rgb(223, 0, 32)));
         assert_eq!(image.get_pixel(3, 0), Some(Color::rgb(32, 0, 223)));
+    }
+
+    #[test]
+    fn linear_gradient_automatic_parallel_path_matches_serial_exactly() {
+        use super::{fill_rect_linear_gradient, fill_rect_linear_gradient_with_threads};
+        use crate::Vector;
+
+        let gradient = test_gradient();
+        let mut automatic = target(257, 193);
+        let mut serial = automatic.clone();
+        let rect = Rect::new(7, 9, 241, 177);
+        let start = Vector::new(-13.25, 4.75);
+        let end = Vector::new(266.5, 190.25);
+
+        fill_rect_linear_gradient(&mut automatic, rect, start, end, &gradient);
+        fill_rect_linear_gradient_with_threads(
+            &mut serial, rect, start, end, &gradient, 1,
+        );
+
+        assert_eq!(automatic, serial);
     }
 
     #[test]
