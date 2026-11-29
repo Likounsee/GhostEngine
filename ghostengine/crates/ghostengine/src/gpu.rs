@@ -235,6 +235,7 @@ pub enum GpuRenderError {
     DimensionsExceedDeviceLimit { width: u32, height: u32, limit: u32 },
     InvalidRectangle,
     InvalidColor,
+    AllocationFailed { requested_bytes: usize },
     BatchTooLarge { requested_bytes: u64, limit_bytes: u64 },
 }
 
@@ -262,6 +263,10 @@ impl fmt::Display for GpuRenderError {
             Self::InvalidColor => write!(
                 formatter,
                 "GPU color channels must be finite values between 0 and 1"
+            ),
+            Self::AllocationFailed { requested_bytes } => write!(
+                formatter,
+                "could not allocate {requested_bytes} bytes for the GPU rectangle batch"
             ),
             Self::BatchTooLarge {
                 requested_bytes,
@@ -562,7 +567,12 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                     limit_bytes: max_buffer_size.min(usize::MAX as u64),
                 }
             })?;
-            let mut vertex_bytes = Vec::with_capacity(vertex_capacity);
+            let mut vertex_bytes = Vec::new();
+            vertex_bytes.try_reserve_exact(vertex_capacity).map_err(|_| {
+                GpuRenderError::AllocationFailed {
+                    requested_bytes: vertex_capacity,
+                }
+            })?;
             for instance in rectangles {
                 let rect = instance.rect;
                 let left = rect.x;
@@ -662,6 +672,14 @@ mod tests {
         assert!((color.green - 128.0 / 255.0).abs() < f32::EPSILON);
         assert_eq!(color.blue, 0.0);
         assert!((color.alpha - 64.0 / 255.0).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn color_rejects_non_finite_and_out_of_range_channels() {
+        assert!(!GpuColor::rgba(f32::NAN, 0.0, 0.0, 1.0).is_valid());
+        assert!(!GpuColor::rgba(0.0, 1.01, 0.0, 1.0).is_valid());
+        assert!(!GpuColor::rgba(0.0, 0.0, 0.0, -0.01).is_valid());
+        assert!(GpuColor::rgba(0.0, 0.5, 1.0, 1.0).is_valid());
     }
 
     #[test]
