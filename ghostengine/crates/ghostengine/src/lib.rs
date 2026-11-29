@@ -39,9 +39,6 @@ pub mod texture_cache;
 pub mod transform;
 pub mod ui;
 
-#[cfg(feature = "window")]
-pub mod window;
-
 #[cfg(feature = "native-input")]
 pub mod native_input;
 

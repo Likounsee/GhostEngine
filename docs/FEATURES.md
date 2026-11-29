@@ -9,8 +9,8 @@ presentation, native input and image decoding are opt-in capabilities.
 |---|---|---|
 | *(default)* | CPU rendering, UI, text and platform-independent input state | Native windowing, clipboard integration, image decoding |
 | `window` | The minifb window/presentation adapter | Winit, softbuffer, GPU rendering |
-| `native-input` | Winit event translation, keyboard/text/IME input and system clipboard | Native window creation |
-| `native-window` | Winit window/event-loop integration and softbuffer presentation; implies `native-input` | GPU rendering |
+| `native-input` | Winit event translation, keyboard/text/IME input and system clipboard | minifb or window creation |
+| `native-window` | Winit window/event-loop integration and softbuffer presentation; implies `native-input` | minifb or GPU rendering |
 | `image-decoding` | BMP, JPEG, PNG and PNM decoding into CPU textures | Any window system |
 | `simd` | Safe `wide`-based pixel blending (enabled by default) | Runtime ISA dispatch or GPU rendering |
 | `parallel-rendering` | Automatic worker selection for large raster/composition work (enabled by default) | A persistent background worker pool |
@@ -50,10 +50,10 @@ cargo run -p ghostengine --release --example vector_path_showcase -- output.ppm
 # minifb window adapter
 cargo run -p ghostengine --features window --example browser_frontend
 
-# Winit input adapter only, without native window creation
+# Winit input adapter only, without minifb or window creation
 cargo test -p ghostengine --no-default-features --features native-input
 
-# Winit input + native window presentation
+# Winit input + native window presentation, without minifb
 cargo run -p ghostengine --features native-window --example native_ui_demo
 cargo run -p ghostengine --features native-window --example native_animation_demo
 ```
@@ -89,7 +89,7 @@ cargo test -p ghostengine --no-default-features --features parallel-rendering
 ```
 
 The GhostEngine CI matrix runs formatting and Clippy, then checks the scalar fallback,
-SIMD-only mode, parallel-only mode, native input, the native window
+SIMD-only mode, parallel-only mode, native input without minifb, the native window
 backend without default features, and the complete all-features build on Windows,
 Linux and macOS.
 
