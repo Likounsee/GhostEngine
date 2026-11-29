@@ -923,18 +923,12 @@ fn stroke_prepared_path_impl_rows(
                     // Candidate order is irrelevant during coverage tests. Remove
                     // expired geometry with swap_remove so advancing across a scanline
                     // does not shift the remaining candidates on every pixel.
-                    if pixel_segments.len() == 1 {
-                        if pixel_segments[0].max_x < sample_left {
-                            pixel_segments.clear();
-                        }
-                    } else {
-                        let mut segment_index = 0;
-                        while segment_index < pixel_segments.len() {
-                            if pixel_segments[segment_index].max_x < sample_left {
-                                pixel_segments.swap_remove(segment_index);
-                            } else {
-                                segment_index += 1;
-                            }
+                    let mut segment_index = 0;
+                    while segment_index < pixel_segments.len() {
+                        if pixel_segments[segment_index].max_x < sample_left {
+                            pixel_segments.swap_remove(segment_index);
+                        } else {
+                            segment_index += 1;
                         }
                     }
 
@@ -944,18 +938,12 @@ fn stroke_prepared_path_impl_rows(
                         pixel_joins.push(row_joins_x[next_pixel_join]);
                         next_pixel_join += 1;
                     }
-                    if pixel_joins.len() == 1 {
-                        if pixel_joins[0].max_x < sample_left {
-                            pixel_joins.clear();
-                        }
-                    } else {
-                        let mut join_index = 0;
-                        while join_index < pixel_joins.len() {
-                            if pixel_joins[join_index].max_x < sample_left {
-                                pixel_joins.swap_remove(join_index);
-                            } else {
-                                join_index += 1;
-                            }
+                    let mut join_index = 0;
+                    while join_index < pixel_joins.len() {
+                        if pixel_joins[join_index].max_x < sample_left {
+                            pixel_joins.swap_remove(join_index);
+                        } else {
+                            join_index += 1;
                         }
                     }
                 }
