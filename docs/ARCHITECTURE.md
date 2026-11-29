@@ -234,3 +234,8 @@ Resolve these through small prototypes and documented decisions rather than spec
 - shader/material model;
 - optional GPU backend order;
 - precise `no_std` feature boundary.
+
+
+## Platform backend decision
+
+The definitive public-to-native dispatch model, Linux distribution compatibility boundary and physical validation requirements are documented in [PLATFORM_BACKENDS.md](PLATFORM_BACKENDS.md). That document clarifies that Winit/Softbuffer provide the target-specific native OS implementations behind one GhostEngine API; GhostEngine does not maintain duplicate renderer APIs or distro-specific Linux backends.
