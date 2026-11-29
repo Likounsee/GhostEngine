@@ -4266,8 +4266,11 @@ pub fn try_fill_ellipse_aa_with_scratch(
 
     // Each sub-scanline writes only inside its horizontal span. Clear the
     // previous row's touched interval instead of zeroing the entire bounding
-    // width on every row. The first full clear also handles reused heap scratch.
-    coverage.fill(0);
+    // width on every row. Stack coverage starts zeroed; reused heap scratch
+    // needs one full clear before the first row.
+    if coverage_len > STACK_COVERAGE_CAPACITY {
+        coverage.fill(0);
+    }
     let mut previous_coverage_start = 0;
     let mut previous_coverage_end = 0;
     for y in top..bottom {
