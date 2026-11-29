@@ -20,6 +20,7 @@ This is the single acceptance checklist for the reusable 2D V1 engine. V1 is a R
 - [x] Public `DesktopHost` facade and concise `ghostengine::prelude` exports.
 - [x] Removed the obsolete minifb window backend and browser-preview example; `native-window` is the single maintained desktop path.
 - [x] External Cargo consumer smoke test is defined against the packaged crate and type-checks the public prelude plus native desktop API.
+- [ ] The complete test suite passes on the exact current Windows/Linux/macOS CI matrix, including all-features, scalar fallback, SIMD-only and parallel-rendering-only configurations.
 - [ ] The external-consumer smoke test completes successfully on the exact current Windows/Linux/macOS CI matrix.
 - [x] Test-only Amethys Launcher prototype removed; it is not a production dependency or V1 requirement.
 - [ ] Latest CI run completes green on the exact release-candidate commit.

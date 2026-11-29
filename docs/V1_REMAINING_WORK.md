@@ -35,8 +35,9 @@ This is a deliberate V1 boundary: if a future version replaces Winit/Softbuffer 
 
 - [ ] Obtain a green GitHub Actions run for the final release-candidate commit on Windows, Linux and macOS.
 - [ ] Obtain a green Rust 1.87 MSRV job.
-- [ ] Confirm formatting, Clippy with warnings denied and rustdoc with warnings denied.
-- [ ] Confirm scalar fallback, SIMD-only, parallel-only, native-input, native-window and all-feature test configurations.
+- [ ] Run `cargo test --workspace --all-targets --all-features`, then the scalar fallback (`--no-default-features`), SIMD-only (`--no-default-features --features simd`) and parallel-rendering-only (`--no-default-features --features parallel-rendering`) test suites on each hosted OS. Also require formatting, Clippy with warnings denied and rustdoc with warnings denied.
+- [ ] Run and pass the all-feature test suite, scalar fallback tests, SIMD-only tests and parallel-rendering-only tests on Windows, Linux and macOS hosted runners.
+- [ ] Confirm native-input and native-window integration tests are included in the all-feature suite.
 - [ ] Confirm the packaged crate builds with `--locked` and the independent consumer smoke test runs successfully.
 - [ ] Confirm the external consumer compiles the `DesktopHost` callback API on all three hosted OS runners.
 
