@@ -857,6 +857,9 @@ pub struct GradientStop {
 }
 
 /// A validated gradient with stops sorted by position.
+///
+/// Stop colors are interpolated in premultiplied-alpha space so transparent
+/// stop RGB values cannot create colored fringes in linear, radial, or conic fills.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Gradient {
     stops: Vec<GradientStop>,
@@ -6332,6 +6335,36 @@ mod tests {
 
         // The invisible red RGB must not contaminate the visible blue ramp.
         assert_eq!(gradient.sample(0.5), Color::rgba(0, 0, 255, 128));
+    }
+
+    #[test]
+    fn transparent_gradient_stop_does_not_tint_the_rendered_ramp() {
+        use super::{fill_rect_linear_gradient, Gradient, GradientStop};
+        use crate::Vector;
+
+        let gradient = Gradient::new(vec![
+            GradientStop {
+                position: 0.0,
+                color: Color::rgba(255, 0, 0, 0),
+            },
+            GradientStop {
+                position: 1.0,
+                color: Color::rgba(0, 0, 255, 255),
+            },
+        ])
+        .unwrap();
+        let mut image = Framebuffer::new(1, 1, Color::BLACK).unwrap();
+
+        fill_rect_linear_gradient(
+            &mut image,
+            Rect::new(0, 0, 1, 1),
+            Vector::new(0.0, 0.5),
+            Vector::new(1.0, 0.5),
+            &gradient,
+        );
+
+        // Midpoint is half-transparent blue, composited over black.
+        assert_eq!(image.get_pixel(0, 0), Some(Color::rgb(0, 0, 128)));
     }
 
     #[test]
