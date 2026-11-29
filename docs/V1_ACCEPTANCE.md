@@ -7,7 +7,7 @@ This is the single acceptance checklist for the reusable 2D V1 engine. V1 is a R
 - One public GhostEngine Rust API, with `ghostengine::prelude` as the concise application import surface.
 - One CPU-first 2D renderer independent of operating-system APIs.
 - One common `DesktopHost` facade for desktop applications.
-- The desktop facade delegates window creation, normalized events and pixel presentation to Winit and Softbuffer, which select their target-specific Windows, Linux (X11/Wayland) or macOS implementations.
+- The desktop facade delegates window creation, normalized events and pixel presentation to the platform windowing stack.
 - Windows, Linux and macOS are target platforms. Linux distributions are not separate backends: X11/Wayland and their runtime libraries determine desktop-session compatibility.
 - `HeadlessHost` remains available for tests, servers, image generation and applications with their own host.
 - Applications own domain logic and layout; GhostEngine owns drawing, rasterization, text/images, composition and presentation.
@@ -18,7 +18,6 @@ This is the single acceptance checklist for the reusable 2D V1 engine. V1 is a R
 - [x] Platform-neutral host contract and headless implementation.
 - [x] Common callback-driven desktop host backed by Winit and Softbuffer.
 - [x] Public `DesktopHost` facade and concise `ghostengine::prelude` exports.
-- [x] Removed the obsolete minifb window backend and browser-preview example; `native-window` is the single maintained desktop path.
 - [x] External Cargo consumer smoke test is defined against the packaged crate and type-checks the public prelude plus native desktop API.
 - [ ] The external-consumer smoke test completes successfully on the exact current Windows/Linux/macOS CI matrix.
 - [x] Test-only Amethys Launcher prototype removed; it is not a production dependency or V1 requirement.
@@ -46,7 +45,7 @@ Winit + Softbuffer adapter
     +-- macOS native desktop services
 ```
 
-GhostEngine's CPU renderer does not call Win32, X11, Wayland or Cocoa. The `DesktopHost` facade is the only GhostEngine API exposed to applications; Winit and Softbuffer perform the OS-specific bridge internally. This keeps the Windows/Linux/macOS implementations behind one stable API. There is no per-distribution Linux implementation and no need for each consumer to maintain OS-specific rendering code.
+GhostEngine does not call Win32, X11, Wayland or Cocoa from its renderer. The platform adapter is the only layer that bridges the common API to the native desktop. There is no per-distribution Linux implementation and no need for each consumer to maintain OS-specific rendering code.
 
 ## What does not block V1
 

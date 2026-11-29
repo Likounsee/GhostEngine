@@ -8,9 +8,8 @@ presentation, native input and image decoding are opt-in capabilities.
 | Feature | Enables | Does not enable |
 |---|---|---|
 | *(default)* | CPU rendering, UI, text and platform-independent input state | Native windowing, clipboard integration, image decoding |
-| `window` | The minifb window/presentation adapter | Winit, softbuffer, GPU rendering |
-| `native-input` | Winit event translation, keyboard/text/IME input and system clipboard | minifb or window creation |
-| `native-window` | Winit window/event-loop integration and softbuffer presentation; implies `native-input` | minifb or GPU rendering |
+| `native-input` | Winit event translation, keyboard/text/IME input and system clipboard | native window creation |
+| `native-window` | Winit window/event-loop integration and softbuffer presentation; implies `native-input` | GPU rendering |
 | `image-decoding` | BMP, JPEG, PNG and PNM decoding into CPU textures | Any window system |
 | `simd` | Safe `wide`-based pixel blending (enabled by default) | Runtime ISA dispatch or GPU rendering |
 | `parallel-rendering` | Automatic worker selection for large raster/composition work (enabled by default) | A persistent background worker pool |
@@ -26,9 +25,9 @@ fallback chain can use `draw_shaped_text_box` or `draw_bidi_shaped_text_box`; th
 framebuffer drawing functions remain available for simple glyph-by-glyph rendering.
 
 The shared `InputState` and `ComponentTree::handle_window_input` API live
-in the platform-independent `input` module. This allows either window adapter
+in the platform-independent `input` module. The native desktop adapter
 to feed the same retained UI interaction pipeline. `InputState` is also re-exported
-from `window` when the `window` feature is enabled, preserving the older path.
+from the retired `window` module.
 
 ## Common build selections
 
@@ -47,13 +46,12 @@ cargo run -p ghostengine --example headless_host_demo
 # Headless vector paths, Bézier curves, transforms, strokes and clipping
 cargo run -p ghostengine --release --example vector_path_showcase -- output.ppm
 
-# minifb window adapter
 cargo run -p ghostengine --features window --example browser_frontend
 
-# Winit input adapter only, without minifb or window creation
+# Winit input adapter only, without native window creation
 cargo test -p ghostengine --no-default-features --features native-input
 
-# Winit input + native window presentation, without minifb
+# Winit input + native window presentation, 
 cargo run -p ghostengine --features native-window --example native_ui_demo
 cargo run -p ghostengine --features native-window --example native_animation_demo
 ```
@@ -89,7 +87,7 @@ cargo test -p ghostengine --no-default-features --features parallel-rendering
 ```
 
 The GhostEngine CI matrix runs formatting and Clippy, then checks the scalar fallback,
-SIMD-only mode, parallel-only mode, native input without minifb, the native window
+SIMD-only mode, parallel-only mode, native input , the native window
 backend without default features, and the complete all-features build on Windows,
 Linux and macOS.
 
@@ -122,7 +120,7 @@ native window system. Linux distributions are not separate backends: Debian,
 Fedora, Ubuntu, Arch and derivatives use the same Linux build, subject to the
 installed display protocol and system runtime libraries.
 
-The older `window` (minifb) feature remains a compatibility adapter. The CPU
+The obsolete minifb adapter and browser-preview example have been removed. The CPU
 rendering core, `InputState`, `SurfaceDescriptor` and framebuffer export are
 platform-independent building blocks.
 

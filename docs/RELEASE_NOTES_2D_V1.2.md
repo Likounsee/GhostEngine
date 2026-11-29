@@ -13,14 +13,13 @@ GhostEngine is an independent, CPU-first 2D rendering engine written in Rust. It
 - **Text:** TrueType/OpenType glyph rasterization, recording-time OpenType shaping, bidirectional text ordering and reusable glyph caches.
 - **UI and input:** retained UI components, shared platform-independent input state, normalized keyboard, pointer, text and IME events.
 - **Images:** optional BMP, JPEG, PNG and PNM decoding into CPU textures.
-- **Host integration:** a deterministic headless host plus optional native presentation/input adapters. The Winit/softbuffer path supports event-driven and paced redraw without exposing Winit types through the application-facing event contract.
+- **Host integration:** a deterministic headless host plus optional native presentation/input adapters. The single Winit/softbuffer desktop path supports event-driven and paced redraw without exposing Winit types through the application-facing event contract. The obsolete minifb adapter and browser-preview example have been removed.
 - **Modular performance paths:** optional SIMD and parallel rendering, with scalar and serial fallbacks retained for portability and correctness.
 - **Reusable Rust library:** public crate API, Cargo feature selection, examples, API documentation and a packaged-crate consumer smoke test.
 
 ## Build feature selection
 
 - Default: CPU renderer, UI, text, SIMD and parallel-rendering.
-- `window`: optional minifb window/presentation adapter.
 - `native-input`: optional Winit input translation and system clipboard.
 - `native-window`: optional Winit window/event loop and softbuffer presentation; implies `native-input`.
 - `image-decoding`: optional BMP/JPEG/PNG/PNM decoding.
