@@ -241,8 +241,8 @@ fn main() -> Result<(), Box<dyn Error>> {
             }
             drop(_profile_scope_atmospheric_glow);
 
-            for ring in 0..9 {
             let _profile_scope_reactor_arcs = ghostengine::profile_scope!("stage.reactor_arcs");
+            for ring in 0..9 {
                 let radius = (72.0 + ring as f32 * 19.0) * scale;
                 let rotation =
                     elapsed * (0.18 + ring as f32 * 0.035) * if ring % 2 == 0 { 1.0 } else { -1.0 };
