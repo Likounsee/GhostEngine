@@ -204,6 +204,20 @@ impl GpuColor {
     }
 }
 
+/// One solid rectangle submitted to the GPU in a batch.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GpuRectInstance {
+    pub rect: GpuRect,
+    pub color: GpuColor,
+}
+
+impl GpuRectInstance {
+    #[must_use]
+    pub const fn new(rect: GpuRect, color: GpuColor) -> Self {
+        Self { rect, color }
+    }
+}
+
 /// Errors returned while creating or using a GPU render target.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GpuRenderError {
@@ -211,6 +225,7 @@ pub enum GpuRenderError {
     DimensionsExceedDeviceLimit { width: u32, height: u32, limit: u32 },
     InvalidRectangle,
     InvalidColor,
+    BatchTooLarge { requested_bytes: u64, limit_bytes: u64 },
 }
 
 impl fmt::Display for GpuRenderError {
@@ -238,6 +253,13 @@ impl fmt::Display for GpuRenderError {
                 formatter,
                 "GPU color channels must be finite values between 0 and 1"
             ),
+            Self::BatchTooLarge {
+                requested_bytes,
+                limit_bytes,
+            } => write!(
+                formatter,
+                "GPU rectangle batch needs {requested_bytes} bytes, exceeding the {limit_bytes}-byte buffer limit"
+            ),
         }
     }
 }
@@ -253,6 +275,8 @@ pub struct GpuOffscreenTarget<'a> {
     pipeline: wgpu::RenderPipeline,
     uniform_buffer: wgpu::Buffer,
     bind_group: wgpu::BindGroup,
+    vertex_buffer: wgpu::Buffer,
+    vertex_capacity: u64,
     width: u32,
     height: u32,
 }
@@ -296,8 +320,6 @@ impl<'a> GpuOffscreenTarget<'a> {
                 source: wgpu::ShaderSource::Wgsl(
                     r#"
 struct Params {
-    rect: vec4<f32>,
-    color: vec4<f32>,
     viewport: vec2<f32>,
     _padding: vec2<f32>,
 };
@@ -305,30 +327,26 @@ struct Params {
 @group(0) @binding(0)
 var<uniform> params: Params;
 
+struct VertexInput {
+    @location(0) position: vec2<f32>,
+    @location(1) color: vec4<f32>,
+};
+
 struct VertexOutput {
     @builtin(position) position: vec4<f32>,
     @location(0) color: vec4<f32>,
 };
 
 @vertex
-fn vs_main(@builtin(vertex_index) vertex_index: u32) -> VertexOutput {
-    let corners = array<vec2<f32>, 6>(
-        vec2<f32>(0.0, 0.0),
-        vec2<f32>(1.0, 0.0),
-        vec2<f32>(0.0, 1.0),
-        vec2<f32>(0.0, 1.0),
-        vec2<f32>(1.0, 0.0),
-        vec2<f32>(1.0, 1.0)
-    );
-    let pixel = params.rect.xy + corners[vertex_index] * params.rect.zw;
+fn vs_main(input: VertexInput) -> VertexOutput {
     let clip = vec2<f32>(
-        (pixel.x / params.viewport.x) * 2.0 - 1.0,
-        1.0 - (pixel.y / params.viewport.y) * 2.0
+        (input.position.x / params.viewport.x) * 2.0 - 1.0,
+        1.0 - (input.position.y / params.viewport.y) * 2.0
     );
 
     var output: VertexOutput;
     output.position = vec4<f32>(clip, 0.0, 1.0);
-    output.color = params.color;
+    output.color = input.color;
     return output;
 }
 
@@ -359,9 +377,29 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                 });
 
         let uniform_buffer = context._device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("GhostEngine rectangle parameters"),
-            size: 48,
+            label: Some("GhostEngine rectangle viewport"),
+            size: 16,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let viewport = [
+            width as f32,
+            height as f32,
+            0.0_f32,
+            0.0_f32,
+        ];
+        let viewport_bytes: Vec<u8> = viewport
+            .into_iter()
+            .flat_map(f32::to_ne_bytes)
+            .collect();
+        context._queue.write_buffer(&uniform_buffer, 0, &viewport_bytes);
+
+        const VERTEX_STRIDE: u64 = 24;
+        let vertex_capacity = VERTEX_STRIDE * 6;
+        let vertex_buffer = context._device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("GhostEngine solid rectangle vertices"),
+            size: vertex_capacity,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
         let bind_group = context
@@ -383,6 +421,8 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                     bind_group_layouts: &[&bind_group_layout],
                     push_constant_ranges: &[],
                 });
+        let vertex_attributes =
+            wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x4];
         let pipeline = context
             ._device
             .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -392,7 +432,11 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                     module: &shader,
                     entry_point: Some("vs_main"),
                     compilation_options: wgpu::PipelineCompilationOptions::default(),
-                    buffers: &[],
+                    buffers: &[wgpu::VertexBufferLayout {
+                        array_stride: VERTEX_STRIDE,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &vertex_attributes,
+                    }],
                 },
                 fragment: Some(wgpu::FragmentState {
                     module: &shader,
@@ -426,6 +470,8 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             pipeline,
             uniform_buffer,
             bind_group,
+            vertex_buffer,
+            vertex_capacity,
             width,
             height,
         })
@@ -438,57 +484,128 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     }
 
     /// Clears the target and draws one solid rectangle on the GPU.
-    ///
-    /// Rectangle coordinates use a top-left origin and target pixels. Parts
-    /// outside the target are clipped by the GPU viewport. The target remains
-    /// GPU-resident; use a future explicit readback/presentation API when CPU
-    /// pixels or a window surface are required.
     pub fn render_rect(
-        &self,
+        &mut self,
         rect: GpuRect,
         color: GpuColor,
         clear_color: GpuColor,
     ) -> Result<(), GpuRenderError> {
-        if ![rect.x, rect.y, rect.width, rect.height]
-            .into_iter()
-            .all(f32::is_finite)
-            || rect.width <= 0.0
-            || rect.height <= 0.0
-        {
-            return Err(GpuRenderError::InvalidRectangle);
-        }
-        if !color.is_valid() || !clear_color.is_valid() {
+        self.render_rects(&[GpuRectInstance::new(rect, color)], clear_color)
+    }
+
+    /// Clears the target and draws a batch of solid rectangles in one GPU pass.
+    ///
+    /// Rectangles are submitted as one vertex buffer and one draw call, avoiding
+    /// a separate render pass and pipeline submission for every primitive.
+    /// Coordinates use a top-left origin and target pixels; out-of-bounds
+    /// geometry is clipped by the GPU viewport.
+    pub fn render_rects(
+        &mut self,
+        rectangles: &[GpuRectInstance],
+        clear_color: GpuColor,
+    ) -> Result<(), GpuRenderError> {
+        if !clear_color.is_valid() {
             return Err(GpuRenderError::InvalidColor);
         }
 
-        let params = [
-            rect.x,
-            rect.y,
-            rect.width,
-            rect.height,
-            color.red,
-            color.green,
-            color.blue,
-            color.alpha,
-            self.width as f32,
-            self.height as f32,
-            0.0,
-            0.0,
-        ];
-        let mut bytes = Vec::with_capacity(48);
-        for value in params {
-            bytes.extend_from_slice(&value.to_ne_bytes());
+        for instance in rectangles {
+            let rect = instance.rect;
+            if ![rect.x, rect.y, rect.width, rect.height]
+                .into_iter()
+                .all(f32::is_finite)
+                || rect.width <= 0.0
+                || rect.height <= 0.0
+            {
+                return Err(GpuRenderError::InvalidRectangle);
+            }
+            if !instance.color.is_valid() {
+                return Err(GpuRenderError::InvalidColor);
+            }
         }
-        self.context
-            ._queue
-            .write_buffer(&self.uniform_buffer, 0, &bytes);
 
-        let mut encoder =
-            self.context
-                ._device
-                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                    label: Some("GhostEngine 2D rectangle command encoder"),
+        const VERTEX_STRIDE: u64 = 24;
+        const VERTICES_PER_RECTANGLE: u64 = 6;
+        let vertex_count = (rectangles.len() as u64)
+            .checked_mul(VERTICES_PER_RECTANGLE)
+            .ok_or(GpuRenderError::BatchTooLarge {
+                requested_bytes: u64::MAX,
+                limit_bytes: self.context._device.limits().max_buffer_size,
+            })?;
+        let required_bytes = vertex_count.checked_mul(VERTEX_STRIDE).ok_or(
+            GpuRenderError::BatchTooLarge {
+                requested_bytes: u64::MAX,
+                limit_bytes: self.context._device.limits().max_buffer_size,
+            },
+        )?;
+        let max_buffer_size = self.context._device.limits().max_buffer_size;
+        if required_bytes > max_buffer_size {
+            return Err(GpuRenderError::BatchTooLarge {
+                requested_bytes: required_bytes,
+                limit_bytes: max_buffer_size,
+            });
+        }
+        let vertex_count = u32::try_from(vertex_count).map_err(|_| {
+            GpuRenderError::BatchTooLarge {
+                requested_bytes: required_bytes,
+                limit_bytes: max_buffer_size,
+            }
+        })?;
+
+        if !rectangles.is_empty() {
+            let mut vertex_bytes = Vec::with_capacity(required_bytes as usize);
+            for instance in rectangles {
+                let rect = instance.rect;
+                let left = rect.x;
+                let top = rect.y;
+                let right = rect.x + rect.width;
+                let bottom = rect.y + rect.height;
+                let color = instance.color;
+                let vertices = [
+                    [left, top],
+                    [right, top],
+                    [left, bottom],
+                    [left, bottom],
+                    [right, top],
+                    [right, bottom],
+                ];
+                for position in vertices {
+                    for value in [
+                        position[0],
+                        position[1],
+                        color.red,
+                        color.green,
+                        color.blue,
+                        color.alpha,
+                    ] {
+                        vertex_bytes.extend_from_slice(&value.to_ne_bytes());
+                    }
+                }
+            }
+
+            if required_bytes > self.vertex_capacity {
+                let new_capacity = required_bytes
+                    .checked_next_power_of_two()
+                    .unwrap_or(required_bytes)
+                    .min(max_buffer_size);
+                self.vertex_buffer = self.context._device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("GhostEngine expanded rectangle vertex buffer"),
+                    size: new_capacity,
+                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
                 });
+                self.vertex_capacity = new_capacity;
+            }
+            self.context
+                ._queue
+                .write_buffer(&self.vertex_buffer, 0, &vertex_bytes);
+        }
+
+        let mut encoder = self
+            .context
+            ._device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("GhostEngine 2D rectangle command encoder"),
+            });
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("GhostEngine 2D rectangle pass"),
@@ -511,9 +628,13 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             });
             pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, &self.bind_group, &[]);
-            pass.draw(0..6, 0..1);
+            if vertex_count > 0 {
+                pass.set_vertex_buffer(0, self.vertex_buffer.slice(..));
+                pass.draw(0..vertex_count, 0..1);
+            }
         }
         self.context._queue.submit(Some(encoder.finish()));
         Ok(())
     }
+
 }
