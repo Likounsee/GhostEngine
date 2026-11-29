@@ -1,16 +1,27 @@
 //! Convenient, stable imports for applications integrating GhostEngine.
 //!
 //! The crate root remains the complete public API. This module gathers the
-//! common types used by applications so consumers can depend on one concise
-//! import surface without learning operating-system-specific APIs.
+//! common drawing, resource, UI and host types so consumers can build against
+//! one concise GhostEngine surface without learning operating-system APIs.
 
 pub use crate::{
-    Color, Framebuffer, FramebufferError, HostCapabilities, HostError, HostEvent,
-    HostPlatform, HostRunControl, HostWindowConfig, Point, Rect, SurfaceDescriptor,
-    SurfaceError, Vector,
+    CachedLayer, Color, ComponentId, ComponentTree, DisplayList, DisplayListRenderer,
+    FocusManager, FontFace, Framebuffer, FramebufferError, HostBackend, HostCapabilities,
+    HostError, HostEvent, HostPlatform, HostRunControl, HostWindowConfig, InputState,
+    Insets, LayoutDirection, LayoutItem, Path, Point, Rect, ScrollViewport, ShapedText,
+    StackLayout, StrokeStyle, SurfaceDescriptor, SurfaceError, Texture, TextureAtlas,
+    TextureCache, Transform2D, UiComponent, UiTheme, Vector,
 };
 
-pub use crate::{HeadlessHost, HeadlessHostError};
+pub use crate::rasterizer::{fill_rect, fill_rect_clipped};
+
+pub use crate::{draw_text, draw_texture, HeadlessHost, HeadlessHostError};
+
+#[cfg(feature = "native-input")]
+pub use crate::{NativeClipboard, NativeClipboardError, NativeInputAdapter};
 
 #[cfg(feature = "native-window")]
 pub use crate::{DesktopHost, NativeWindowError, NativeWindowSurface};
+
+#[cfg(feature = "image-decoding")]
+pub use crate::{decode_texture, decode_texture_with_options, ImageDecodeError, ImageDecodeOptions};
