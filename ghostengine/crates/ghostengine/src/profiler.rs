@@ -211,7 +211,6 @@ impl Profiler {
 #[macro_export]
 macro_rules! profile_scope {
     ($label:expr) => {
-        let _ghostengine_profile_scope =
-            $crate::profiler::ProfileScope::new($label, file!(), line!(), module_path!());
+        $crate::profiler::ProfileScope::new($label, file!(), line!(), module_path!())
     };
 }
