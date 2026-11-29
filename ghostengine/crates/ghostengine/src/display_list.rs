@@ -542,7 +542,15 @@ impl DisplayList {
 
     /// Fallibly records a filled rectangle as a vector contour.
     pub fn try_fill_rect(&mut self, rect: Rect, color: Color) -> Result<(), PathError> {
-        self.fill_path(rectangle_path(rect), Transform2D::IDENTITY, color, 0.25)
+        // Keep the common integer-aligned case as a rectangle command so the
+        // CPU and GPU backends can share the same compact display-list entry.
+        // Transformed rectangles continue through the vector path pipeline.
+        if self.active_transform() == Transform2D::IDENTITY {
+            self.try_fill_rects(&[rect], color)
+                .map_err(|_| PathError::AllocationFailed)
+        } else {
+            self.fill_path(rectangle_path(rect), Transform2D::IDENTITY, color, 0.25)
+        }
     }
 
     /// Records a filled rectangle as a transformed vector contour.
@@ -1954,6 +1962,57 @@ impl DisplayList {
                     // A clear discards every earlier drawing command.
                     clear_color = *color;
                     rectangles.clear();
+                }
+                Command::Line {
+                    start,
+                    end,
+                    color,
+                    antialias: false,
+                    clip,
+                } if start.x == end.x || start.y == end.y => {
+                    let rect = if start.y == end.y {
+                        let left = start.x.min(end.x);
+                        let right = start.x.max(end.x);
+                        Rect::new(
+                            left.max(0) as u32,
+                            start.y.max(0) as u32,
+                            (i64::from(right) - i64::from(left) + 1) as u32,
+                            1,
+                        )
+                    } else {
+                        let top = start.y.min(end.y);
+                        let bottom = start.y.max(end.y);
+                        Rect::new(
+                            start.x.max(0) as u32,
+                            top.max(0) as u32,
+                            1,
+                            (i64::from(bottom) - i64::from(top) + 1) as u32,
+                        )
+                    };
+                    let Some(effective_clip) = clip.intersection(target_bounds) else {
+                        continue;
+                    };
+                    if let Some(clipped) = rect.intersection(effective_clip) {
+                        rectangles.try_reserve(1).map_err(|_| {
+                            crate::gpu::GpuRenderError::AllocationFailed {
+                                requested_bytes: rectangles.len().saturating_add(1).saturating_mul(
+                                    core::mem::size_of::<crate::gpu::GpuRectInstance>(),
+                                ),
+                            }
+                        })?;
+                        rectangles.push(crate::gpu::GpuRectInstance::new(
+                            crate::gpu::GpuRect::new(
+                                clipped.x as f32,
+                                clipped.y as f32,
+                                clipped.width as f32,
+                                clipped.height as f32,
+                            ),
+                            crate::gpu::GpuColor::from(*color),
+                        ));
+                    }
+                }
+                Command::Line { .. } => {
+                    return Err(crate::gpu::GpuRenderError::UnsupportedDisplayListCommand);
                 }
                 Command::FillRects { rectangles: batch, color, clip } => {
                     let Some(effective_clip) = clip.intersection(target_bounds) else {
