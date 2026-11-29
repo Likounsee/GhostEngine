@@ -515,6 +515,8 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                 .all(f32::is_finite)
                 || rect.width <= 0.0
                 || rect.height <= 0.0
+                || !(rect.x + rect.width).is_finite()
+                || !(rect.y + rect.height).is_finite()
             {
                 return Err(GpuRenderError::InvalidRectangle);
             }
@@ -552,7 +554,13 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         })?;
 
         if !rectangles.is_empty() {
-            let mut vertex_bytes = Vec::with_capacity(required_bytes as usize);
+            let vertex_capacity = usize::try_from(required_bytes).map_err(|_| {
+                GpuRenderError::BatchTooLarge {
+                    requested_bytes: required_bytes,
+                    limit_bytes: max_buffer_size.min(usize::MAX as u64),
+                }
+            })?;
+            let mut vertex_bytes = Vec::with_capacity(vertex_capacity);
             for instance in rectangles {
                 let rect = instance.rect;
                 let left = rect.x;
