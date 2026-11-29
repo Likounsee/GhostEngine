@@ -25,7 +25,7 @@ decoders; applications can also decode images themselves and create textures.
 ## Minimal native application
 
 ```rust
-use ghostengine::{
+use ghostengine::prelude::{
     Color, DesktopHost, HostEvent, HostRunControl,
 };
 use std::time::Duration;
@@ -53,7 +53,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-The example intentionally uses only public crate-root types. A real application
+The example uses the concise public `ghostengine::prelude` import surface. The full crate-root API remains available for advanced consumers. A real application
 would process normalized `HostEvent` values, update its own UI/DOM/document
 state, then issue drawing operations into the supplied framebuffer or use
 GhostEngine's public display-list, text, texture, path and UI APIs.

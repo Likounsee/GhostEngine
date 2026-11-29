@@ -18,7 +18,8 @@ This is the single acceptance checklist for the reusable 2D V1 engine. V1 is a R
 - [x] Platform-neutral host contract and headless implementation.
 - [x] Common callback-driven desktop host backed by Winit and Softbuffer.
 - [x] Public `DesktopHost` facade and concise `ghostengine::prelude` exports.
-- [x] External Cargo consumer smoke test compiles the packaged crate and type-checks the native desktop API on the Windows/Linux/macOS CI matrix.
+- [x] External Cargo consumer smoke test is defined against the packaged crate and type-checks the public prelude plus native desktop API.
+- [ ] The external-consumer smoke test completes successfully on the exact current Windows/Linux/macOS CI matrix.
 - [x] Test-only Amethys Launcher prototype removed; it is not a production dependency or V1 requirement.
 - [ ] Latest CI run completes green on the exact release-candidate commit.
 - [x] Maintainer-reported physical Windows and Linux functional tests (details are recorded in `PLATFORM_VALIDATION.md`).
