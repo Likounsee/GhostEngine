@@ -256,11 +256,7 @@ pub struct GpuOffscreenTarget<'a> {
 
 impl<'a> GpuOffscreenTarget<'a> {
     /// Creates an off-screen target and its solid-rectangle pipeline.
-    pub fn new(
-        context: &'a GpuContext,
-        width: u32,
-        height: u32,
-    ) -> Result<Self, GpuRenderError> {
+    pub fn new(context: &'a GpuContext, width: u32, height: u32) -> Result<Self, GpuRenderError> {
         if width == 0 || height == 0 {
             return Err(GpuRenderError::InvalidDimensions { width, height });
         }
