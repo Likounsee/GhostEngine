@@ -26,7 +26,7 @@ decoders; applications can also decode images themselves and create textures.
 
 ```rust
 use ghostengine::prelude::{
-    Color, DesktopHost, HostEvent, HostRunControl,
+    fill_rect, Color, DesktopHost, HostEvent, HostRunControl, Rect,
 };
 use std::time::Duration;
 
@@ -43,6 +43,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             // The application decides what the frame contains.
             // GhostEngine owns the CPU rasterization and presentation.
             framebuffer.clear(Color::rgb(24, 28, 36));
+            fill_rect(
+                framebuffer,
+                Rect::new(48, 48, 320, 120),
+                Color::rgb(55, 125, 210),
+            );
 
             // RedrawAfter is suitable for paced animation. For a static UI,
             // return Wait and redraw only after input or another host event.
@@ -53,7 +58,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-The example uses the concise public `ghostengine::prelude` import surface. The full crate-root API remains available for advanced consumers. A real application
+The example uses the concise public `ghostengine::prelude` import surface for the host, framebuffer, geometry, color and a basic drawing primitive. The full crate-root API remains available for advanced consumers. A real application
 would process normalized `HostEvent` values, update its own UI/DOM/document
 state, then issue drawing operations into the supplied framebuffer or use
 GhostEngine's public display-list, text, texture, path and UI APIs.
