@@ -8,8 +8,7 @@
 //! Close the native window to exit. The scene is deliberately CPU-rendered.
 
 use ghostengine::rasterizer::{
-    draw_line_aa, draw_pixel, fill_circle, fill_circle_aa,
-    fill_rect_linear_gradient,
+    draw_line_aa, draw_pixel, fill_circle, fill_circle_aa, fill_rect_linear_gradient,
 };
 use ghostengine::{
     draw_text, fill_path_non_zero_aa, stroke_path_aa, Color, DisplayList, DisplayListRenderer,
@@ -212,10 +211,9 @@ fn main() -> Result<(), Box<dyn Error>> {
                 let seed = i as u32;
                 let x = hash(seed.wrapping_mul(17).wrapping_add(3)) % w.max(1);
                 let y = hash(seed.wrapping_mul(31).wrapping_add(11)) % h.max(1);
-                let twinkle = (elapsed * (0.7 + (seed % 19) as f32 * 0.07) + seed as f32 * 0.13)
-                    .sin()
-                    * 0.5
-                    + 0.5;
+                let twinkle =
+                    (elapsed * (0.7 + (seed % 19) as f32 * 0.07) + seed as f32 * 0.13).sin() * 0.5
+                        + 0.5;
                 let alpha = (55.0 + twinkle * 180.0) as u8;
                 // A star is a single sample: blending it through the general
                 // anti-aliased line rasterizer adds clipping and coverage work
@@ -232,7 +230,8 @@ fn main() -> Result<(), Box<dyn Error>> {
             drop(_profile_scope_starfield);
 
             // Atmospheric glow and the central reactor's concentric energy shell.
-            let _profile_scope_atmospheric_glow = ghostengine::profile_scope!("stage.atmospheric_glow");
+            let _profile_scope_atmospheric_glow =
+                ghostengine::profile_scope!("stage.atmospheric_glow");
             let glow_radius = (155.0 + elapsed.sin() * 12.0) * scale;
             for layer in (1..=7).rev() {
                 let radius = glow_radius * layer as f32 / 7.0;
@@ -389,7 +388,8 @@ fn main() -> Result<(), Box<dyn Error>> {
             drop(_profile_scope_orbiters);
 
             // A rotating geometric crown around the reactor.
-            let _profile_scope_geometric_crown = ghostengine::profile_scope!("stage.geometric_crown");
+            let _profile_scope_geometric_crown =
+                ghostengine::profile_scope!("stage.geometric_crown");
             for i in 0..24 {
                 let a = elapsed * (0.22 + (i % 3) as f32 * 0.08) + i as f32 * TAU / 24.0;
                 let r = (315.0 + (i % 4) as f32 * 12.0) * scale;
@@ -586,7 +586,6 @@ fn draw_arc_polyline(
         previous = next;
     }
 }
-
 
 fn hash(mut value: u32) -> u32 {
     value ^= value >> 16;

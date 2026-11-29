@@ -5,7 +5,6 @@
 //! Optional host features provide cross-platform window, input and presentation adapters.
 
 pub mod cached_layer;
-pub mod prelude;
 pub mod color;
 pub mod components;
 pub mod composition;
@@ -25,6 +24,7 @@ pub mod mask;
 pub mod mipmap;
 pub mod path;
 pub mod path_cache;
+pub mod prelude;
 pub mod profiler;
 pub mod rasterizer;
 pub mod render_options;

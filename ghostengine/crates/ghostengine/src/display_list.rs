@@ -249,7 +249,7 @@ impl DisplayListRenderer {
 
     /// Replays a display list into a framebuffer, retaining temporary storage.
     pub fn replay(&mut self, list: &DisplayList, target: &mut Framebuffer) -> RenderStats {
-    let _profile_scope = crate::profile_scope!("display_list::renderer_replay");
+        let _profile_scope = crate::profile_scope!("display_list::renderer_replay");
         list.replay_with_workspaces(target, &mut self.texture_scratch, &mut self.stroke_scratch)
     }
 }
@@ -1620,7 +1620,7 @@ impl DisplayList {
     /// rendering many frames should prefer `replay_with_scratch` to retain its
     /// allocations between frames.
     pub fn replay(&self, target: &mut Framebuffer) -> RenderStats {
-    let _profile_scope = crate::profile_scope!("display_list::replay");
+        let _profile_scope = crate::profile_scope!("display_list::replay");
         let mut texture_scratch = TextureDrawScratch::default();
         let mut stroke_scratch = StrokeScratch::default();
         self.replay_with_workspaces(target, &mut texture_scratch, &mut stroke_scratch)
