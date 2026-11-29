@@ -55,4 +55,4 @@ GhostEngine's CPU renderer does not call Win32, X11, Wayland or Cocoa. The `Desk
 - ArchiaOS support.
 - crates.io publication or non-Rust bindings.
 
-See [APPLICATION_QUICKSTART.md](APPLICATION_QUICKSTART.md) for the consumer path, [PLATFORM_BACKENDS.md](PLATFORM_BACKENDS.md) for the OS dispatch contract, and [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md) for release sign-off.
+See [APPLICATION_QUICKSTART.md](APPLICATION_QUICKSTART.md) for the consumer path, [PLATFORM_BACKENDS.md](PLATFORM_BACKENDS.md) for the OS dispatch contract, [V1_REMAINING_WORK.md](V1_REMAINING_WORK.md) for the concrete remaining gates and how to close them, and [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md) for release sign-off.
