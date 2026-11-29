@@ -86,7 +86,6 @@ pub struct StrokeScratch {
     row_joins_x: Vec<PreparedJoin>,
     pixel_segments: Vec<StrokeSegment>,
     pixel_joins: Vec<PreparedJoin>,
-    flattened: FlattenedPath,
     transformed: FlattenedPath,
     // Source-over lookup tables are expensive to rebuild and often reused for
     // many paths drawn with the same stroke color in a frame.
@@ -105,7 +104,6 @@ impl Default for StrokeScratch {
             row_joins_x: Vec::new(),
             pixel_segments: Vec::new(),
             pixel_joins: Vec::new(),
-            flattened: FlattenedPath::default(),
             transformed: FlattenedPath::default(),
             opaque_blend_color: None,
             opaque_r: [[0; 256]; 17],
@@ -175,7 +173,6 @@ impl StrokeScratch {
                     .capacity()
                     .saturating_mul(core::mem::size_of::<PreparedJoin>()),
             )
-            .saturating_add(self.flattened.allocated_bytes())
             .saturating_add(self.transformed.allocated_bytes())
     }
 
@@ -187,7 +184,6 @@ impl StrokeScratch {
         self.row_joins_x.clear();
         self.pixel_segments.clear();
         self.pixel_joins.clear();
-        self.flattened.clear_for_reuse();
         self.transformed.clear_for_reuse();
     }
 
@@ -200,7 +196,6 @@ impl StrokeScratch {
         self.row_joins_x.shrink_to_fit();
         self.pixel_segments.shrink_to_fit();
         self.pixel_joins.shrink_to_fit();
-        self.flattened.release();
         self.transformed.release();
     }
 
@@ -621,10 +616,9 @@ fn stroke_path_impl_rows(
         return Err(StrokeError::InvalidTransform);
     }
     let _profile_scope_stroke_flatten = crate::profile_scope!("stroke::flatten_transform");
-    path.try_flatten_into(tolerance, &mut scratch.flattened)?;
-    scratch
-        .flattened
-        .try_transformed_into(transform, &mut scratch.transformed)?;
+    // Flatten in framebuffer space so the requested tolerance remains visually
+    // meaningful under scaling, rotation, and non-uniform transforms.
+    path.try_flatten_transformed_into(transform, tolerance, &mut scratch.transformed)?;
     drop(_profile_scope_stroke_flatten);
     let geometry = std::mem::take(&mut scratch.transformed);
     let result = stroke_prepared_path_impl_rows(
