@@ -64,7 +64,7 @@ impl Preset {
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let mut preset_name = String::from("high");
+    let mut preset_name = String::from("extreme");
     let mut width = DEFAULT_WIDTH;
     let mut height = DEFAULT_HEIGHT;
     let mut args = std::env::args().skip(1);
