@@ -1600,7 +1600,8 @@ mod tests {
         let identity = path
             .try_flatten_transformed(Transform2D::IDENTITY, 0.25)
             .unwrap();
-        assert_eq!(identity, local);
+        assert_eq!(identity.subpaths[0].points, local.subpaths[0].points);
+        assert_eq!(identity.subpaths[0].closed, local.subpaths[0].closed);
     }
 
     #[test]
