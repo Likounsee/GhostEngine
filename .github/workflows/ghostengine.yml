@@ -194,7 +194,7 @@ jobs:
           EOF
           cat > "$consumer_dir/src/main.rs" <<'EOF'
           use ghostengine::rasterizer::fill_rect;
-          use ghostengine::{
+          use ghostengine::prelude::{
               Color, DesktopHost, Framebuffer, HostEvent, HostRunControl, Rect,
           };
           use std::time::Duration;
