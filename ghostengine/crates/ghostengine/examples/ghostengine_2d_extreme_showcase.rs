@@ -11,8 +11,8 @@ use ghostengine::rasterizer::{
     draw_arc_aa, draw_line_aa, fill_circle_aa, fill_rect_linear_gradient,
 };
 use ghostengine::{
-    draw_text, fill_path_non_zero_aa, stroke_path_aa, Color, FontFace, Gradient, GradientStop,
-    DisplayList, DisplayListRenderer, HostEvent, HostRunControl, NativeWindowSurface, Path, Point,
+    draw_text, fill_path_non_zero_aa, stroke_path_aa, Color, DisplayList, DisplayListRenderer,
+    FontFace, Gradient, GradientStop, HostEvent, HostRunControl, NativeWindowSurface, Path, Point,
     Rect, StrokeCap, StrokeJoin, StrokeStyle, Texture, TextureFilter, Vector,
 };
 use std::{
@@ -96,10 +96,20 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
     let preset = Preset::parse(&preset_name);
     let background = Gradient::new(vec![
-        GradientStop { position: 0.0, color: Color::rgb(5, 9, 24) },
-        GradientStop { position: 0.48, color: Color::rgb(13, 13, 38) },
-        GradientStop { position: 1.0, color: Color::rgb(4, 25, 38) },
-    ]).map_err(|error| format!("invalid showcase background gradient: {error:?}"))?;
+        GradientStop {
+            position: 0.0,
+            color: Color::rgb(5, 9, 24),
+        },
+        GradientStop {
+            position: 0.48,
+            color: Color::rgb(13, 13, 38),
+        },
+        GradientStop {
+            position: 1.0,
+            color: Color::rgb(4, 25, 38),
+        },
+    ])
+    .map_err(|error| format!("invalid showcase background gradient: {error:?}"))?;
 
     let font = find_system_font()
         .and_then(|path| std::fs::read(path).ok())
@@ -119,8 +129,8 @@ fn main() -> Result<(), Box<dyn Error>> {
             let alpha = if radius > 45.0 {
                 0
             } else {
-                (35.0 + pulse * 180.0 + (1.0 - (ring / 5.0).min(1.0)) * 40.0)
-                    .clamp(0.0, 255.0) as u8
+                (35.0 + pulse * 180.0 + (1.0 - (ring / 5.0).min(1.0)) * 40.0).clamp(0.0, 255.0)
+                    as u8
             };
             sprite_pixels.push(Color::rgba(
                 (45.0 + pulse * 65.0) as u8,
@@ -160,7 +170,10 @@ fn main() -> Result<(), Box<dyn Error>> {
         width,
         height,
         move |fb, events, _clipboard| {
-            if events.iter().any(|event| matches!(event, HostEvent::CloseRequested)) {
+            if events
+                .iter()
+                .any(|event| matches!(event, HostEvent::CloseRequested))
+            {
                 return HostRunControl::Exit;
             }
 
@@ -187,11 +200,18 @@ fn main() -> Result<(), Box<dyn Error>> {
                 let seed = i as u32;
                 let x = hash(seed.wrapping_mul(17).wrapping_add(3)) % w.max(1);
                 let y = hash(seed.wrapping_mul(31).wrapping_add(11)) % h.max(1);
-                let twinkle = ((elapsed * (0.7 + (seed % 19) as f32 * 0.07)
-                    + seed as f32 * 0.13).sin() * 0.5 + 0.5);
+                let twinkle = ((elapsed * (0.7 + (seed % 19) as f32 * 0.07) + seed as f32 * 0.13)
+                    .sin()
+                    * 0.5
+                    + 0.5);
                 let alpha = (55.0 + twinkle * 180.0) as u8;
                 let c = Color::rgba(135, 190, 255, alpha);
-                draw_line_aa(fb, Point::new(x as i32, y as i32), Point::new(x as i32, y as i32), c);
+                draw_line_aa(
+                    fb,
+                    Point::new(x as i32, y as i32),
+                    Point::new(x as i32, y as i32),
+                    c,
+                );
             }
 
             // Atmospheric glow and the central reactor's concentric energy shell.
@@ -203,8 +223,8 @@ fn main() -> Result<(), Box<dyn Error>> {
             }
             for ring in 0..9 {
                 let radius = (72.0 + ring as f32 * 19.0) * scale;
-                let rotation = elapsed * (0.18 + ring as f32 * 0.035)
-                    * if ring % 2 == 0 { 1.0 } else { -1.0 };
+                let rotation =
+                    elapsed * (0.18 + ring as f32 * 0.035) * if ring % 2 == 0 { 1.0 } else { -1.0 };
                 let span = if ring % 3 == 0 { PI * 1.55 } else { PI * 1.15 };
                 draw_arc_aa(
                     fb,
@@ -282,7 +302,12 @@ fn main() -> Result<(), Box<dyn Error>> {
                 let color = if i % 9 == 0 {
                     Color::rgba(255, 160, 95, (130.0 + pulse * 120.0) as u8)
                 } else {
-                    Color::rgba(70, (155.0 + pulse * 85.0) as u8, 255, (100.0 + pulse * 145.0) as u8)
+                    Color::rgba(
+                        70,
+                        (155.0 + pulse * 85.0) as u8,
+                        255,
+                        (100.0 + pulse * 145.0) as u8,
+                    )
                 };
                 fill_circle_aa(fb, Point::new(x as i32, y as i32), size, color);
             }
@@ -328,9 +353,24 @@ fn main() -> Result<(), Box<dyn Error>> {
             }
 
             // Crisp reactor core with nested highlights.
-            fill_circle_aa(fb, center, (43.0 * scale) as u32, Color::rgba(25, 105, 210, 220));
-            fill_circle_aa(fb, center, (31.0 * scale) as u32, Color::rgba(45, 180, 255, 240));
-            fill_circle_aa(fb, center, (19.0 * scale) as u32, Color::rgba(195, 245, 255, 245));
+            fill_circle_aa(
+                fb,
+                center,
+                (43.0 * scale) as u32,
+                Color::rgba(25, 105, 210, 220),
+            );
+            fill_circle_aa(
+                fb,
+                center,
+                (31.0 * scale) as u32,
+                Color::rgba(45, 180, 255, 240),
+            );
+            fill_circle_aa(
+                fb,
+                center,
+                (19.0 * scale) as u32,
+                Color::rgba(195, 245, 255, 245),
+            );
             fill_circle_aa(
                 fb,
                 Point::new((cx - 7.0 * scale) as i32, (cy - 8.0 * scale) as i32),
@@ -375,17 +415,59 @@ fn main() -> Result<(), Box<dyn Error>> {
                 let line = (20.0 * scale) as i32;
                 let tx = panel_x as i32 + (15.0 * scale) as i32;
                 let mut ty = panel_y as i32 + (25.0 * scale) as i32;
-                draw_text(fb, font, "GHOSTENGINE // 2D EXTREME", Point::new(tx, ty), 14.0 * scale, white);
+                draw_text(
+                    fb,
+                    font,
+                    "GHOSTENGINE // 2D EXTREME",
+                    Point::new(tx, ty),
+                    14.0 * scale,
+                    white,
+                );
                 ty += line + 2;
-                draw_text(fb, font, &format!("PROFILE  {}", preset.name), Point::new(tx, ty), 11.0 * scale, muted);
+                draw_text(
+                    fb,
+                    font,
+                    &format!("PROFILE  {}", preset.name),
+                    Point::new(tx, ty),
+                    11.0 * scale,
+                    muted,
+                );
                 ty += line;
-                draw_text(fb, font, &format!("FPS      {:>7.1}", fps), Point::new(tx, ty), 12.0 * scale, white);
+                draw_text(
+                    fb,
+                    font,
+                    &format!("FPS      {:>7.1}", fps),
+                    Point::new(tx, ty),
+                    12.0 * scale,
+                    white,
+                );
                 ty += line;
-                draw_text(fb, font, &format!("FRAME    {:>7.2} ms", avg_ms), Point::new(tx, ty), 12.0 * scale, white);
+                draw_text(
+                    fb,
+                    font,
+                    &format!("FRAME    {:>7.2} ms", avg_ms),
+                    Point::new(tx, ty),
+                    12.0 * scale,
+                    white,
+                );
                 ty += line;
-                draw_text(fb, font, &format!("RENDER   {:>7.2} ms", render_ms), Point::new(tx, ty), 12.0 * scale, white);
+                draw_text(
+                    fb,
+                    font,
+                    &format!("RENDER   {:>7.2} ms", render_ms),
+                    Point::new(tx, ty),
+                    12.0 * scale,
+                    white,
+                );
                 ty += line;
-                draw_text(fb, font, &format!("PARTICLES {:>6}", preset.particles), Point::new(tx, ty), 11.0 * scale, muted);
+                draw_text(
+                    fb,
+                    font,
+                    &format!("PARTICLES {:>6}", preset.particles),
+                    Point::new(tx, ty),
+                    11.0 * scale,
+                    muted,
+                );
             }
 
             // Bottom-right signature and scene clock.
@@ -395,7 +477,10 @@ fn main() -> Result<(), Box<dyn Error>> {
                     fb,
                     font,
                     &clock,
-                    Point::new((w as i32 - (clock.len() as f32 * 8.0 * scale) as i32 - 24).max(8), h as i32 - 22),
+                    Point::new(
+                        (w as i32 - (clock.len() as f32 * 8.0 * scale) as i32 - 24).max(8),
+                        h as i32 - 22,
+                    ),
                     11.0 * scale,
                     Color::rgba(135, 195, 230, 210),
                 );
