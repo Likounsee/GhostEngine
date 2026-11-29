@@ -163,6 +163,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut frame_cursor = 0_usize;
     let mut frame_count = 0_u64;
 
+    if profiling {
+        ghostengine::Profiler::start();
+    }
+
     println!(
         "GhostEngine 2D Showcase — {} — {}x{} — {} particles",
         preset.name, width, height, preset.particles
@@ -545,6 +549,9 @@ fn main() -> Result<(), Box<dyn Error>> {
             if profiling {\n                ghostengine::Profiler::report_live_if_due();\n            }\n            HostRunControl::RedrawAfter(FRAME_INTERVAL)
         },
     )?;
+    if profiling {
+        ghostengine::Profiler::finish();
+    }
     Ok(())
 }
 
