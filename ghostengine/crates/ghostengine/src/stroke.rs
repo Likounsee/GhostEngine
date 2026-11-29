@@ -1167,7 +1167,7 @@ impl StrokeSegment {
             Vector::new(right, bottom),
         ]
         .into_iter()
-        .all(|point| self.may_cover(point) && self.covers_within_radius(point, radius_squared))
+        .all(|point| self.covers_within_radius(point, radius_squared))
     }
 
     /// Tests coverage without constructing the nearest point for the common
