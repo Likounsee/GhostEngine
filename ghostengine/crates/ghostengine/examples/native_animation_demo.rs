@@ -3,7 +3,7 @@
 //! Run with: cargo run -p ghostengine --example native_animation_demo --features native-window
 
 use ghostengine::rasterizer::{draw_circle, fill_rect};
-use ghostengine::{Color, HostEvent, HostRunControl, DesktopHost, Point, Rect};
+use ghostengine::{Color, DesktopHost, HostEvent, HostRunControl, Point, Rect};
 use std::{
     error::Error,
     time::{Duration, Instant},

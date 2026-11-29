@@ -3,8 +3,8 @@
 //! Run with: cargo run -p ghostengine --example native_ui_demo --features native-window
 
 use ghostengine::{
-    ComponentId, ComponentTree, FontFace, HostEvent, HostRunControl, InputState, Insets,
-    LayoutDirection, LayoutItem, DesktopHost, Rect, StackLayout, UiComponent, UiTheme,
+    ComponentId, ComponentTree, DesktopHost, FontFace, HostEvent, HostRunControl, InputState,
+    Insets, LayoutDirection, LayoutItem, Rect, StackLayout, UiComponent, UiTheme,
 };
 use std::{error::Error, fs, path::PathBuf};
 
