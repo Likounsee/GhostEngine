@@ -721,7 +721,7 @@ pub fn fill_transformed_path_even_odd_clipped(
     tolerance: f32,
     clip: Rect,
 ) -> Result<(), PathError> {
-    let flattened = path.try_flatten_transformed(transform, tolerance)?;
+    let flattened = path.try_flatten(tolerance)?.try_transformed(transform)?;
     fill_flattened_path_even_odd_clipped(target, &flattened, color, clip)
 }
 
@@ -860,7 +860,7 @@ pub fn fill_transformed_path_non_zero_clipped(
     tolerance: f32,
     clip: Rect,
 ) -> Result<(), PathError> {
-    let flattened = path.try_flatten_transformed(transform, tolerance)?;
+    let flattened = path.try_flatten(tolerance)?.try_transformed(transform)?;
     fill_flattened_path_non_zero_clipped(target, &flattened, color, clip)
 }
 
@@ -1016,7 +1016,7 @@ pub fn fill_transformed_path_non_zero_aa_clipped(
     tolerance: f32,
     clip: Rect,
 ) -> Result<(), PathError> {
-    let flattened = path.try_flatten_transformed(transform, tolerance)?;
+    let flattened = path.try_flatten(tolerance)?.try_transformed(transform)?;
     fill_flattened_path_non_zero_aa_clipped(target, &flattened, color, clip)
 }
 
@@ -1178,7 +1178,7 @@ pub fn fill_transformed_path_even_odd_aa_clipped(
     tolerance: f32,
     clip: Rect,
 ) -> Result<(), PathError> {
-    let flattened = path.try_flatten_transformed(transform, tolerance)?;
+    let flattened = path.try_flatten(tolerance)?.try_transformed(transform)?;
     fill_flattened_path_even_odd_aa_clipped(target, &flattened, color, clip)
 }
 
