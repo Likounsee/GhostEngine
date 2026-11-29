@@ -838,6 +838,7 @@ fn stroke_prepared_path_impl_rows(
         let mut next_segment = 0;
         let mut next_join = 0;
         for y in top.max(row_origin)..bottom.min(row_end) {
+            let _profile_scope_row_setup = crate::profile_scope!("stroke::raster_row_setup");
             // A segment whose vertical bounds do not overlap this pixel row
             // cannot contribute to any of its 4x4 coverage samples.
             let sample_top = y as f32 + 0.125;
@@ -886,6 +887,7 @@ fn stroke_prepared_path_impl_rows(
             // The four vertical sample coordinates are shared by every pixel
             // on this scanline, so calculate them once instead of per pixel.
             let sample_y = SAMPLE_OFFSETS.map(|offset| y as f32 + offset);
+            drop(_profile_scope_row_setup);
             // Sweep horizontally through the already x-sorted active geometry.
             // Candidates are added once and retired when their right edge passes.
             let mut next_pixel_segment = 0;
@@ -893,6 +895,7 @@ fn stroke_prepared_path_impl_rows(
             pixel_segments.clear();
             pixel_joins.clear();
 
+            let _profile_scope_pixel_scan = crate::profile_scope!("stroke::raster_pixel_scan");
             for x in row_left..row_right {
                 if antialias {
                     let sample_left = x as f32 + 0.125;
