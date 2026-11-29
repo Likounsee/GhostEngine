@@ -1158,19 +1158,42 @@ impl StrokeSegment {
             return false;
         }
 
-        if self.cap == StrokeCap::Butt && self.length_squared > f32::EPSILON {
+        if self.length_squared > f32::EPSILON {
             let relative_x = x - self.a.x;
             let relative_y = y - self.a.y;
-            // Keep the projection unnormalized: comparing its dot product
-            // directly with [0, length_squared] avoids a reciprocal multiply
-            // for every supersample. The perpendicular-distance threshold is
-            // prepared once when the segment is built.
             let projection = relative_x * self.dx + relative_y * self.dy;
-            if projection < 0.0 || projection > self.length_squared {
-                return false;
+
+            if self.cap == StrokeCap::Butt {
+                // Keep the projection unnormalized: comparing its dot product
+                // directly with [0, length_squared] avoids a reciprocal multiply
+                // for every supersample. The perpendicular-distance threshold is
+                // prepared once when the segment is built.
+                if projection < 0.0 || projection > self.length_squared {
+                    return false;
+                }
+                let cross = relative_x * self.dy - relative_y * self.dx;
+                return cross * cross <= self.cross_limit_squared;
             }
-            let cross = relative_x * self.dy - relative_y * self.dx;
-            return cross * cross <= self.cross_limit_squared;
+
+            if self.cap == StrokeCap::Round {
+                // Most samples lie alongside the segment body. Compare the
+                // squared cross product directly there, avoiding the reciprocal,
+                // clamping, nearest-point reconstruction and second distance
+                // calculation used by distance_squared. Only cap samples need
+                // the endpoint-circle distance.
+                if projection <= 0.0 {
+                    return relative_x * relative_x + relative_y * relative_y <= radius_squared;
+                }
+                if projection >= self.length_squared {
+                    let end_x = self.a.x + self.dx;
+                    let end_y = self.a.y + self.dy;
+                    let dx = x - end_x;
+                    let dy = y - end_y;
+                    return dx * dx + dy * dy <= radius_squared;
+                }
+                let cross = relative_x * self.dy - relative_y * self.dx;
+                return cross * cross <= self.cross_limit_squared;
+            }
         }
         self.distance_squared(Vector::new(x, y)) <= radius_squared
     }
