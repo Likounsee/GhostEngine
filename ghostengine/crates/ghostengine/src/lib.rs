@@ -23,6 +23,7 @@ pub mod mask;
 pub mod mipmap;
 pub mod path;
 pub mod path_cache;
+pub mod profiler;
 pub mod rasterizer;
 pub mod render_options;
 pub mod shaping;
@@ -101,6 +102,7 @@ pub use path::{
     FlattenedPath, FlattenedSubpath, Path, PathError,
 };
 pub use path_cache::{PathGeometryCache, PathGeometryCacheError, PathGeometryCacheStats};
+pub use profiler::{ProfileScope, Profiler};
 pub use rasterizer::{
     blend_rect, blend_rect_clipped, blend_rect_parallel, blend_rect_parallel_with_threads,
     blend_rect_with_options, draw_arc_aa, draw_arc_aa_parallel, draw_arc_aa_parallel_with_threads,
