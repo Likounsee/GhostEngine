@@ -54,7 +54,8 @@ The dependency audit must use the exact lockfile intended for the release. Do no
 - [ ] Confirm `cargo package -p ghostengine --list` contains all required source, README, license and fixture attribution files.
 - [ ] Confirm `cargo package -p ghostengine --locked` succeeds using the committed release lockfile.
 - [ ] Build and test the packaged crate, not only the repository workspace.
-- [ ] Build and run the packaged `.crate` from an independent Cargo consumer project. The CI workflow now contains this smoke test; the latest run must complete green before this item is closed.
+- [ ] Build and run the packaged `.crate` from an independent Cargo consumer project. The CI workflow contains a headless public-API smoke test and now also compiles the `native-window` API from that external consumer on Windows, Linux and macOS; the latest run must complete green before this item is closed.
+- [ ] Validate the external native-window quickstart interactively on physical Windows, Linux/X11, Linux/Wayland and macOS desktops; record runtime dependencies and capabilities.
 
 ## 7. Versioned release
 
