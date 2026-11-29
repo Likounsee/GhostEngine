@@ -78,9 +78,9 @@ impl std::error::Error for GpuInitError {}
 
 /// Initialized WGPU context owned by GhostEngine.
 ///
-/// The context currently establishes communication with an adapter and
-/// creates its device and queue. Rendering pipelines and presentation are
-/// intentionally implemented in subsequent GPU-backend steps.
+/// The context establishes communication with an adapter and owns its device
+/// and queue. GPU resources and pipelines are created from this context;
+/// window-surface presentation and DisplayList integration remain later steps.
 pub struct GpuContext {
     // Keep the instance and adapter alive for the lifetime of the context.
     _instance: wgpu::Instance,
@@ -243,7 +243,8 @@ impl std::error::Error for GpuRenderError {}
 
 /// An off-screen RGBA8 render target with a first hardware-accelerated 2D
 /// primitive pipeline. The target stays on the GPU; no CPU readback is done.
-pub struct GpuOffscreenTarget {
+pub struct GpuOffscreenTarget<'a> {
+    context: &'a GpuContext,
     _texture: wgpu::Texture,
     view: wgpu::TextureView,
     pipeline: wgpu::RenderPipeline,
@@ -253,9 +254,13 @@ pub struct GpuOffscreenTarget {
     height: u32,
 }
 
-impl GpuOffscreenTarget {
+impl<'a> GpuOffscreenTarget<'a> {
     /// Creates an off-screen target and its solid-rectangle pipeline.
-    pub fn new(context: &GpuContext, width: u32, height: u32) -> Result<Self, GpuRenderError> {
+    pub fn new(
+        context: &'a GpuContext,
+        width: u32,
+        height: u32,
+    ) -> Result<Self, GpuRenderError> {
         if width == 0 || height == 0 {
             return Err(GpuRenderError::InvalidDimensions { width, height });
         }
@@ -416,6 +421,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             });
 
         Ok(Self {
+            context,
             _texture: texture,
             view,
             pipeline,
@@ -440,7 +446,6 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     /// pixels or a window surface are required.
     pub fn render_rect(
         &self,
-        context: &GpuContext,
         rect: GpuRect,
         color: GpuColor,
         clear_color: GpuColor,
@@ -475,9 +480,12 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         for value in params {
             bytes.extend_from_slice(&value.to_ne_bytes());
         }
-        context._queue.write_buffer(&self.uniform_buffer, 0, &bytes);
+        self.context
+            ._queue
+            .write_buffer(&self.uniform_buffer, 0, &bytes);
 
-        let mut encoder = context
+        let mut encoder = self
+            .context
             ._device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("GhostEngine 2D rectangle command encoder"),
@@ -506,7 +514,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             pass.set_bind_group(0, &self.bind_group, &[]);
             pass.draw(0..6, 0..1);
         }
-        context._queue.submit(Some(encoder.finish()));
+        self.context._queue.submit(Some(encoder.finish()));
         Ok(())
     }
 }
