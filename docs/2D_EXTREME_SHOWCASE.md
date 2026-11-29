@@ -45,6 +45,27 @@ Preset workloads:
 
 The values are per frame. The scene intentionally combines many small primitives with more expensive path, texture, display-list and full-frame operations so it can expose both draw-call overhead and rasterization/compositing costs.
 
+## Live CPU profiler
+
+The showcase starts a source-aware CPU profiler automatically. While the window is open, the PowerShell terminal prints a live list of the most expensive instrumented scopes approximately once per second. Close the window normally to print and save the complete report as `ghostengine-profile-<timestamp>.txt` in the current working directory.
+
+Each report entry includes:
+
+- Cumulative time, call count, average time per call and maximum time for one call
+- Operation name (for example `stage.particles`, `rasterizer::draw_line_aa`, `path::fill_path_non_zero_aa`, `stroke::stroke_path_aa`, `texture::draw_texture_clipped`, or `native_window::present`)
+- Source file, line number and Rust module path
+- The exact command used to launch the process
+
+The profiler measures both complete showcase stages and selected engine entry points. Scope timings are **inclusive**: a stage contains the time spent in its nested engine calls, so do not add stage and engine totals together. Use the most specific entries to locate a hot function, and the stage entries to understand which part of the scene triggers it.
+
+Profiling is enabled by default for this showcase. Add `--no-profile` to disable collection and live output when measuring uninstrumented frame rate:
+
+```powershell
+cargo run --release -p ghostengine --features native-window --example ghostengine_2d_extreme_showcase -- --preset extreme --size 1920x1080 --no-profile
+```
+
+The profiler is opt-in at the library level: normal GhostEngine applications incur no scope-timing cost unless they start a profiling session. Instrumentation itself adds some overhead while active, so compare performance with `--no-profile` after using the report to identify hotspots.
+
 ## Reading the telemetry
 
 - **FPS** is derived from a rolling window of recent frame intervals.
