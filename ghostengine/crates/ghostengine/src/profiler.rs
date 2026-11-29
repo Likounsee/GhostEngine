@@ -52,12 +52,7 @@ pub struct ProfileScope {
 impl ProfileScope {
     /// Starts timing a named operation when a profiling session is active.
     #[must_use]
-    pub fn new(
-        label: &'static str,
-        file: &'static str,
-        line: u32,
-        module: &'static str,
-    ) -> Self {
+    pub fn new(label: &'static str, file: &'static str, line: u32, module: &'static str) -> Self {
         let key = PROFILE_ENABLED.load(Ordering::Relaxed).then_some(ScopeKey {
             label,
             file,
@@ -119,7 +114,10 @@ impl Profiler {
                 .map(|(key, stats)| (*key, *stats))
                 .collect();
             scopes.sort_by(|a, b| b.1.total.cmp(&a.1.total));
-            Some((state.started.elapsed(), scopes.into_iter().take(7).collect::<Vec<_>>()))
+            Some((
+                state.started.elapsed(),
+                scopes.into_iter().take(7).collect::<Vec<_>>(),
+            ))
         });
         let Some((elapsed, scopes)) = snapshot else {
             return;
@@ -165,7 +163,11 @@ impl Profiler {
         let _ = writeln!(report, "GhostEngine CPU profiling report");
         let _ = writeln!(report, "================================");
         let _ = writeln!(report, "Duration: {:.3} s", elapsed.as_secs_f64());
-        let _ = writeln!(report, "Command: {}", std::env::args().collect::<Vec<_>>().join(" "));
+        let _ = writeln!(
+            report,
+            "Command: {}",
+            std::env::args().collect::<Vec<_>>().join(" ")
+        );
         let _ = writeln!(report, "Scopes: {}", scopes.len());
         let _ = writeln!(report);
         let _ = writeln!(
@@ -183,7 +185,11 @@ impl Profiler {
 
         for (key, stats) in &scopes {
             let total_ms = stats.total.as_secs_f64() * 1000.0;
-            let avg_ms = if stats.calls == 0 { 0.0 } else { total_ms / stats.calls as f64 };
+            let avg_ms = if stats.calls == 0 {
+                0.0
+            } else {
+                total_ms / stats.calls as f64
+            };
             let max_ms = stats.max.as_secs_f64() * 1000.0;
             let _ = writeln!(
                 report,
@@ -200,9 +206,9 @@ impl Profiler {
         let path = format!("ghostengine-profile-{stamp}.txt");
         match fs::write(&path, &report) {
             Ok(()) => println!("[GHOSTENGINE PROFILER] Full report saved to: {path}"),
-            Err(error) => eprintln!(
-                "[GHOSTENGINE PROFILER] Could not write report {path}: {error}"
-            ),
+            Err(error) => {
+                eprintln!("[GHOSTENGINE PROFILER] Could not write report {path}: {error}")
+            }
         }
     }
 }

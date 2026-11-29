@@ -5,14 +5,13 @@
 //! one concise GhostEngine surface without learning operating-system APIs.
 
 pub use crate::{
-    CachedLayer, ClipboardAction, Color, ComponentEvents, ComponentId, ComponentKey,
-    ComponentKind, ComponentTree, ComponentTreeError, ContextMenuItem, ContextMenuShortcut,
-    DisplayList, DisplayListRenderer, FocusManager, FontFace, Framebuffer, FramebufferError,
-    HostBackend, HostCapabilities, HostError, HostEvent, HostPlatform, HostRunControl,
-    HostWindowConfig, InputState, Insets, LayoutDirection, LayoutItem, Path, PlacedComponent,
-    Point, Rect, ScrollViewport, ShapedText, StackLayout, StrokeStyle, SurfaceDescriptor,
-    SurfaceError, TextInputEvent, Texture, TextureAtlas, TextureCache, Transform2D, UiComponent,
-    UiTheme, Vector,
+    CachedLayer, ClipboardAction, Color, ComponentEvents, ComponentId, ComponentKey, ComponentKind,
+    ComponentTree, ComponentTreeError, ContextMenuItem, ContextMenuShortcut, DisplayList,
+    DisplayListRenderer, FocusManager, FontFace, Framebuffer, FramebufferError, HostBackend,
+    HostCapabilities, HostError, HostEvent, HostPlatform, HostRunControl, HostWindowConfig,
+    InputState, Insets, LayoutDirection, LayoutItem, Path, PlacedComponent, Point, Rect,
+    ScrollViewport, ShapedText, StackLayout, StrokeStyle, SurfaceDescriptor, SurfaceError,
+    TextInputEvent, Texture, TextureAtlas, TextureCache, Transform2D, UiComponent, UiTheme, Vector,
 };
 
 pub use crate::rasterizer::{fill_rect, fill_rect_clipped};
@@ -26,4 +25,6 @@ pub use crate::{NativeClipboard, NativeClipboardError};
 pub use crate::{DesktopHost, NativeWindowError};
 
 #[cfg(feature = "image-decoding")]
-pub use crate::{decode_texture, decode_texture_with_options, ImageDecodeError, ImageDecodeOptions};
+pub use crate::{
+    decode_texture, decode_texture_with_options, ImageDecodeError, ImageDecodeOptions,
+};
