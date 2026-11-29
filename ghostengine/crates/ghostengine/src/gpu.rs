@@ -165,6 +165,16 @@ impl GpuRect {
             height,
         }
     }
+
+    fn is_valid(self) -> bool {
+        [self.x, self.y, self.width, self.height]
+            .into_iter()
+            .all(f32::is_finite)
+            && self.width > 0.0
+            && self.height > 0.0
+            && (self.x + self.width).is_finite()
+            && (self.y + self.height).is_finite()
+    }
 }
 
 /// A non-premultiplied RGBA color with normalized channels.
@@ -509,15 +519,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         }
 
         for instance in rectangles {
-            let rect = instance.rect;
-            if ![rect.x, rect.y, rect.width, rect.height]
-                .into_iter()
-                .all(f32::is_finite)
-                || rect.width <= 0.0
-                || rect.height <= 0.0
-                || !(rect.x + rect.width).is_finite()
-                || !(rect.y + rect.height).is_finite()
-            {
+            if !instance.rect.is_valid() {
                 return Err(GpuRenderError::InvalidRectangle);
             }
             if !instance.color.is_valid() {
@@ -645,4 +647,33 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         Ok(())
     }
 
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::{GpuColor, GpuRect};
+
+    #[test]
+    fn rgba8_channels_are_normalized() {
+        let color = GpuColor::from_rgba8(255, 128, 0, 64);
+
+        assert_eq!(color.red, 1.0);
+        assert!((color.green - 128.0 / 255.0).abs() < f32::EPSILON);
+        assert_eq!(color.blue, 0.0);
+        assert!((color.alpha - 64.0 / 255.0).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn rectangle_rejects_non_finite_and_non_positive_geometry() {
+        assert!(!GpuRect::new(f32::NAN, 0.0, 1.0, 1.0).is_valid());
+        assert!(!GpuRect::new(0.0, 0.0, 0.0, 1.0).is_valid());
+        assert!(!GpuRect::new(0.0, 0.0, 1.0, f32::INFINITY).is_valid());
+    }
+
+    #[test]
+    fn rectangle_rejects_overflowing_far_edges() {
+        assert!(!GpuRect::new(f32::MAX, 0.0, f32::MAX, 1.0).is_valid());
+        assert!(!GpuRect::new(0.0, f32::MAX, 1.0, f32::MAX).is_valid());
+    }
 }
