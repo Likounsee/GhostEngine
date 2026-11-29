@@ -90,6 +90,34 @@ pub struct StrokeScratch {
     transformed: FlattenedPath,
 }
 
+// Convenience stroke APIs reuse one scratch arena per thread. Explicit scratch
+// APIs remain available when callers need deterministic ownership and memory control.
+thread_local! {
+    static DEFAULT_STROKE_SCRATCH: std::cell::RefCell<StrokeScratch> =
+        std::cell::RefCell::new(StrokeScratch::default());
+}
+
+const DEFAULT_STROKE_SCRATCH_BUDGET: usize = 8 * 1024 * 1024;
+
+fn with_default_stroke_scratch<R>(
+    render: impl FnOnce(&mut StrokeScratch) -> R,
+) -> Option<R> {
+    DEFAULT_STROKE_SCRATCH
+        .try_with(|cell| {
+            let Ok(mut scratch) = cell.try_borrow_mut() else {
+                return None;
+            };
+            let result = render(&mut scratch);
+            scratch.clear();
+            if scratch.allocated_bytes() > DEFAULT_STROKE_SCRATCH_BUDGET {
+                scratch.release();
+            }
+            Some(result)
+        })
+        .ok()
+        .flatten()
+}
+
 impl StrokeScratch {
     /// Returns logical capacity retained by all stroke geometry work buffers.
     #[must_use]
@@ -227,16 +255,24 @@ pub fn stroke_path_clipped(
     tolerance: f32,
     clip: Rect,
 ) -> Result<(), StrokeError> {
-    stroke_path_clipped_with_scratch(
-        target,
-        path,
-        transform,
-        style,
-        color,
-        tolerance,
-        clip,
-        &mut StrokeScratch::default(),
-    )
+    if let Some(result) = with_default_stroke_scratch(|scratch| {
+        stroke_path_clipped_with_scratch(
+            target, path, transform, style, color, tolerance, clip, scratch,
+        )
+    }) {
+        result
+    } else {
+        stroke_path_clipped_with_scratch(
+            target,
+            path,
+            transform,
+            style,
+            color,
+            tolerance,
+            clip,
+            &mut StrokeScratch::default(),
+        )
+    }
 }
 
 /// Strokes a clipped path using caller-owned reusable geometry buffers.
@@ -307,16 +343,24 @@ pub fn stroke_path_aa_clipped(
     tolerance: f32,
     clip: Rect,
 ) -> Result<(), StrokeError> {
-    stroke_path_aa_clipped_with_scratch(
-        target,
-        path,
-        transform,
-        style,
-        color,
-        tolerance,
-        clip,
-        &mut StrokeScratch::default(),
-    )
+    if let Some(result) = with_default_stroke_scratch(|scratch| {
+        stroke_path_aa_clipped_with_scratch(
+            target, path, transform, style, color, tolerance, clip, scratch,
+        )
+    }) {
+        result
+    } else {
+        stroke_path_aa_clipped_with_scratch(
+            target,
+            path,
+            transform,
+            style,
+            color,
+            tolerance,
+            clip,
+            &mut StrokeScratch::default(),
+        )
+    }
 }
 
 /// Antialiased clipped stroke using caller-owned reusable geometry buffers.
