@@ -4,6 +4,10 @@ This document records what has actually been exercised through GhostEngine's pub
 A compiling example is useful evidence, but it is not equivalent to running a production
 application or validating a native desktop session.
 
+## Quickstart for an independent application
+
+See [APPLICATION_QUICKSTART.md](APPLICATION_QUICKSTART.md) for the minimal external-crate dependency, native-window example, responsibility boundary and Windows/Linux/macOS dispatch model.
+
 ## Public application workflow covered by automated tests
 
 The integration tests exercise a complete display-free application path:
