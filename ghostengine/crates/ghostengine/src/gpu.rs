@@ -407,17 +407,11 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let viewport = [
-            width as f32,
-            height as f32,
-            0.0_f32,
-            0.0_f32,
-        ];
-        let viewport_bytes: Vec<u8> = viewport
-            .into_iter()
-            .flat_map(f32::to_ne_bytes)
-            .collect();
-        context._queue.write_buffer(&uniform_buffer, 0, &viewport_bytes);
+        let viewport = [width as f32, height as f32, 0.0_f32, 0.0_f32];
+        let viewport_bytes: Vec<u8> = viewport.into_iter().flat_map(f32::to_ne_bytes).collect();
+        context
+            ._queue
+            .write_buffer(&uniform_buffer, 0, &viewport_bytes);
 
         const VERTEX_STRIDE: u64 = 24;
         let vertex_capacity = VERTEX_STRIDE * 6;
@@ -446,8 +440,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                     bind_group_layouts: &[&bind_group_layout],
                     push_constant_ranges: &[],
                 });
-        let vertex_attributes =
-            wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x4];
+        let vertex_attributes = wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x4];
         let pipeline = context
             ._device
             .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -512,8 +505,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         &mut self,
         display_list: &crate::DisplayList,
     ) -> Result<(), GpuRenderError> {
-        let (clear_color, rectangles) =
-            display_list.gpu_rect_instances(self.width, self.height)?;
+        let (clear_color, rectangles) = display_list.gpu_rect_instances(self.width, self.height)?;
         self.render_rects(&rectangles, clear_color)
     }
 
@@ -565,12 +557,13 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                 requested_bytes: u64::MAX,
                 limit_bytes: self.context._device.limits().max_buffer_size,
             })?;
-        let required_bytes = vertex_count.checked_mul(VERTEX_STRIDE).ok_or(
-            GpuRenderError::BatchTooLarge {
-                requested_bytes: u64::MAX,
-                limit_bytes: self.context._device.limits().max_buffer_size,
-            },
-        )?;
+        let required_bytes =
+            vertex_count
+                .checked_mul(VERTEX_STRIDE)
+                .ok_or(GpuRenderError::BatchTooLarge {
+                    requested_bytes: u64::MAX,
+                    limit_bytes: self.context._device.limits().max_buffer_size,
+                })?;
         let max_buffer_size = self.context._device.limits().max_buffer_size;
         if required_bytes > max_buffer_size {
             return Err(GpuRenderError::BatchTooLarge {
@@ -578,26 +571,24 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                 limit_bytes: max_buffer_size,
             });
         }
-        let vertex_count = u32::try_from(vertex_count).map_err(|_| {
-            GpuRenderError::BatchTooLarge {
+        let vertex_count =
+            u32::try_from(vertex_count).map_err(|_| GpuRenderError::BatchTooLarge {
                 requested_bytes: required_bytes,
                 limit_bytes: max_buffer_size,
-            }
-        })?;
+            })?;
 
         if !rectangles.is_empty() {
-            let vertex_capacity = usize::try_from(required_bytes).map_err(|_| {
-                GpuRenderError::BatchTooLarge {
+            let vertex_capacity =
+                usize::try_from(required_bytes).map_err(|_| GpuRenderError::BatchTooLarge {
                     requested_bytes: required_bytes,
                     limit_bytes: max_buffer_size.min(usize::MAX as u64),
-                }
-            })?;
+                })?;
             let mut vertex_bytes = Vec::new();
-            vertex_bytes.try_reserve_exact(vertex_capacity).map_err(|_| {
-                GpuRenderError::AllocationFailed {
+            vertex_bytes
+                .try_reserve_exact(vertex_capacity)
+                .map_err(|_| GpuRenderError::AllocationFailed {
                     requested_bytes: vertex_capacity,
-                }
-            })?;
+                })?;
             for instance in rectangles {
                 let rect = instance.rect;
                 let left = rect.x;
