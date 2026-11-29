@@ -54,3 +54,7 @@ required-features = ["image-decoding"]
 
 [[example]]
 name = "cpu_raster_bench"
+
+[[example]]
+name = "ghostengine_2d_extreme_showcase"
+required-features = ["native-window"]
