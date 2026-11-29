@@ -242,6 +242,7 @@ pub enum GpuRenderError {
     InvalidRectangle,
     InvalidColor,
     AllocationFailed { requested_bytes: usize },
+    UnsupportedDisplayListCommand,
     BatchTooLarge { requested_bytes: u64, limit_bytes: u64 },
 }
 
@@ -273,6 +274,9 @@ impl fmt::Display for GpuRenderError {
             Self::AllocationFailed { requested_bytes } => write!(
                 formatter,
                 "could not allocate {requested_bytes} bytes for the GPU rectangle batch"
+            ),
+            Self::UnsupportedDisplayListCommand => formatter.write_str(
+                "the display list contains commands not yet supported by the GPU backend"
             ),
             Self::BatchTooLarge {
                 requested_bytes,
@@ -496,6 +500,21 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             width,
             height,
         })
+    }
+
+    /// Renders the currently supported subset of a display list on the GPU.
+    ///
+    /// At this stage the GPU backend supports clear operations and batched,
+    /// axis-aligned `DisplayList::fill_rects` commands. Other command types
+    /// return `UnsupportedDisplayListCommand` rather than silently dropping
+    /// drawing operations. The CPU renderer remains available for full lists.
+    pub fn render_display_list(
+        &mut self,
+        display_list: &crate::DisplayList,
+    ) -> Result<(), GpuRenderError> {
+        let (clear_color, rectangles) =
+            display_list.gpu_rect_instances(self.width, self.height)?;
+        self.render_rects(&rectangles, clear_color)
     }
 
     /// Returns the target dimensions in pixels.
