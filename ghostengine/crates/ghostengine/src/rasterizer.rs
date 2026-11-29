@@ -186,6 +186,7 @@ fn clip_line(width: u32, height: u32, start: Point, end: Point) -> Option<(i64, 
 /// Coverage is composited over the target, so edge pixels retain smooth alpha.
 /// Endpoints are clipped to the framebuffer before rasterization.
 pub fn draw_line_aa(target: &mut Framebuffer, start: Point, end: Point, color: Color) {
+    crate::profile_scope!("rasterizer::draw_line_aa");
     let Some((mut x0, mut y0, mut x1, mut y1)) =
         clip_line(target.width(), target.height(), start, end)
     else {
@@ -1031,6 +1032,7 @@ pub fn fill_rect_linear_gradient(
     end: crate::Vector,
     gradient: &Gradient,
 ) {
+    crate::profile_scope!("rasterizer::fill_rect_linear_gradient");
     fill_rect_linear_gradient_with_threads(target, rect, start, end, gradient, 1);
 }
 
@@ -5487,6 +5489,7 @@ fn fill_arc_aa_parallel_rows(
 
 /// Fills a circle with anti-aliased edge coverage.
 pub fn fill_circle_aa(target: &mut Framebuffer, center: Point, radius: u32, color: Color) {
+    crate::profile_scope!("rasterizer::fill_circle_aa");
     fill_ellipse_aa(target, center, radius, radius, color);
 }
 
