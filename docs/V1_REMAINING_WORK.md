@@ -40,7 +40,7 @@ This is a deliberate V1 boundary: if a future version replaces Winit/Softbuffer 
 - [ ] Confirm the packaged crate builds with `--locked` and the independent consumer smoke test runs successfully.
 - [ ] Confirm the external consumer compiles the `DesktopHost` callback API on all three hosted OS runners.
 
-**How to close:** run the existing `GhostEngine CI` workflow on the final branch HEAD and inspect all seven jobs: the Windows, Ubuntu and macOS host jobs, the Rust 1.87 MSRV job, and the Debian 12, Fedora and Arch Linux container-build jobs. The Linux job regenerates `THIRD_PARTY_LICENSES.md` and `DEPENDENCY_LICENSE_AUDIT.txt` from the tracked lockfile and pushes them if they changed. That generated-documents commit intentionally triggers a second full matrix; use the successful run for that second, final branch SHA as the release evidence. A queued, cancelled, older-SHA or pre-regeneration run does not count. The workflow can also be started manually with `workflow_dispatch`.
+**How to close:** run the existing `GhostEngine CI` workflow on the final branch HEAD and inspect all seven jobs: the Windows, Ubuntu and macOS host jobs, the Rust 1.87 MSRV job, and the Debian 12, Fedora and Arch Linux container-build jobs. The Linux host job first resolves the complete workspace feature/target dependency graph, then regenerates `THIRD_PARTY_LICENSES.md` and `DEPENDENCY_LICENSE_AUDIT.txt`. It commits the refreshed `Cargo.lock` and generated license files together if any changed. That generated-documents commit intentionally triggers a second full matrix; use the successful run for that second, final branch SHA as the release evidence. A queued, cancelled, older-SHA or pre-regeneration run does not count. The workflow can also be started manually with `workflow_dispatch`.
 
 ### 2. Linux distribution container build coverage
 
@@ -48,7 +48,7 @@ This is a deliberate V1 boundary: if a future version replaces Winit/Softbuffer 
 - [ ] Confirm the distro matrix passes on the exact release-candidate commit.
 - [ ] Treat this as build compatibility evidence, not proof that every historical distro release, compositor or desktop session works.
 
-**How to close:** the `linux-distros` CI job installs each distribution's X11, Wayland and build dependencies, then runs `cargo check --workspace --all-targets --locked --no-default-features --features native-window`. The normal Ubuntu/Windows/macOS matrix remains mandatory. Physical X11 and Wayland interaction still needs separate evidence.
+**How to close:** the `linux-distros` CI job installs each distribution's X11, Wayland and build dependencies, then runs `cargo check --workspace --all-targets --locked --all-features` against the lockfile produced by the Linux host job's resolution step. The normal Ubuntu/Windows/macOS matrix remains mandatory. Physical X11 and Wayland interaction still needs separate evidence.
 
 ### 3. Physical desktop validation
 
