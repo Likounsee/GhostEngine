@@ -1938,6 +1938,57 @@ impl DisplayList {
         stats
     }
 
+    #[cfg(feature = "gpu-wgpu")]
+    pub(crate) fn gpu_rect_instances(
+        &self,
+        width: u32,
+        height: u32,
+    ) -> Result<(crate::gpu::GpuColor, Vec<crate::gpu::GpuRectInstance>), crate::gpu::GpuRenderError> {
+        let target_bounds = Rect::new(0, 0, width, height);
+        let mut clear_color = Color::TRANSPARENT;
+        let mut rectangles = Vec::new();
+
+        for command in &self.commands {
+            match command {
+                Command::Clear(color) => {
+                    // A clear discards every earlier drawing command.
+                    clear_color = *color;
+                    rectangles.clear();
+                }
+                Command::FillRects { rectangles: batch, color, clip } => {
+                    let Some(effective_clip) = clip.intersection(target_bounds) else {
+                        continue;
+                    };
+                    for rect in batch {
+                        let Some(clipped) = rect.intersection(effective_clip) else {
+                            continue;
+                        };
+                        rectangles.try_reserve(1).map_err(|_| {
+                            crate::gpu::GpuRenderError::AllocationFailed {
+                                requested_bytes: rectangles
+                                    .len()
+                                    .saturating_add(1)
+                                    .saturating_mul(core::mem::size_of::<crate::gpu::GpuRectInstance>()),
+                            }
+                        })?;
+                        rectangles.push(crate::gpu::GpuRectInstance::new(
+                            crate::gpu::GpuRect::new(
+                                clipped.x as f32,
+                                clipped.y as f32,
+                                clipped.width as f32,
+                                clipped.height as f32,
+                            ),
+                            crate::gpu::GpuColor::from(*color),
+                        ));
+                    }
+                }
+                _ => return Err(crate::gpu::GpuRenderError::UnsupportedDisplayListCommand),
+            }
+        }
+
+        Ok((crate::gpu::GpuColor::from(clear_color), rectangles))
+    }
+
     fn active_clip(&self) -> Option<Rect> {
         match self.clips.last().copied() {
             Some(clip) if clip.width == 0 || clip.height == 0 => None,
