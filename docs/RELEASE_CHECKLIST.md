@@ -8,7 +8,7 @@ This checklist is the final gate for a versioned 2D V1 release. It deliberately 
 - [ ] Validate the exact current release-candidate HEAD with a completed, green GitHub Actions run on Windows, Linux and macOS using the latest stable Rust; retain the separate Rust 1.87 MSRV compatibility job. Record the final SHA only after that run completes, so this checklist does not point at a stale commit.
 - [ ] Confirm formatting, Clippy with warnings denied and public API docs with warnings denied on the current release candidate.
 - [ ] Confirm scalar fallback, SIMD, parallel rendering, native-input, native-window and all-feature test configurations on the current release candidate.
-- [ ] Confirm all headless examples, image decoding/mipmap showcase, Amethys integration and all 18 scripted PNG frames pass on the current release candidate.
+- [ ] Confirm all headless examples, image decoding/mipmap showcase and independent packaged-crate consumer smoke test pass on the current release candidate.
 - [x] Review the public API for accidental unstable/internal exports and document intentional compatibility limits.
 - [ ] Reconfirm no known critical correctness, memory-safety, lifecycle or input defects remain after the release-preparation changes.
 
@@ -66,4 +66,4 @@ The dependency audit must use the exact lockfile intended for the release. Do no
 
 ## Current boundary
 
-Amethys Launcher integration, GPU acceleration, 3D, crates.io publication and non-Rust FFI/bindings are not blockers for this GitHub 2D release. A test-only application fixture is not evidence of a production consumer integration.
+Production application migration (Amethys Launcher, Archia Browser, PeaceEmu or Office), GPU acceleration, 3D, crates.io publication and non-Rust FFI/bindings are not blockers for this GitHub 2D release. The maintained external-consumer smoke test verifies the packaged crate boundary without pretending to be a production app.

@@ -1,95 +1,51 @@
 # GhostEngine — application integration and V1 boundary
 
-This document records what has actually been exercised through GhostEngine's public API.
-A compiling example is useful evidence, but it is not equivalent to running a production
-application or validating a native desktop session.
+This document defines the application-facing contract for GhostEngine 2D V1. It does not depend on any production application being migrated to GhostEngine today.
 
-## Quickstart for an independent application
+## One application API
 
-See [APPLICATION_QUICKSTART.md](APPLICATION_QUICKSTART.md) for the minimal external-crate dependency, native-window example, responsibility boundary and Windows/Linux/macOS dispatch model.
+Applications use the public Rust crate API (`ghostengine`) and its `prelude`. They do not select Win32, X11, Wayland, Cocoa, or a Linux distribution backend.
 
-## Public application workflow covered by automated tests
+```text
+Application
+    |
+    v
+GhostEngine public API / prelude
+    |
+    +-- CPU 2D renderer, framebuffer, display lists, UI and resources
+    |
+    v
+DesktopHost (common native host API)
+    |
+    v
+Winit + Softbuffer platform adapter
+    |
+    +-- Windows native window/event/presentation services
+    +-- Linux native window/event/presentation services (X11 or Wayland)
+    +-- macOS native window/event/presentation services
+```
 
-The integration tests exercise a complete display-free application path:
+The operating-system-specific implementation is selected by the native windowing stack for the target platform. GhostEngine does not maintain a separate renderer or public API for each OS, and it does not create backends for Debian, Fedora, Ubuntu, Arch, or other Linux distributions. Distribution compatibility depends on the available X11/Wayland runtime and system libraries, not on distro-specific GhostEngine code.
 
-1. Create a retained component tree using public `UiComponent`, `ComponentTree`,
-   `StackLayout` and `LayoutItem` APIs.
-2. Compute layout and route pointer press/release events to a button.
-3. Verify the activated component ID and keyboard activation of the focused control.
-4. Render the retained UI and text into a CPU `Framebuffer` with a licensed font fixture.
-5. Present the frame through the public `HostBackend` implementation (`HeadlessHost`).
-6. Export the presented frame through `SurfaceDescriptor`, including pixel format,
-   row stride, alpha mode and color space.
+Headless consumers use `HeadlessHost` and do not need a display server. The lower-level `HostBackend` contract remains available for applications that provide their own host integration. The Winit desktop lifecycle is callback-driven because Winit owns the event loop; it is not disguised as a synchronous polling API.
 
-The end-to-end regression is
-`ghostengine/crates/ghostengine/tests/host_pipeline.rs`,
-`public_application_workflow_routes_ui_input_renders_text_and_presents_frame`.
+## Responsibility boundary
 
-Other examples cover:
-- `headless_host_demo`: display-free host creation, events and presentation.
-- `native_ui_demo`: retained UI, keyboard/text input, IME and clipboard on the native host.
-- `native_animation_demo`: paced native redraw without a busy loop.
-- `browser_frontend`: an interactive frontend-shaped example using the transitional minifb adapter.
-- `vector_path_showcase`: headless paths, curves, transforms, fill rules, strokes and clipping.
-- `image_pipeline_demo`: headless BMP/JPEG/PNG/PNM decoding, nearest/bilinear sampling, mipmap generation and clipped mipmapped drawing.
-- `first_image`: basic raster primitives and image export.
+The application owns its domain-specific work:
+- a browser owns HTML parsing, DOM, CSS, layout and hit-testing;
+- a launcher owns game discovery, catalog data, navigation and application state;
+- an editor owns its document model, editing commands and layout.
 
-## Amethys Launcher prototype — scope and limits
+The application sends prepared drawing operations, UI state, textures and text to GhostEngine. GhostEngine owns 2D rasterization, text/image drawing, clipping, composition, framebuffer generation and desktop presentation.
 
-`Amethys-Launcher test/` is a **test-only, standalone prototype inspired by Amethys Launcher**.
-Its generated PNG cover art, bundled sample fonts and fictional game/store data are fixtures.
-It is not the production Amethys Launcher repository and must never be described as a completed
-production integration.
+## Integration evidence
 
-The prototype is useful for checking a denser app-like scene: text, cards, images, mipmaps,
-texture caching, scrolling, search, filters, navigation and scripted frame rendering.
-Its headless scripted session and 18 PNG outputs run in CI on Windows, Linux and macOS.
+Automated CI compiles an independent Cargo consumer against the packaged GhostEngine crate with `native-window` enabled. It type-checks the public `DesktopHost` callback API on Windows, Linux and macOS without opening a window on a hosted runner. A separate headless consumer path executes a small framebuffer rendering assertion.
 
-What this does prove:
-- the exercised public CPU-rendering APIs compose into a non-trivial interface;
-- the prototype can build frames and handle scripted interactions without a display server;
-- the exercised image, texture-cache and mipmap paths work with its fixture assets.
+This proves that an external Rust crate can consume the packaged public API. It does not prove that a production app has been migrated, nor does it replace interactive tests on physical desktops.
 
-What this does **not** prove:
-- production Amethys Launcher source code compiles against GhostEngine;
-- production launcher behavior, real game discovery, real cover sources or real store data work;
-- native windows, DPI scaling, IME, clipboard and interactive input have been manually validated
-  on physical Windows, Linux and macOS desktop sessions.
+## V1 boundary
 
-## What V1 promises to an external application
+A production Amethys Launcher, Archia Browser, PeaceEmu or Office migration is not required to release GhostEngine 2D V1. No test-only application prototype is kept in this repository as a substitute for a real consumer integration. The independent packaged-crate smoke test is the maintained integration contract.
 
-GhostEngine 2D V1 promises a reusable Rust library and a stable, documented
-application-facing rendering/host API. An application owns its domain logic
-(HTML/CSS/DOM/layout in a browser, game discovery in a launcher, document model
-in an editor) and sends prepared drawing operations, UI state and resources to
-GhostEngine. GhostEngine owns 2D rasterization, text/image drawing, composition
-and CPU-frame presentation.
-
-The recommended native integration is the public `DesktopHost`
-callback API behind the `native-window` Cargo feature. It provides one API for
-Windows, Linux and macOS; Winit and Softbuffer dispatch to the native OS
-mechanisms. Applications should not write separate renderer code for each OS.
-The `HostBackend` polling contract and `HeadlessHost` remain useful for
-poll-driven/headless hosts; the native callback lifecycle is intentionally
-separate because Winit owns its event loop.
-
-Production migration of Amethys Launcher or Archia Browser is not a V1 blocker.
-The Amethys fixture proves a non-trivial public-API workflow, but is not a
-production integration. Consumer-specific adapters may still be needed to
-translate an application's own widget tree, DOM/layout output or resource
-format into GhostEngine drawing calls; that adaptation belongs to the consumer,
-not to the GhostEngine renderer.
-
-The remaining release-validation task is to run the native examples interactively on real desktop
-sessions and record OS, display backend (X11/Wayland on Linux), scale factor, resize/minimize/restore,
-focus, pointer, keyboard, text/IME and clipboard results. CI compiles and tests the native adapter
-on Windows, Linux and macOS, but does not prove physical desktop behavior.
-
-## CI evidence
-
-The GhostEngine workflow runs formatting, Clippy, public API documentation, scalar/SIMD/parallel
-feature configurations, native-input and native-window feature configurations, all-feature tests,
-the vector showcase, the Amethys prototype integration tests, its scripted headless session and
-the 18-image output check on Windows, Linux and macOS.
-
-A green CI run confirms those automated checks only. It does not prove interactive native-window behavior on physical desktops. Production consumer integration, including Metis Launcher, is deliberately deferred and is not required to finish GhostEngine 2D V1.
+Remaining platform acceptance is tracked in [PLATFORM_VALIDATION.md](PLATFORM_VALIDATION.md) and [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md).

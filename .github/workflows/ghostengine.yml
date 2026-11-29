@@ -273,22 +273,4 @@ jobs:
         run: cargo run -p ghostengine --release --example vector_path_showcase -- target/ghostengine-vector-showcase.ppm
 
       - name: Run headless image decoding and mipmap showcase
-        run: cargo run --manifest-path ghostengine/Cargo.toml --release --features image-decoding --example image_pipeline_demo -- "Amethys-Launcher test/assets/covers/hades.png" ghostengine/target/ghostengine-image-pipeline.ppm
-
-      - name: Format Amethys Launcher integration tests
-        run: rustfmt --edition 2021 --check "Amethys-Launcher test/tests/launcher_integration.rs"
-
-      - name: Test Amethys Launcher integration
-        run: cargo test --manifest-path "Amethys-Launcher test/Cargo.toml" --all-targets --all-features --locked
-
-      - name: Render scripted Amethys Launcher session (headless)
-        run: cargo run --manifest-path "Amethys-Launcher test/Cargo.toml" --release -- --snapshot "target/amethyst-launcher-snapshots"
-
-      - name: Verify Amethys Launcher screenshots
-        shell: bash
-        run: |
-          count="$(find target/amethyst-launcher-snapshots -maxdepth 1 -type f -name '*.png' | wc -l | tr -d ' ')"
-          if [ "$count" -ne 18 ]; then
-            echo "Expected 18 scripted PNG frames, found $count"
-            exit 1
-          fi
+        run: cargo run --manifest-path ghostengine/Cargo.toml --release --features image-decoding --example image_pipeline_demo -- "ghostengine/crates/ghostengine/tests/fixtures/image-pipeline-input.ppm" ghostengine/target/ghostengine-image-pipeline.ppm

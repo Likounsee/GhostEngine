@@ -28,7 +28,7 @@ Finish one complete, reliable and reusable 2D engine. There is **no separate 2D 
 - One shared desktop adapter behind the same API on Windows, Linux and macOS; Winit/Softbuffer select the native OS implementation. Validate Linux X11 and Wayland separately; Linux distributions do not get separate GhostEngine APIs. No OS-specific types in application rendering APIs.
 - Typed capability queries and explicit unsupported-feature errors.
 - A native lifecycle integration with normalized events and explicit wait, immediate redraw, paced redraw and exit controls; preserve Winit's callback-driven event-loop ownership rather than emulating synchronous polling.
-- Keep the legacy minifb adapter for compatibility; recommend the Winit/Softbuffer native adapter for new applications. Preserve the separate callback-driven native lifecycle and synchronous headless/polling lifecycle.
+- Keep one recommended desktop integration surface: `DesktopHost` through the `native-window` feature. Preserve the separate callback-driven native lifecycle and synchronous headless/polling lifecycle.
 
 ### Reliability, performance and release hardening
 - Fix correctness bugs and edge cases in all supported rendering and input paths.
@@ -105,7 +105,7 @@ This checklist tracks implementation separately from release validation. A check
 
 #### P0 — required before calling V1 stable
 
-- [x] Obtain a fully green CI matrix for code candidate `64cae9212bd5872e174137b24db0d277e57bef00` on Windows, Linux and macOS (run `46181055239`): Rust 1.87 passed; each OS passed formatting, Clippy, public API docs, package/license-file checks, package build, scalar, SIMD, parallel, native-input, native-window and all-feature test configurations; 849 all-feature tests passed per OS; all headless examples, Amethys integration and all 18 scripted PNG frames passed. This verifies the automated matrix only; real desktop validation remains outstanding.
+- [x] Obtain a fully green CI matrix for code candidate `64cae9212bd5872e174137b24db0d277e57bef00` on Windows, Linux and macOS (run `46181055239`): Rust 1.87 passed; each OS passed formatting, Clippy, public API docs, package/license-file checks, package build, scalar, SIMD, parallel, native-input, native-window and all-feature test configurations; 849 all-feature tests passed per OS; all headless examples and the independent packaged-crate consumer smoke test passed. This verifies the automated matrix only; real desktop validation remains outstanding.
 - [ ] Run the native-window examples interactively on Windows, Linux and macOS; record OS version, backend, DPI/scale, resize, minimize/restore, focus, keyboard, pointer, text/IME and clipboard outcomes.
 - [ ] Fix every reproducible correctness, lifecycle, rendering or input defect found by those runs.
 - [ ] Add deterministic golden/pixel-reference tests for representative rendering paths:

@@ -4,6 +4,7 @@
 //! The crate intentionally has no graphics API or platform dependencies.
 
 pub mod cached_layer;
+pub mod prelude;
 pub mod color;
 pub mod components;
 pub mod composition;
