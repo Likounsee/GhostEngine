@@ -37,7 +37,7 @@ We will implement our own:
 - Render command representation and execution.
 - Optimization and scheduling systems.
 
-The operating system still has to display the final image. On Windows, Linux and macOS, a thin platform adapter uses the native system facilities needed to create or present a window/surface and transfer the finished image. Those facilities are presentation plumbing, not rendering engines: the image itself is produced by GhostEngine.
+The operating system still has to display the final image. In V1, applications call the single `DesktopHost` facade; it delegates window creation, event handling and CPU-framebuffer presentation to Winit and Softbuffer. Those libraries select the native Windows, Linux (X11/Wayland) or macOS implementation for the compilation target. This is presentation plumbing, not a rendering engine: the image itself is produced by GhostEngine.
 
 GPU acceleration is **not required** for the initial engine. Any future GPU work must follow a separately designed GhostEngine-owned architecture; it must not make an external graphics API a mandatory dependency. Hardware access and driver compatibility are difficult platform-specific problems and will be approached only after the software renderer is mature.
 
@@ -99,23 +99,19 @@ The intended architecture separates the rendering core from platform integration
 Applications
   |  PeaceEmu / Archia Browser / Office / other software
   v
-GhostEngine public API
+GhostEngine public API / prelude
   |
-  +-- 2D rendering (current)
-  +-- 3D rendering (future phase)
-  +-- Render commands and resource management
-  +-- CPU software rasterizer
-  +-- Compositor
+  +-- CPU 2D renderer and common host contract
   |
   v
-GhostEngine platform adapter
-  |
-  +-- Windows presentation
-  +-- Linux presentation
-  +-- macOS presentation
+DesktopHost facade
   |
   v
-Native window / display facilities
+Winit + Softbuffer adapter
+  |
+  +-- Windows native desktop implementation
+  +-- Linux X11 or Wayland implementation
+  +-- macOS native desktop implementation
 ```
 
 The platform adapter is deliberately small. It handles the operating-system boundary; it does not decide how primitives, triangles, text or effects are rendered. The Winit path delivers normalized HostEvent values and uses HostRunControl for wait, immediate redraw, paced redraw and exit without exposing Winit types.

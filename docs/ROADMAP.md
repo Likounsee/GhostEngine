@@ -156,6 +156,6 @@ This checklist tracks implementation separately from release validation. A check
 - The common headless host and surface-export paths have unit coverage; the public end-to-end headless presentation/export and minimize/restore paths also have integration tests in `ghostengine/crates/ghostengine/tests/host_pipeline.rs`.
 - Historical robustness commit `ad7f1dfac71bedf259dc45a8a7cf5eb3c9c7e8c7` passed the complete Windows, Linux and macOS CI matrix, including scalar, SIMD, parallel, native-input, native-window and all-feature configurations (run `45249472213`). Later commits require their own green matrix.
 - The unified cache lifecycle stress test and randomized damage-region pixel-reference test pass on Windows, Linux and macOS in CI run `45495108223` for commit `3782c8a3149413876db524567f8eb2293426add3`.
-- Automated compilation/tests of native adapters do not prove real desktop behavior. Interactive validation on each target OS remains outstanding until evidence is recorded.
+- Automated compilation/tests of native adapters do not prove real desktop behavior. Windows and Linux physical 2D tests have been reported successful by the maintainer (see `PLATFORM_VALIDATION.md`); exact distro/session metadata and separate Linux X11/Wayland evidence remain incomplete. No physical Mac is available or required from the maintainer; hosted macOS CI remains mandatory.
 - GPU acceleration, 3D rendering and secure-display support are intentionally outside the 2D V1 scope.
 
