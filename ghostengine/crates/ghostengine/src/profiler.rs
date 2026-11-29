@@ -43,7 +43,7 @@ pub struct Profiler;
 /// A timed scope. Create it at the start of a function or operation block.
 pub struct ProfileScope {
     key: Option<ScopeKey>,
-    started: Instant,
+    started: Option<Instant>,
 }
 
 impl ProfileScope {
@@ -55,25 +55,22 @@ impl ProfileScope {
         line: u32,
         module: &'static str,
     ) -> Self {
-        let active = PROFILE_STATE.with(|state| state.borrow().is_some());
+        let key = PROFILE_STATE.with(|state| {
+            state.borrow().is_some().then_some(ScopeKey { label, file, module, line })
+        });
         Self {
-            key: active.then_some(ScopeKey {
-                label,
-                file,
-                module,
-                line,
-            }),
-            started: Instant::now(),
+            key,
+            started: key.map(|_| Instant::now()),
         }
     }
 }
 
 impl Drop for ProfileScope {
     fn drop(&mut self) {
-        let Some(key) = self.key else {
+        let (Some(key), Some(started)) = (self.key, self.started) else {
             return;
         };
-        let elapsed = self.started.elapsed();
+        let elapsed = started.elapsed();
         PROFILE_STATE.with(|state| {
             if let Some(state) = state.borrow_mut().as_mut() {
                 let stats = state.scopes.entry(key).or_default();
