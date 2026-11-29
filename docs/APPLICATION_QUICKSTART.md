@@ -1,0 +1,134 @@
+# GhostEngine 2D — external application quickstart
+
+This guide describes the supported integration boundary for a Rust desktop
+application. The application owns its domain logic and layout; GhostEngine
+receives drawing operations and produces the 2D frame.
+
+## Dependency
+
+From an independent Cargo project:
+
+```toml
+[dependencies]
+ghostengine = { version = "0.1", features = ["native-window"] }
+```
+
+For a local checkout, replace the version with a path dependency pointing to
+`ghostengine/crates/ghostengine`.
+
+The default build contains the CPU renderer, text/UI primitives, SIMD and
+parallel-rendering support. `native-window` adds the cross-platform desktop
+window, event and CPU-framebuffer presentation adapter. Use
+`image-decoding` only when the application wants GhostEngine's optional image
+decoders; applications can also decode images themselves and create textures.
+
+## Minimal native application
+
+```rust
+use ghostengine::{
+    Color, HostEvent, HostRunControl, NativeWindowSurface,
+};
+use std::time::Duration;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    NativeWindowSurface::run_with_host_events_control(
+        "My application",
+        1280,
+        720,
+        |framebuffer, events, _clipboard| {
+            if events.iter().any(|event| matches!(event, HostEvent::CloseRequested)) {
+                return HostRunControl::Exit;
+            }
+
+            // The application decides what the frame contains.
+            // GhostEngine owns the CPU rasterization and presentation.
+            framebuffer.clear(Color::rgb(24, 28, 36));
+
+            // RedrawAfter is suitable for paced animation. For a static UI,
+            // return Wait and redraw only after input or another host event.
+            HostRunControl::RedrawAfter(Duration::from_millis(16))
+        },
+    )?;
+    Ok(())
+}
+```
+
+The example intentionally uses only public crate-root types. A real application
+would process normalized `HostEvent` values, update its own UI/DOM/document
+state, then issue drawing operations into the supplied framebuffer or use
+GhostEngine's public display-list, text, texture, path and UI APIs.
+
+## Responsibility boundary
+
+| Responsibility | Owner |
+|---|---|
+| HTML parsing, DOM, CSS cascade and browser layout | Browser |
+| Game discovery, accounts, catalog and launcher state | Launcher |
+| Document model, editing commands and pagination | Office application |
+| 2D rasterization, paths, strokes, gradients and blending | GhostEngine |
+| Text shaping/rasterization and image/texture drawing | GhostEngine |
+| Layers, clipping, composition and framebuffer output | GhostEngine |
+| Window lifecycle and normalized desktop input events | GhostEngine host adapter |
+| App-specific widget/DOM-to-drawing translation | Consumer application |
+
+GhostEngine is not an HTML/CSS engine, application framework, window manager or
+input-method implementation. Consumer-specific layout and semantics remain in
+the consumer. It may use its own adapter to translate those structures into
+GhostEngine drawing commands; this does not require modifying GhostEngine.
+
+## Platform dispatch
+
+Applications use one GhostEngine API on every supported desktop OS:
+
+```text
+Application
+    |
+Public GhostEngine API
+    |
+CPU 2D renderer + common host/event contract
+    |
+Native desktop adapter (Winit + Softbuffer)
+    |
+Windows native window system
+Linux X11 or Wayland
+macOS native window system
+```
+
+Winit and Softbuffer provide the OS-specific window/event/presentation
+implementations behind the public GhostEngine API. GhostEngine does not need
+three separate renderer APIs, and Linux distributions do not need individual
+GhostEngine backends. Debian, Ubuntu, Fedora, Arch and derivatives use the
+same Linux target build, provided the required runtime libraries and a
+supported X11 or Wayland session are available.
+
+The `native-window` adapter uses a callback-driven lifecycle because Winit
+owns its event loop. Return:
+
+- `HostRunControl::Wait` for an event-driven/static interface.
+- `HostRunControl::Redraw` for continuous rendering.
+- `HostRunControl::RedrawAfter(Duration)` for paced animation.
+- `HostRunControl::Exit` to close the application.
+
+Do not attempt to poll Winit synchronously through `HostBackend`. The
+synchronous `HostBackend` contract and `HeadlessHost` remain available for
+headless and poll-driven hosts.
+
+## Build and validation
+
+From the GhostEngine repository:
+
+```sh
+cargo check -p ghostengine --features native-window
+cargo test -p ghostengine --all-features
+cargo run -p ghostengine --features native-window --example native_ui_demo
+cargo run -p ghostengine --features native-window --example native_animation_demo
+```
+
+The CI matrix compiles the packaged crate from an independent consumer project
+with `native-window` enabled on Windows, Linux and macOS. This proves the
+public dependency and API compile together; it does not replace manually
+opening a native window on each physical desktop.
+
+Linux runtime validation must cover both X11 and Wayland. A successful build
+on one Linux runner does not prove that both display protocols or every
+distribution-specific runtime environment is available.
