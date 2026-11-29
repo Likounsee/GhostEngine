@@ -61,12 +61,12 @@ jobs:
         run: |
           if command -v apt-get >/dev/null 2>&1; then
             apt-get update
-            DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends build-essential pkg-config libx11-dev libxkbcommon-dev libwayland-dev libudev-dev ca-certificates curl
+            DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends bash build-essential pkg-config libx11-dev libxkbcommon-dev libwayland-dev libudev-dev ca-certificates curl
           elif command -v dnf >/dev/null 2>&1; then
-            dnf install -y gcc gcc-c++ make pkgconf-pkg-config libX11-devel libxkbcommon-devel wayland-devel systemd-devel ca-certificates curl
+            dnf install -y bash gcc gcc-c++ make pkgconf-pkg-config libX11-devel libxkbcommon-devel wayland-devel systemd-devel ca-certificates curl
           elif command -v pacman >/dev/null 2>&1; then
             pacman -Syu --noconfirm --needed archlinux-keyring
-            pacman -S --noconfirm --needed base-devel pkgconf libx11 libxkbcommon wayland systemd ca-certificates curl
+            pacman -S --noconfirm --needed bash base-devel pkgconf libx11 libxkbcommon wayland systemd ca-certificates curl
           else
             echo "Unsupported Linux package manager in distro matrix"
             exit 1
