@@ -8,7 +8,8 @@
 //! Close the native window to exit. The scene is deliberately CPU-rendered.
 
 use ghostengine::rasterizer::{
-    draw_arc_aa, draw_line_aa, fill_circle_aa, fill_rect_linear_gradient,
+    draw_arc_aa, draw_line_aa, draw_pixel, fill_circle, fill_circle_aa,
+    fill_rect_linear_gradient,
 };
 use ghostengine::{
     draw_text, fill_path_non_zero_aa, stroke_path_aa, Color, DisplayList, DisplayListRenderer,
@@ -205,13 +206,16 @@ fn main() -> Result<(), Box<dyn Error>> {
                     * 0.5
                     + 0.5);
                 let alpha = (55.0 + twinkle * 180.0) as u8;
-                let c = Color::rgba(135, 190, 255, alpha);
-                draw_line_aa(
-                    fb,
-                    Point::new(x as i32, y as i32),
-                    Point::new(x as i32, y as i32),
-                    c,
+                // A star is a single sample: blending it through the general
+                // anti-aliased line rasterizer adds clipping and coverage work
+                // without improving its appearance. Precompose its brightness
+                // and write one opaque pixel instead.
+                let c = Color::rgb(
+                    (135_u16 * u16::from(alpha) / 255) as u8,
+                    (190_u16 * u16::from(alpha) / 255) as u8,
+                    alpha,
                 );
+                draw_pixel(fb, Point::new(x as i32, y as i32), c);
             }
 
             // Atmospheric glow and the central reactor's concentric energy shell.
@@ -309,7 +313,24 @@ fn main() -> Result<(), Box<dyn Error>> {
                         (100.0 + pulse * 145.0) as u8,
                     )
                 };
-                fill_circle_aa(fb, Point::new(x as i32, y as i32), size, color);
+                // The vortex contains thousands of tiny particles. Their
+                // sub-4px silhouettes do not benefit enough from 4x4 AA to
+                // justify the per-pixel coverage buffer and blending path.
+                // Precompose against the scene's dark-space base and use the
+                // fast solid-circle rasterizer for this deliberately stylized
+                // particle layer.
+                let base = Color::rgb(8, 12, 30);
+                let alpha = u16::from(color.a);
+                let opaque = Color::rgb(
+                    ((u16::from(color.r) * alpha + u16::from(base.r) * (255 - alpha)) / 255) as u8,
+                    ((u16::from(color.g) * alpha + u16::from(base.g) * (255 - alpha)) / 255) as u8,
+                    ((u16::from(color.b) * alpha + u16::from(base.b) * (255 - alpha)) / 255) as u8,
+                );
+                if size == 1 {
+                    draw_pixel(fb, Point::new(x as i32, y as i32), opaque);
+                } else {
+                    fill_circle(fb, Point::new(x as i32, y as i32), size, opaque);
+                }
             }
 
             // Orbiting beacons and their trails.
