@@ -970,34 +970,47 @@ fn stroke_prepared_path_impl_rows(
                     continue;
                 }
                 let coverage = if antialias {
-                    // A stroked segment is a convex region. If one segment
-                    // contains all four extreme sample points of this pixel,
-                    // it also contains every inner 4x4 sample. This makes the
-                    // common wide-stroke interior a four-test fast path.
-                    let fully_covered = pixel_segments
-                        .iter()
-                        .any(|segment| segment.fully_covers_pixel(x, y, radius_squared));
-                    if fully_covered {
-                        1.0
-                    } else {
-                        let sample_x = SAMPLE_OFFSETS.map(|offset| x as f32 + offset);
-                        let mut covered_mask = 0_u16;
+                    // Build the 4x4 coverage mask while checking the wide-stroke
+                    // interior fast path in the same segment traversal. Previously
+                    // edge pixels traversed the candidate list once for the fast-path
+                    // search and again for exact sample coverage.
+                    let sample_x = SAMPLE_OFFSETS.map(|offset| x as f32 + offset);
+                    let mut covered_mask = 0_u16;
+                    for segment in pixel_segments.iter() {
+                        if segment.fully_covers_pixel(x, y, radius_squared) {
+                            covered_mask = u16::MAX;
+                            break;
+                        }
 
-                        // Build the 4x4 coverage mask one segment at a time.
-                        // Each sample is tested only until some segment covers it;
-                        // joins are deferred until the segment union is complete.
-                        for segment in pixel_segments.iter() {
-                            // Visit only samples that remain uncovered. The bit scan
-                            // avoids repeating 16 mask checks for every overlapping segment.
+                        // Visit only samples that remain uncovered.
+                        let mut remaining = !covered_mask;
+                        while remaining != 0 {
+                            let sample_index = remaining.trailing_zeros() as usize;
+                            let bit = 1_u16 << sample_index;
+                            remaining &= remaining - 1;
+                            if segment.covers_within_radius_xy(
+                                sample_x[sample_index & 3],
+                                sample_y[sample_index >> 2],
+                                radius_squared,
+                            ) {
+                                covered_mask |= bit;
+                            }
+                        }
+                        if covered_mask == u16::MAX {
+                            break;
+                        }
+                    }
+
+                    if covered_mask != u16::MAX {
+                        for join in pixel_joins.iter() {
                             let mut remaining = !covered_mask;
                             while remaining != 0 {
                                 let sample_index = remaining.trailing_zeros() as usize;
                                 let bit = 1_u16 << sample_index;
                                 remaining &= remaining - 1;
-                                if segment.covers_within_radius_xy(
+                                if join.contains_xy(
                                     sample_x[sample_index & 3],
                                     sample_y[sample_index >> 2],
-                                    radius_squared,
                                 ) {
                                     covered_mask |= bit;
                                 }
@@ -1006,29 +1019,9 @@ fn stroke_prepared_path_impl_rows(
                                 break;
                             }
                         }
-
-                        if covered_mask != u16::MAX {
-                            for join in pixel_joins.iter() {
-                                let mut remaining = !covered_mask;
-                                while remaining != 0 {
-                                    let sample_index = remaining.trailing_zeros() as usize;
-                                    let bit = 1_u16 << sample_index;
-                                    remaining &= remaining - 1;
-                                    if join.contains_xy(
-                                        sample_x[sample_index & 3],
-                                        sample_y[sample_index >> 2],
-                                    ) {
-                                        covered_mask |= bit;
-                                    }
-                                }
-                                if covered_mask == u16::MAX {
-                                    break;
-                                }
-                            }
-                        }
-
-                        covered_mask.count_ones() as f32 / 16.0
                     }
+
+                    covered_mask.count_ones() as f32 / 16.0
                 } else {
                     let sample = Vector::new(x as f32 + 0.5, y as f32 + 0.5);
                     let mut distance_squared = f32::INFINITY;
