@@ -110,7 +110,7 @@ Invoke-ValidationStep "Installation des composants rustfmt et clippy" {
 
 Invoke-ValidationStep "Versions Rust et Cargo" {
     rustc --version
-    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    if ($LASTEXITCODE -ne 0) { throw "rustc --version a échoué (code $LASTEXITCODE)." }
     cargo --version
 }
 
