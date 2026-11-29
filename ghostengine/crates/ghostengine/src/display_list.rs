@@ -3931,7 +3931,10 @@ mod tests {
 
         let (_, rectangles) = list.gpu_rect_instances(10, 10).unwrap();
         assert_eq!(rectangles.len(), 1);
-        assert_eq!(rectangles[0].rect, crate::gpu::GpuRect::new(2.0, 3.0, 5.0, 5.0));
+        assert_eq!(
+            rectangles[0].rect,
+            crate::gpu::GpuRect::new(2.0, 3.0, 5.0, 5.0)
+        );
     }
 
 
@@ -3946,9 +3949,18 @@ mod tests {
 
         let (_, rectangles) = list.gpu_rect_instances(8, 8).unwrap();
         assert_eq!(rectangles.len(), 3);
-        assert_eq!(rectangles[0].rect, crate::gpu::GpuRect::new(1.0, 2.0, 4.0, 3.0));
-        assert_eq!(rectangles[1].rect, crate::gpu::GpuRect::new(0.0, 5.0, 5.0, 1.0));
-        assert_eq!(rectangles[2].rect, crate::gpu::GpuRect::new(3.0, 1.0, 1.0, 6.0));
+        assert_eq!(
+            rectangles[0].rect,
+            crate::gpu::GpuRect::new(1.0, 2.0, 4.0, 3.0)
+        );
+        assert_eq!(
+            rectangles[1].rect,
+            crate::gpu::GpuRect::new(0.0, 5.0, 5.0, 1.0)
+        );
+        assert_eq!(
+            rectangles[2].rect,
+            crate::gpu::GpuRect::new(3.0, 1.0, 1.0, 6.0)
+        );
     }
 
 }
