@@ -1013,13 +1013,30 @@ fn sample_gradient_stops(stops: &[GradientStop], position: f32) -> Color {
 
 fn interpolate_color(left: Color, right: Color, amount: f32) -> Color {
     let amount = amount.clamp(0.0, 1.0);
-    let channel =
-        |a: u8, b: u8| (f32::from(a) + (f32::from(b) - f32::from(a)) * amount).round() as u8;
+    let inverse = 1.0 - amount;
+
+    // Gradients must interpolate RGB in premultiplied-alpha space. Straight
+    // interpolation lets the hidden RGB values of transparent stops leak into
+    // visible samples (for example transparent red -> opaque blue becomes
+    // purple). Textures already use this rule for bilinear filtering.
+    let left_alpha = f32::from(left.a);
+    let right_alpha = f32::from(right.a);
+    let alpha = left_alpha * inverse + right_alpha * amount;
+    if alpha <= f32::EPSILON {
+        return Color::TRANSPARENT;
+    }
+
+    let channel = |left_channel: u8, right_channel: u8| {
+        let premultiplied = f32::from(left_channel) * left_alpha * inverse
+            + f32::from(right_channel) * right_alpha * amount;
+        (premultiplied / alpha).round().clamp(0.0, 255.0) as u8
+    };
+
     Color::rgba(
         channel(left.r, right.r),
         channel(left.g, right.g),
         channel(left.b, right.b),
-        channel(left.a, right.a),
+        alpha.round().clamp(0.0, 255.0) as u8,
     )
 }
 
@@ -6295,6 +6312,26 @@ mod tests {
         assert_eq!(gradient.sample(1.0), Color::BLUE);
         assert_eq!(gradient.sample(-2.0), Color::RED);
         assert_eq!(gradient.sample(2.0), Color::BLUE);
+    }
+
+    #[test]
+    fn gradient_interpolates_transparent_stops_in_premultiplied_alpha_space() {
+        use super::{Gradient, GradientStop};
+
+        let gradient = Gradient::new(vec![
+            GradientStop {
+                position: 0.0,
+                color: Color::rgba(255, 0, 0, 0),
+            },
+            GradientStop {
+                position: 1.0,
+                color: Color::rgba(0, 0, 255, 255),
+            },
+        ])
+        .unwrap();
+
+        // The invisible red RGB must not contaminate the visible blue ramp.
+        assert_eq!(gradient.sample(0.5), Color::rgba(0, 0, 255, 128));
     }
 
     #[test]
