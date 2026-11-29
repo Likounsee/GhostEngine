@@ -1064,7 +1064,6 @@ fn stroke_prepared_path_impl_rows(
                     let src = Color::rgba(color.r, color.g, color.b, alpha);
                     row[index] = src.blend_over(row[index]);
                 }
-                x += 1;
             }
         }
         drop(_profile_scope_stroke_raster);
