@@ -1302,7 +1302,7 @@ impl ComponentTree {
         self.context_menu_state.is_some()
     }
 
-    #[cfg_attr(not(feature = "window"), allow(dead_code))]
+    #[allow(dead_code)]
     pub(crate) fn activate_context_menu_shortcut(
         &mut self,
         key: char,
