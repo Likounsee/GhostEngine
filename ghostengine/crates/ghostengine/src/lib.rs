@@ -39,6 +39,9 @@ pub mod texture_cache;
 pub mod transform;
 pub mod ui;
 
+#[cfg(feature = "gpu-wgpu")]
+pub mod gpu;
+
 #[cfg(feature = "native-input")]
 pub mod native_input;
 
@@ -133,24 +136,21 @@ pub use rasterizer::{
     fill_rect_conic_gradient_parallel_with_threads, fill_rect_linear_gradient_parallel,
     fill_rect_linear_gradient_parallel_with_threads, fill_rect_parallel_with_threads,
     fill_rect_radial_gradient_parallel, fill_rect_radial_gradient_parallel_with_threads,
-    fill_rects_clipped, fill_rounded_rect, fill_rounded_rect_aa, fill_rounded_rect_aa_parallel,
-    fill_rounded_rect_aa_parallel_with_threads, fill_rounded_rect_parallel,
-    fill_rounded_rect_parallel_with_threads, fill_transformed_rect_conic_gradient_clipped,
-    fill_transformed_rect_linear_gradient_clipped, fill_transformed_rect_radial_gradient_clipped,
-    fill_triangle_aa, fill_triangle_aa_with_scratch, try_draw_arc_aa_parallel_with_threads,
-    try_draw_arc_aa_with_scratch, try_draw_circle_aa_parallel_with_threads,
-    try_draw_circle_aa_with_scratch, try_draw_ellipse_aa_parallel_with_threads,
-    try_draw_ellipse_aa_with_scratch, try_draw_polygon_aa, try_draw_polygon_aa_with_scratch,
-    try_draw_rect_aa, try_draw_rect_aa_with_scratch, try_draw_triangle_aa,
-    try_draw_triangle_aa_with_scratch, try_fill_arc_aa_parallel_with_threads,
-    try_fill_arc_aa_with_scratch, try_fill_circle_aa_parallel_with_threads,
-    try_fill_circle_aa_with_scratch, try_fill_ellipse_aa_parallel_with_threads,
-    try_fill_ellipse_aa_with_scratch, try_fill_polygon_aa_parallel_auto_with_scratch,
-    try_fill_polygon_aa_parallel_with_scratch, try_fill_polygon_aa_parallel_with_threads,
-    try_fill_polygon_aa_with_scratch, try_fill_polygon_parallel_auto_with_scratch,
-    try_fill_polygon_parallel_with_scratch, try_fill_polygon_parallel_with_threads,
-    try_fill_polygon_with_scratch, Gradient, GradientError, GradientStop, RasterizerError,
-    RasterizerScratch,
+    fill_transformed_rect_conic_gradient_clipped, fill_transformed_rect_linear_gradient_clipped,
+    fill_transformed_rect_radial_gradient_clipped, fill_triangle_aa, fill_triangle_aa_with_scratch,
+    try_draw_arc_aa_parallel_with_threads, try_draw_arc_aa_with_scratch,
+    try_draw_circle_aa_parallel_with_threads, try_draw_circle_aa_with_scratch,
+    try_draw_ellipse_aa_parallel_with_threads, try_draw_ellipse_aa_with_scratch,
+    try_draw_polygon_aa, try_draw_polygon_aa_with_scratch, try_draw_rect_aa,
+    try_draw_rect_aa_with_scratch, try_draw_triangle_aa, try_draw_triangle_aa_with_scratch,
+    try_fill_arc_aa_parallel_with_threads, try_fill_arc_aa_with_scratch,
+    try_fill_circle_aa_parallel_with_threads, try_fill_circle_aa_with_scratch,
+    try_fill_ellipse_aa_parallel_with_threads, try_fill_ellipse_aa_with_scratch,
+    try_fill_polygon_aa_parallel_auto_with_scratch, try_fill_polygon_aa_parallel_with_scratch,
+    try_fill_polygon_aa_parallel_with_threads, try_fill_polygon_aa_with_scratch,
+    try_fill_polygon_parallel_auto_with_scratch, try_fill_polygon_parallel_with_scratch,
+    try_fill_polygon_parallel_with_threads, try_fill_polygon_with_scratch, Gradient,
+    GradientError, GradientStop, RasterizerError, RasterizerScratch,
 };
 pub use render_options::RenderOptions;
 pub use shaping::{
