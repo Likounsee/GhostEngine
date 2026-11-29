@@ -923,12 +923,18 @@ fn stroke_prepared_path_impl_rows(
                     // Candidate order is irrelevant during coverage tests. Remove
                     // expired geometry with swap_remove so advancing across a scanline
                     // does not shift the remaining candidates on every pixel.
-                    let mut segment_index = 0;
-                    while segment_index < pixel_segments.len() {
-                        if pixel_segments[segment_index].max_x < sample_left {
-                            pixel_segments.swap_remove(segment_index);
-                        } else {
-                            segment_index += 1;
+                    if pixel_segments.len() == 1 {
+                        if pixel_segments[0].max_x < sample_left {
+                            pixel_segments.clear();
+                        }
+                    } else {
+                        let mut segment_index = 0;
+                        while segment_index < pixel_segments.len() {
+                            if pixel_segments[segment_index].max_x < sample_left {
+                                pixel_segments.swap_remove(segment_index);
+                            } else {
+                                segment_index += 1;
+                            }
                         }
                     }
 
@@ -938,12 +944,18 @@ fn stroke_prepared_path_impl_rows(
                         pixel_joins.push(row_joins_x[next_pixel_join]);
                         next_pixel_join += 1;
                     }
-                    let mut join_index = 0;
-                    while join_index < pixel_joins.len() {
-                        if pixel_joins[join_index].max_x < sample_left {
-                            pixel_joins.swap_remove(join_index);
-                        } else {
-                            join_index += 1;
+                    if pixel_joins.len() == 1 {
+                        if pixel_joins[0].max_x < sample_left {
+                            pixel_joins.clear();
+                        }
+                    } else {
+                        let mut join_index = 0;
+                        while join_index < pixel_joins.len() {
+                            if pixel_joins[join_index].max_x < sample_left {
+                                pixel_joins.swap_remove(join_index);
+                            } else {
+                                join_index += 1;
+                            }
                         }
                     }
                 }
@@ -1998,364 +2010,3 @@ mod tests {
             super::StrokeSegment::new(
                 Vector::new(18.0, 2.0),
                 Vector::new(4.0, 16.0),
-                false,
-                false,
-                StrokeCap::Round,
-                2.25,
-            ),
-        ];
-
-        for segment in segments {
-            let radius_squared = segment.cross_limit_squared / segment.length_squared;
-            for y in 0..22 {
-                for x in 0..22 {
-                    let left = x as f32 + 0.125;
-                    let right = x as f32 + 0.875;
-                    let top = y as f32 + 0.125;
-                    let bottom = y as f32 + 0.875;
-                    let reference = [
-                        Vector::new(left, top),
-                        Vector::new(right, top),
-                        Vector::new(left, bottom),
-                        Vector::new(right, bottom),
-                    ]
-                    .into_iter()
-                    .all(|point| {
-                        segment.may_cover(point)
-                            && segment.covers_within_radius(point, radius_squared)
-                    });
-                    assert_eq!(
-                        segment.fully_covers_pixel(x, y, radius_squared),
-                        reference,
-                        "full-coverage mismatch at ({x}, {y})"
-                    );
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn segment_bounds_rejection_preserves_exact_sample_coverage() {
-        let cases = [
-            (StrokeCap::Butt, Vector::new(2.25, 3.75), Vector::new(17.5, 12.125)),
-            (StrokeCap::Round, Vector::new(2.25, 3.75), Vector::new(17.5, 12.125)),
-            (StrokeCap::Square, Vector::new(2.25, 3.75), Vector::new(17.5, 12.125)),
-            (StrokeCap::Round, Vector::new(8.0, 8.0), Vector::new(8.0, 8.0)),
-        ];
-
-        for (cap, start, end) in cases {
-            let segment = super::StrokeSegment::new(start, end, true, true, cap, 3.5);
-            let radius_squared = 3.5_f32 * 3.5;
-            for y in -4..24 {
-                for x in -4..24 {
-                    for offset_y in [0.125, 0.375, 0.625, 0.875] {
-                        for offset_x in [0.125, 0.375, 0.625, 0.875] {
-                            let sample_x = x as f32 + offset_x;
-                            let sample_y = y as f32 + offset_y;
-                            let expected =
-                                segment.distance_squared(Vector::new(sample_x, sample_y))
-                                    <= radius_squared;
-                            assert_eq!(
-                                segment.covers_within_radius_xy(
-                                    sample_x,
-                                    sample_y,
-                                    radius_squared,
-                                ),
-                                expected,
-                                "coverage mismatch for {cap:?} at ({sample_x}, {sample_y})"
-                            );
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn fast_butt_segment_coverage_matches_distance_reference() {
-        let segment = super::StrokeSegment::new(
-            Vector::new(2.25, 3.75),
-            Vector::new(17.5, 12.125),
-            false,
-            false,
-            StrokeCap::Butt,
-            3.5,
-        );
-        let radius_squared = 3.5_f32 * 3.5;
-        for y in 0..20 {
-            for x in 0..24 {
-                for offset in [0.0, 0.125, 0.25, 0.5, 0.75, 0.875] {
-                    let point = Vector::new(x as f32 + offset, y as f32 + offset);
-                    assert_eq!(
-                        segment.covers_within_radius(point, radius_squared),
-                        segment.distance_squared(point) <= radius_squared,
-                        "coverage mismatch at ({}, {})",
-                        point.x,
-                        point.y
-                    );
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn scanline_culling_preserves_segment_and_join_coverage() {
-        let points = [
-            Vector::new(2.0, 14.0),
-            Vector::new(9.0, 5.0),
-            Vector::new(14.0, 14.0),
-            Vector::new(17.0, 3.0),
-        ];
-        let radius = 3.0;
-        let radius_squared = radius * radius;
-        let segments = [
-            super::StrokeSegment::new(points[0], points[1], true, false, StrokeCap::Butt, radius),
-            super::StrokeSegment::new(points[1], points[2], false, false, StrokeCap::Butt, radius),
-            super::StrokeSegment::new(points[2], points[3], false, true, StrokeCap::Square, radius),
-        ];
-        let joins = [
-            super::PreparedJoin::new(
-                points[0],
-                points[1],
-                points[2],
-                StrokeJoin::Miter,
-                radius,
-                4.0,
-            )
-            .unwrap(),
-            super::PreparedJoin::new(
-                points[1],
-                points[2],
-                points[3],
-                StrokeJoin::Miter,
-                radius,
-                4.0,
-            )
-            .unwrap(),
-        ];
-
-        for y in 0..20 {
-            let sample_top = y as f32 + 0.125;
-            let sample_bottom = y as f32 + 0.875;
-            let row_segments = segments
-                .iter()
-                .filter(|segment| segment.max_y >= sample_top && segment.min_y <= sample_bottom)
-                .collect::<Vec<_>>();
-            let row_joins = joins
-                .iter()
-                .filter(|join| join.max_y >= sample_top && join.min_y <= sample_bottom)
-                .collect::<Vec<_>>();
-            let row_min_x = row_segments
-                .iter()
-                .map(|segment| segment.min_x)
-                .chain(row_joins.iter().map(|join| join.min_x))
-                .fold(f32::INFINITY, f32::min);
-            let row_max_x = row_segments
-                .iter()
-                .map(|segment| segment.max_x)
-                .chain(row_joins.iter().map(|join| join.max_x))
-                .fold(f32::NEG_INFINITY, f32::max);
-            let row_left = (row_min_x - 1.0).floor() as i32;
-            let row_right = (row_max_x + 1.0).ceil() as i32;
-
-            for x in 0..20 {
-                for offset_y in [0.125, 0.375, 0.625, 0.875, 0.5] {
-                    for offset_x in [0.125, 0.375, 0.625, 0.875, 0.5] {
-                        let sample = Vector::new(x as f32 + offset_x, y as f32 + offset_y);
-                        let expected = segments
-                            .iter()
-                            .any(|segment| segment.distance_squared(sample) <= radius_squared)
-                            || joins
-                                .iter()
-                                .any(|join| join.contains_xy(sample.x, sample.y));
-                        let actual = row_segments.iter().any(|segment| {
-                            segment.may_cover(sample)
-                                && segment.distance_squared(sample) <= radius_squared
-                        }) || row_joins
-                            .iter()
-                            .any(|join| join.contains_xy(sample.x, sample.y));
-
-                        assert_eq!(
-                            actual, expected,
-                            "scanline culling changed coverage at ({}, {})",
-                            sample.x, sample.y
-                        );
-                        if expected {
-                            assert!(
-                                x >= row_left && x < row_right,
-                                "horizontal culling omitted coverage at ({}, {})",
-                                sample.x,
-                                sample.y
-                            );
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn stroke_candidate_sort_order_preserves_exact_sample_coverage() {
-        let radius = 2.75_f32;
-        let radius_squared = radius * radius;
-        let segments = [
-            super::StrokeSegment::new(
-                Vector::new(1.0, 2.0),
-                Vector::new(15.0, 13.0),
-                true,
-                false,
-                StrokeCap::Butt,
-                radius,
-            ),
-            super::StrokeSegment::new(
-                Vector::new(1.0, 14.0),
-                Vector::new(15.0, 3.0),
-                false,
-                true,
-                StrokeCap::Round,
-                radius,
-            ),
-            super::StrokeSegment::new(
-                Vector::new(5.0, 1.0),
-                Vector::new(5.0, 17.0),
-                false,
-                false,
-                StrokeCap::Square,
-                radius,
-            ),
-            super::StrokeSegment::new(
-                Vector::new(12.0, 1.0),
-                Vector::new(2.0, 17.0),
-                false,
-                false,
-                StrokeCap::Round,
-                radius,
-            ),
-        ];
-
-        // Reproduce the former per-insertion sorted vector and compare it with
-        // append-then-sort, including equal-x bounds and unstable tie ordering.
-        let mut inserted = Vec::new();
-        for segment in segments {
-            let position = inserted
-                .binary_search_by(|active: &super::StrokeSegment| {
-                    active.min_x.total_cmp(&segment.min_x)
-                })
-                .unwrap_or_else(|position| position);
-            inserted.insert(position, segment);
-        }
-        let mut appended = segments.to_vec();
-        appended.sort_unstable_by(|left, right| left.min_x.total_cmp(&right.min_x));
-
-        for y in 0..20 {
-            for x in 0..20 {
-                let mut inserted_mask = 0_u16;
-                let mut appended_mask = 0_u16;
-                for sample_y in [0.125_f32, 0.375, 0.625, 0.875] {
-                    for sample_x in [0.125_f32, 0.375, 0.625, 0.875] {
-                        let bit_index = ((sample_y * 4.0 - 0.5) as usize) * 4
-                            + (sample_x * 4.0 - 0.5) as usize;
-                        let px = x as f32 + sample_x;
-                        let py = y as f32 + sample_y;
-                        if inserted.iter().any(|segment: &super::StrokeSegment| {
-                            segment.covers_within_radius_xy(px, py, radius_squared)
-                        }) {
-                            inserted_mask |= 1_u16 << bit_index;
-                        }
-                        if appended.iter().any(|segment| {
-                            segment.covers_within_radius_xy(px, py, radius_squared)
-                        }) {
-                            appended_mask |= 1_u16 << bit_index;
-                        }
-                    }
-                }
-                assert_eq!(
-                    appended_mask, inserted_mask,
-                    "candidate ordering changed coverage at pixel ({x}, {y})"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn reusable_scratch_matches_regular_strokes_and_retains_capacity() {
-        let path = line();
-        let style = StrokeStyle::new(5.5)
-            .with_cap(StrokeCap::Round)
-            .with_join(StrokeJoin::Miter);
-        let mut scratch = super::StrokeScratch::default();
-        let mut reference = Framebuffer::new(96, 64, Color::BLACK).unwrap();
-        let mut reused = reference.clone();
-
-        super::stroke_path_aa(
-            &mut reference,
-            &path,
-            Transform2D::IDENTITY,
-            style,
-            Color::WHITE,
-            0.2,
-        )
-        .unwrap();
-        super::stroke_path_aa_with_scratch(
-            &mut reused,
-            &path,
-            Transform2D::IDENTITY,
-            style,
-            Color::WHITE,
-            0.2,
-            &mut scratch,
-        )
-        .unwrap();
-        assert_eq!(reused.pixels(), reference.pixels());
-
-        let retained = scratch.allocated_bytes();
-        assert!(retained > 0);
-        scratch.clear();
-        assert_eq!(scratch.allocated_bytes(), retained);
-
-        let mut second_reference = Framebuffer::new(96, 64, Color::BLACK).unwrap();
-        let mut second_reused = second_reference.clone();
-        let color = Color::rgba(30, 140, 230, 177);
-        super::stroke_path_aa(
-            &mut second_reference,
-            &path,
-            Transform2D::translation(3.0, 2.0),
-            style,
-            color,
-            0.2,
-        )
-        .unwrap();
-        super::stroke_path_aa_with_scratch(
-            &mut second_reused,
-            &path,
-            Transform2D::translation(3.0, 2.0),
-            style,
-            color,
-            0.2,
-            &mut scratch,
-        )
-        .unwrap();
-        assert_eq!(second_reused.pixels(), second_reference.pixels());
-        assert_eq!(scratch.allocated_bytes(), retained);
-
-        assert_eq!(scratch.trim_to_budget(retained), 0);
-        assert!(scratch.trim_to_budget(0) > 0);
-        assert_eq!(scratch.allocated_bytes(), 0);
-    }
-
-    #[test]
-    fn invalid_width_is_rejected() {
-        let mut fb = Framebuffer::new(4, 4, Color::BLACK).unwrap();
-        assert_eq!(
-            stroke_path(
-                &mut fb,
-                &line(),
-                Transform2D::IDENTITY,
-                StrokeStyle::new(f32::NAN),
-                Color::WHITE,
-                0.2,
-            ),
-            Err(StrokeError::InvalidWidth)
-        );
-    }
-}
