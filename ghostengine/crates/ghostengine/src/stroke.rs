@@ -620,10 +620,12 @@ fn stroke_path_impl_rows(
     if !transform.is_finite() {
         return Err(StrokeError::InvalidTransform);
     }
+    let _profile_scope_stroke_flatten = crate::profile_scope!("stroke::flatten_transform");
     path.try_flatten_into(tolerance, &mut scratch.flattened)?;
     scratch
         .flattened
         .try_transformed_into(transform, &mut scratch.transformed)?;
+    drop(_profile_scope_stroke_flatten);
     let geometry = std::mem::take(&mut scratch.transformed);
     let result = stroke_prepared_path_impl_rows(
         target,
@@ -764,6 +766,7 @@ fn stroke_prepared_path_impl_rows(
         };
         // Prepare segment vectors and cap projections once per contour instead
         // of rebuilding them for every pixel and every antialiasing sample.
+        let _profile_scope_stroke_prepare = crate::profile_scope!("stroke::prepare_geometry");
         segments.clear();
         segments
             .try_reserve(segment_count)
@@ -830,6 +833,8 @@ fn stroke_prepared_path_impl_rows(
         pixel_joins
             .try_reserve(joins.len())
             .map_err(|_| StrokeError::AllocationFailed)?;
+        drop(_profile_scope_stroke_prepare);
+        let _profile_scope_stroke_raster = crate::profile_scope!("stroke::raster_scan");
         let mut next_segment = 0;
         let mut next_join = 0;
         for y in top.max(row_origin)..bottom.min(row_end) {
@@ -1031,6 +1036,7 @@ fn stroke_prepared_path_impl_rows(
                 }
             }
         }
+        drop(_profile_scope_stroke_raster);
     }
     Ok(())
 }
