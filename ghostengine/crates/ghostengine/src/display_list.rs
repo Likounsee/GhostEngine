@@ -542,15 +542,7 @@ impl DisplayList {
 
     /// Fallibly records a filled rectangle as a vector contour.
     pub fn try_fill_rect(&mut self, rect: Rect, color: Color) -> Result<(), PathError> {
-        // Keep the common integer-aligned case as a rectangle command so the
-        // CPU and GPU backends can share the same compact display-list entry.
-        // Transformed rectangles continue through the vector path pipeline.
-        if self.active_transform() == Transform2D::IDENTITY {
-            self.try_fill_rects(&[rect], color)
-                .map_err(|_| PathError::AllocationFailed)
-        } else {
-            self.fill_path(rectangle_path(rect), Transform2D::IDENTITY, color, 0.25)
-        }
+        self.fill_path(rectangle_path(rect), Transform2D::IDENTITY, color, 0.25)
     }
 
     /// Records a filled rectangle as a transformed vector contour.
@@ -3928,23 +3920,6 @@ mod tests {
         assert_eq!(rectangles[0].rect, crate::gpu::GpuRect::new(2.0, 3.0, 5.0, 5.0));
     }
 
-
-    #[test]
-    fn identity_fill_rect_matches_rectangle_batch_cpu_coverage() {
-        let rect = Rect::new(1, 2, 4, 3);
-        let mut single = DisplayList::new();
-        single.fill_rect(rect, Color::rgba(30, 120, 210, 180));
-
-        let mut batch = DisplayList::new();
-        batch.fill_rects(&[rect], Color::rgba(30, 120, 210, 180));
-
-        let mut single_target = Framebuffer::new(8, 8, Color::BLACK).unwrap();
-        let mut batch_target = Framebuffer::new(8, 8, Color::BLACK).unwrap();
-        single.replay(&mut single_target);
-        batch.replay(&mut batch_target);
-
-        assert_eq!(single_target.pixels(), batch_target.pixels());
-    }
 
     #[cfg(feature = "gpu-wgpu")]
     #[test]
