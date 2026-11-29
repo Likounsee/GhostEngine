@@ -1943,7 +1943,10 @@ impl DisplayList {
         &self,
         width: u32,
         height: u32,
-    ) -> Result<(crate::gpu::GpuColor, Vec<crate::gpu::GpuRectInstance>), crate::gpu::GpuRenderError> {
+    ) -> Result<
+        (crate::gpu::GpuColor, Vec<crate::gpu::GpuRectInstance>),
+        crate::gpu::GpuRenderError,
+    > {
         let target_bounds = Rect::new(0, 0, width, height);
         let mut clear_color = Color::TRANSPARENT;
         let mut rectangles = Vec::new();
@@ -1967,7 +1970,9 @@ impl DisplayList {
                             continue;
                         }
                         let left = start.x.min(end.x).max(0);
-                        let right = start.x.max(end.x).min(width.saturating_sub(1).min(i32::MAX as u32) as i32);
+                        let right = start.x.max(end.x).min(
+                            width.saturating_sub(1).min(i32::MAX as u32) as i32,
+                        );
                         if left > right {
                             continue;
                         }
@@ -1982,7 +1987,9 @@ impl DisplayList {
                             continue;
                         }
                         let top = start.y.min(end.y).max(0);
-                        let bottom = start.y.max(end.y).min(height.saturating_sub(1).min(i32::MAX as u32) as i32);
+                        let bottom = start.y.max(end.y).min(
+                            height.saturating_sub(1).min(i32::MAX as u32) as i32,
+                        );
                         if top > bottom {
                             continue;
                         }
@@ -2050,7 +2057,11 @@ impl DisplayList {
                         ));
                     }
                 }
-                Command::FillRects { rectangles: batch, color, clip } => {
+                Command::FillRects {
+                    rectangles: batch,
+                    color,
+                    clip,
+                } => {
                     let Some(effective_clip) = clip.intersection(target_bounds) else {
                         continue;
                     };
@@ -2093,9 +2104,7 @@ impl DisplayList {
     }
 }
 
-fn gpu_axis_aligned_quad(
-    geometry: &FlattenedPath,
-) -> Option<crate::gpu::GpuRect> {
+fn gpu_axis_aligned_quad(geometry: &FlattenedPath) -> Option<crate::gpu::GpuRect> {
     if geometry.subpaths.len() != 1 {
         return None;
     }
