@@ -25,10 +25,10 @@ Finish one complete, reliable and reusable 2D engine. There is **no separate 2D 
 - One platform-independent application-facing API and deterministic headless host.
 - Shared lifecycle, resize, scale-factor, focus, redraw, pointer, keyboard and text/IME events.
 - Explicit presentation contract: dimensions, row stride, pixel format, alpha mode and color space.
-- Windows, Linux and macOS adapters behind the same API; no OS-specific types in application rendering APIs.
+- One shared desktop adapter behind the same API on Windows, Linux and macOS; Winit/Softbuffer select the native OS implementation. Validate Linux X11 and Wayland separately; Linux distributions do not get separate GhostEngine APIs. No OS-specific types in application rendering APIs.
 - Typed capability queries and explicit unsupported-feature errors.
 - A native lifecycle integration with normalized events and explicit wait, immediate redraw, paced redraw and exit controls; preserve Winit's callback-driven event-loop ownership rather than emulating synchronous polling.
-- Keep existing adapters until the common API replaces them without breaking integrations.
+- Keep the legacy minifb adapter for compatibility; recommend the Winit/Softbuffer native adapter for new applications. Preserve the separate callback-driven native lifecycle and synchronous headless/polling lifecycle.
 
 ### Reliability, performance and release hardening
 - Fix correctness bugs and edge cases in all supported rendering and input paths.
@@ -37,10 +37,10 @@ Finish one complete, reliable and reusable 2D engine. There is **no separate 2D 
 - Unit, integration, golden-image, property and fuzz tests.
 - Cross-platform CI, examples, API documentation and migration guidance.
 - Repeatable release benchmarks with before/after comparisons; preserve pixel correctness. Initial Windows/Linux/macOS CI baselines are recorded in [PERFORMANCE.md](PERFORMANCE.md); representative hot spots remain under optimization.
-- Keep the public API usable by Archia Browser, ArchiaOS, PeaceEmu and other consumers. Integrating a consumer application (including Amethys Launcher) is a separate follow-up after the engine milestone, not a GhostEngine 2D V1 implementation task.
+- Keep the public API usable by Archia Browser, ArchiaOS, PeaceEmu and other consumers. V1 must prove the external-crate integration path with a minimal independent consumer example; porting the full production applications remains a separate consumer-project task.
 
 ### 2D V1 exit criteria
-2D V1 is complete when the documented 2D feature set is implemented, supported CPU paths pass correctness/bounds/memory-safety tests, headless rendering works without a display server or GPU, the common host API and native adapters pass the Windows/Linux/macOS CI matrix (with platform limitations explicit), examples exercise text/images/vector/UI/input/presentation, performance baselines are recorded, and no known critical correctness or safety defects remain. Manual desktop smoke tests are release-validation evidence, but consumer-launcher integration is deliberately outside this engine milestone.
+2D V1 is complete when the documented 2D feature set is implemented, supported CPU paths pass correctness/bounds/memory-safety tests, headless rendering works without a display server or GPU, an independent Rust consumer can integrate the public crate and render/present a frame without private APIs, the common host API and native adapter pass the Windows/Linux/macOS CI matrix (with platform limitations explicit), examples exercise text/images/vector/UI/input/presentation, package/license checks pass, performance baselines are recorded, and no known critical correctness or safety defects remain. Physical desktop smoke tests remain release-validation evidence. Full production migration of consumer applications is not required.
 
 ## 2. Hardware acceleration — directly after 2D V1
 
@@ -120,8 +120,11 @@ This checklist tracks implementation separately from release validation. A check
 - [x] Verify framebuffer/texture checked dimensions, surface-buffer overflow, image decoder dimension/allocation limits and texture-cache budget failures.
 - [x] Validate an end-to-end headless public-API application workflow: retained UI layout, pointer activation, keyboard activation, text rendering, host presentation and surface export (`public_application_workflow_routes_ui_input_renders_text_and_presents_frame`).
 - [ ] Validate the complete public examples as interactive end-to-end workflows on desktop: vector drawing, real image assets, text, UI interaction, input, resize/DPI and presentation.
+- [ ] Add/build an independent external-crate quickstart using only the documented public API and `native-window` feature; verify it on Windows, Linux and macOS CI.
+- [ ] Validate the Linux native adapter under both X11 and Wayland; record runtime library/display-server requirements and distro coverage.
 - [x] Document the distinction between automated application-like prototype coverage and real production application validation in [APPLICATION_INTEGRATION.md](APPLICATION_INTEGRATION.md).
 - [ ] Publish an explicit list of platform limitations and unsupported capabilities based on actual platform runs.
+- [x] Define one GhostEngine application API with native platform dispatch delegated to Winit/Softbuffer; do not duplicate renderers or create per-distro APIs.
 
 #### P1 — performance and long-running stability
 
