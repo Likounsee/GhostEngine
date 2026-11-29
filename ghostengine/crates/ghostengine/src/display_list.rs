@@ -2026,6 +2026,38 @@ impl DisplayList {
                 Command::Line { .. } => {
                     return Err(crate::gpu::GpuRenderError::UnsupportedDisplayListCommand);
                 }
+                Command::FillPath {
+                    geometry,
+                    color,
+                    fill_rule,
+                    clip,
+                } if matches!(fill_rule, PathFillRule::EvenOdd | PathFillRule::NonZero) => {
+                    let Some(rect) = gpu_axis_aligned_quad(geometry) else {
+                        return Err(crate::gpu::GpuRenderError::UnsupportedDisplayListCommand);
+                    };
+                    let Some(effective_clip) = clip.intersection(target_bounds) else {
+                        continue;
+                    };
+                    let left = rect.x.max(effective_clip.x as f32);
+                    let top = rect.y.max(effective_clip.y as f32);
+                    let right = (rect.x + rect.width)
+                        .min(effective_clip.x.saturating_add(effective_clip.width) as f32);
+                    let bottom = (rect.y + rect.height)
+                        .min(effective_clip.y.saturating_add(effective_clip.height) as f32);
+                    if right > left && bottom > top {
+                        rectangles.try_reserve(1).map_err(|_| {
+                            crate::gpu::GpuRenderError::AllocationFailed {
+                                requested_bytes: rectangles.len().saturating_add(1).saturating_mul(
+                                    core::mem::size_of::<crate::gpu::GpuRectInstance>(),
+                                ),
+                            }
+                        })?;
+                        rectangles.push(crate::gpu::GpuRectInstance::new(
+                            crate::gpu::GpuRect::new(left, top, right - left, bottom - top),
+                            crate::gpu::GpuColor::from(*color),
+                        ));
+                    }
+                }
                 Command::FillRects { rectangles: batch, color, clip } => {
                     let Some(effective_clip) = clip.intersection(target_bounds) else {
                         continue;
@@ -2067,6 +2099,63 @@ impl DisplayList {
             None => Some(Rect::new(0, 0, u32::MAX, u32::MAX)),
         }
     }
+}
+
+fn gpu_axis_aligned_quad(
+    geometry: &FlattenedPath,
+) -> Option<crate::gpu::GpuRect> {
+    if geometry.subpaths.len() != 1 {
+        return None;
+    }
+    let subpath = &geometry.subpaths[0];
+    if !subpath.closed || subpath.points.len() != 4 {
+        return None;
+    }
+
+    let mut min_x = f32::INFINITY;
+    let mut min_y = f32::INFINITY;
+    let mut max_x = f32::NEG_INFINITY;
+    let mut max_y = f32::NEG_INFINITY;
+    for point in &subpath.points {
+        if !point.x.is_finite() || !point.y.is_finite() {
+            return None;
+        }
+        min_x = min_x.min(point.x);
+        min_y = min_y.min(point.y);
+        max_x = max_x.max(point.x);
+        max_y = max_y.max(point.y);
+    }
+    if max_x <= min_x || max_y <= min_y {
+        return None;
+    }
+
+    let mut corners = [false; 4];
+    for point in &subpath.points {
+        let corner = if point.x == min_x && point.y == min_y {
+            0
+        } else if point.x == max_x && point.y == min_y {
+            1
+        } else if point.x == min_x && point.y == max_y {
+            2
+        } else if point.x == max_x && point.y == max_y {
+            3
+        } else {
+            return None;
+        };
+        if corners[corner] {
+            return None;
+        }
+        corners[corner] = true;
+    }
+    corners
+        .into_iter()
+        .all(|present| present)
+        .then_some(crate::gpu::GpuRect::new(
+            min_x,
+            min_y,
+            max_x - min_x,
+            max_y - min_y,
+        ))
 }
 
 fn triangle_path(a: Point, b: Point, c: Point) -> Path {
