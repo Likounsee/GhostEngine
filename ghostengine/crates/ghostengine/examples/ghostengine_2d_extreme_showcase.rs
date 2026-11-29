@@ -8,7 +8,7 @@
 //! Close the native window to exit. The scene is deliberately CPU-rendered.
 
 use ghostengine::rasterizer::{
-    draw_arc_aa, draw_line_aa, draw_pixel, fill_circle, fill_circle_aa,
+    draw_line_aa, draw_pixel, fill_circle, fill_circle_aa,
     fill_rect_linear_gradient,
 };
 use ghostengine::{
@@ -230,10 +230,10 @@ fn main() -> Result<(), Box<dyn Error>> {
                 let rotation =
                     elapsed * (0.18 + ring as f32 * 0.035) * if ring % 2 == 0 { 1.0 } else { -1.0 };
                 let span = if ring % 3 == 0 { PI * 1.55 } else { PI * 1.15 };
-                draw_arc_aa(
+                draw_arc_polyline(
                     fb,
                     center,
-                    radius as u32,
+                    radius,
                     rotation,
                     rotation + span,
                     Color::rgba(
@@ -243,10 +243,10 @@ fn main() -> Result<(), Box<dyn Error>> {
                         150 + (ring % 3) as u8 * 30,
                     ),
                 );
-                draw_arc_aa(
+                draw_arc_polyline(
                     fb,
                     center,
-                    (radius + 4.0 * scale) as u32,
+                    radius + 4.0 * scale,
                     rotation + PI,
                     rotation + PI + span * 0.24,
                     Color::rgba(255, 115, 80, 175),
@@ -512,6 +512,35 @@ fn main() -> Result<(), Box<dyn Error>> {
     )?;
     Ok(())
 }
+
+/// Draws a smooth-looking arc as a bounded number of antialiased line segments.
+/// The general 4x4 arc rasterizer is intentionally avoided in this showcase:
+/// its per-pixel angular supersampling is excessive for thin decorative rings.
+fn draw_arc_polyline(
+    target: &mut ghostengine::Framebuffer,
+    center: Point,
+    radius: f32,
+    start_angle: f32,
+    end_angle: f32,
+    color: Color,
+) {
+    let sweep = (end_angle - start_angle).abs();
+    let segments = ((radius * sweep / 5.0).ceil() as usize).clamp(12, 96);
+    let mut previous = Point::new(
+        (center.x as f32 + start_angle.cos() * radius).round() as i32,
+        (center.y as f32 + start_angle.sin() * radius).round() as i32,
+    );
+    for segment in 1..=segments {
+        let angle = start_angle + (end_angle - start_angle) * segment as f32 / segments as f32;
+        let next = Point::new(
+            (center.x as f32 + angle.cos() * radius).round() as i32,
+            (center.y as f32 + angle.sin() * radius).round() as i32,
+        );
+        draw_line_aa(target, previous, next, color);
+        previous = next;
+    }
+}
+
 
 fn hash(mut value: u32) -> u32 {
     value ^= value >> 16;
