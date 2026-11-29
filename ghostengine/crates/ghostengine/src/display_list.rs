@@ -3897,12 +3897,35 @@ mod tests {
     #[test]
     fn gpu_translation_rejects_commands_not_yet_supported() {
         let mut list = DisplayList::new();
-        list.fill_rect(Rect::new(1, 1, 2, 2), Color::RED);
+        list.line(Point::new(1, 1), Point::new(5, 5), Color::RED);
 
         assert_eq!(
             list.gpu_rect_instances(8, 8),
             Err(crate::gpu::GpuRenderError::UnsupportedDisplayListCommand)
         );
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
+    fn gpu_translation_supports_axis_aligned_vector_rectangle_fills() {
+        let mut path = Path::new();
+        path.move_to(crate::Vector::new(2.0, 3.0))
+            .line_to(crate::Vector::new(7.0, 3.0))
+            .line_to(crate::Vector::new(7.0, 8.0))
+            .line_to(crate::Vector::new(2.0, 8.0))
+            .close();
+        let mut list = DisplayList::new();
+        list.fill_path(
+            path,
+            Transform2D::IDENTITY,
+            Color::rgba(20, 40, 60, 128),
+            0.25,
+        )
+        .unwrap();
+
+        let (_, rectangles) = list.gpu_rect_instances(10, 10).unwrap();
+        assert_eq!(rectangles.len(), 1);
+        assert_eq!(rectangles[0].rect, crate::gpu::GpuRect::new(2.0, 3.0, 5.0, 5.0));
     }
 
 
