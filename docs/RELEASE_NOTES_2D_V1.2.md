@@ -13,7 +13,7 @@ GhostEngine is an independent, CPU-first 2D rendering engine written in Rust. It
 - **Text:** TrueType/OpenType glyph rasterization, recording-time OpenType shaping, bidirectional text ordering and reusable glyph caches.
 - **UI and input:** retained UI components, shared platform-independent input state, normalized keyboard, pointer, text and IME events.
 - **Images:** optional BMP, JPEG, PNG and PNM decoding into CPU textures.
-- **Host integration:** a deterministic headless host plus optional native presentation/input adapters. The Winit/softbuffer path supports event-driven and paced redraw without exposing Winit types through the application-facing event contract.
+- **Host integration:** a deterministic headless host plus optional native presentation/input adapters. The single Winit/softbuffer desktop path supports event-driven and paced redraw without exposing Winit types through the application-facing event contract. The obsolete minifb adapter and browser-preview example have been removed.
 - **Modular performance paths:** optional SIMD and parallel rendering, with scalar and serial fallbacks retained for portability and correctness.
 - **Reusable Rust library:** public crate API, Cargo feature selection, examples, API documentation and a packaged-crate consumer smoke test.
 
@@ -43,7 +43,7 @@ The final CI run for the exact release-candidate HEAD must be green before taggi
 - GPU acceleration and 3D rendering.
 - Non-Rust FFI/bindings.
 - crates.io publication.
-- Production application integration; the Amethys Launcher fixture is an integration test, not a production consumer release.
+- Production application integration; GhostEngine is validated through an independent packaged-crate consumer rather than an in-repository application prototype.
 
 ## Release decision still required
 
