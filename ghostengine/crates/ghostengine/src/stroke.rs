@@ -88,6 +88,12 @@ pub struct StrokeScratch {
     pixel_joins: Vec<PreparedJoin>,
     flattened: FlattenedPath,
     transformed: FlattenedPath,
+    // Source-over lookup tables are expensive to rebuild and often reused for
+    // many paths drawn with the same stroke color in a frame.
+    opaque_blend_color: Option<Color>,
+    opaque_r: [[u8; 256]; 17],
+    opaque_g: [[u8; 256]; 17],
+    opaque_b: [[u8; 256]; 17],
 }
 
 // Convenience stroke APIs reuse one scratch arena per thread. Explicit scratch
@@ -637,6 +643,10 @@ fn stroke_prepared_path_impl_rows(
         row_joins_x,
         pixel_segments,
         pixel_joins,
+        opaque_blend_color,
+        opaque_r,
+        opaque_g,
+        opaque_b,
         ..
     } = scratch;
     if !style.width.is_finite() || style.width <= 0.0 {
@@ -661,23 +671,26 @@ fn stroke_prepared_path_impl_rows(
         (f32::from(color.a) * (covered as f32 / 16.0)).round() as u8
     });
     // Cache source-over results for all coverage levels and destination
-    // channel values. Opaque framebuffers are common and can use three table
-    // lookups instead of the divisions performed by Color::blend_over.
-    let mut opaque_r = [[0_u8; 256]; 17];
-    let mut opaque_g = [[0_u8; 256]; 17];
-    let mut opaque_b = [[0_u8; 256]; 17];
-    for covered in 1..=16 {
-        let alpha = u32::from(coverage_alpha[covered]);
-        let inverse_alpha = 255 - alpha;
-        for destination in 0..256 {
-            let destination = destination as u32;
-            opaque_r[covered][destination as usize] =
-                ((u32::from(color.r) * alpha + destination * inverse_alpha + 127) / 255) as u8;
-            opaque_g[covered][destination as usize] =
-                ((u32::from(color.g) * alpha + destination * inverse_alpha + 127) / 255) as u8;
-            opaque_b[covered][destination as usize] =
-                ((u32::from(color.b) * alpha + destination * inverse_alpha + 127) / 255) as u8;
+    // channel values. Rebuild only when the source color changes; animated
+    // paths commonly reuse one stroke color across many calls per frame.
+    if *opaque_blend_color != Some(color) {
+        for covered in 1..=16 {
+            let alpha = u32::from(coverage_alpha[covered]);
+            let inverse_alpha = 255 - alpha;
+            for destination in 0..256 {
+                let destination = destination as u32;
+                opaque_r[covered][destination as usize] =
+                    ((u32::from(color.r) * alpha + destination * inverse_alpha + 127) / 255)
+                        as u8;
+                opaque_g[covered][destination as usize] =
+                    ((u32::from(color.g) * alpha + destination * inverse_alpha + 127) / 255)
+                        as u8;
+                opaque_b[covered][destination as usize] =
+                    ((u32::from(color.b) * alpha + destination * inverse_alpha + 127) / 255)
+                        as u8;
+            }
         }
+        *opaque_blend_color = Some(color);
     }
     if !radius.is_finite() {
         return Err(StrokeError::InvalidWidth);
