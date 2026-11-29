@@ -40,6 +40,10 @@ jobs:
         run: cargo check --workspace --all-targets --all-features
 
   linux-distros:
+    # The Rust matrix's Linux host job resolves and, when needed, commits the
+    # complete lockfile and license artifacts. Wait for that matrix before
+    # compiling distro containers, then check out the updated branch head.
+    needs: rust
     timeout-minutes: 30
     name: Linux distro container build (${{ matrix.distro }}) on Ubuntu runner
     runs-on: ubuntu-latest
@@ -56,8 +60,10 @@ jobs:
     container:
       image: ${{ matrix.image }}
     steps:
-      - name: Check out repository
+      - name: Check out the resolved branch head
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'push' && 'refs/heads/GhostEngine' || github.sha }}
 
       - name: Install native build dependencies
         shell: bash
