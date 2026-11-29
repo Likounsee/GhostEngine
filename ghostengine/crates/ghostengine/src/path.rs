@@ -334,49 +334,11 @@ impl Path {
 
     /// Flattens into caller-owned storage, reusing existing contour and point
     /// allocations. If flattening fails, output contains the completed prefix.
-    /// Tolerance is measured in the path's local coordinate space.
     pub fn try_flatten_into(
         &self,
         tolerance: f32,
         output: &mut FlattenedPath,
     ) -> Result<(), PathError> {
-        self.try_flatten_with_transform_into(Transform2D::IDENTITY, tolerance, output)
-    }
-
-    /// Flattens curves after applying the transform to their control points.
-    ///
-    /// Unlike `try_flatten`, tolerance is measured in transformed coordinates.
-    /// This keeps curves smooth when scaled up and avoids unnecessary
-    /// tessellation when scaled down.
-    pub fn try_flatten_transformed(
-        &self,
-        transform: Transform2D,
-        tolerance: f32,
-    ) -> Result<FlattenedPath, PathError> {
-        let mut result = FlattenedPath::default();
-        self.try_flatten_transformed_into(transform, tolerance, &mut result)?;
-        Ok(result)
-    }
-
-    /// Transformed counterpart of `try_flatten_into`, reusing caller-owned storage.
-    pub fn try_flatten_transformed_into(
-        &self,
-        transform: Transform2D,
-        tolerance: f32,
-        output: &mut FlattenedPath,
-    ) -> Result<(), PathError> {
-        self.try_flatten_with_transform_into(transform, tolerance, output)
-    }
-
-    fn try_flatten_with_transform_into(
-        &self,
-        transform: Transform2D,
-        tolerance: f32,
-        output: &mut FlattenedPath,
-    ) -> Result<(), PathError> {
-        if !transform.is_finite() {
-            return Err(PathError::InvalidTransform);
-        }
         if !tolerance.is_finite() || tolerance <= 0.0 {
             return Err(PathError::InvalidTolerance);
         }
@@ -389,14 +351,12 @@ impl Path {
             for command in &self.commands {
                 match *command {
                     Command::MoveTo(point) => {
-                        let point = transform.transform_point(point);
                         validate(point)?;
                         let index = prepare_subpath(output, &mut active_subpaths, point)?;
                         current = Some(index);
                         closed_start = None;
                     }
                     Command::LineTo(point) => {
-                        let point = transform.transform_point(point);
                         validate(point)?;
                         let index = ensure_current_subpath(
                             output,
@@ -407,8 +367,6 @@ impl Path {
                         push_point(&mut output.subpaths[index].points, point)?;
                     }
                     Command::QuadTo(control, end) => {
-                        let control = transform.transform_point(control);
-                        let end = transform.transform_point(end);
                         validate(control)?;
                         validate(end)?;
                         let index = ensure_current_subpath(
@@ -432,9 +390,6 @@ impl Path {
                         )?;
                     }
                     Command::CubicTo(c1, c2, end) => {
-                        let c1 = transform.transform_point(c1);
-                        let c2 = transform.transform_point(c2);
-                        let end = transform.transform_point(end);
                         validate(c1)?;
                         validate(c2)?;
                         validate(end)?;
@@ -1580,33 +1535,6 @@ mod tests {
         reference_full_scan(&mut reference, &path, Color::rgba(30, 120, 220, 255), clip);
 
         assert_eq!(optimized.pixels(), reference.pixels());
-    }
-
-    #[test]
-    fn transformed_flatten_measures_curve_tolerance_after_scaling() {
-        let mut path = Path::new();
-        path.move_to(Vector::new(0.0, 0.0))
-            .cubic_to(
-                Vector::new(0.0, 100.0),
-                Vector::new(100.0, 100.0),
-                Vector::new(100.0, 0.0),
-            );
-
-        let local = path.try_flatten(0.25).unwrap();
-        let transformed = path
-            .try_flatten_transformed(Transform2D::scale(10.0, 10.0), 0.25)
-            .unwrap();
-
-        assert!(
-            transformed.subpaths[0].points.len() > local.subpaths[0].points.len(),
-            "a 10x scale must trigger finer screen-space curve subdivision"
-        );
-
-        let identity = path
-            .try_flatten_transformed(Transform2D::IDENTITY, 0.25)
-            .unwrap();
-        assert_eq!(identity.subpaths[0].points, local.subpaths[0].points);
-        assert_eq!(identity.subpaths[0].closed, local.subpaths[0].closed);
     }
 
     #[test]
