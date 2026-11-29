@@ -46,7 +46,6 @@ cargo run -p ghostengine --example headless_host_demo
 # Headless vector paths, Bézier curves, transforms, strokes and clipping
 cargo run -p ghostengine --release --example vector_path_showcase -- output.ppm
 
-cargo run -p ghostengine --features window --example browser_frontend
 
 # Winit input adapter only, without native window creation
 cargo test -p ghostengine --no-default-features --features native-input
