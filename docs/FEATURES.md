@@ -27,7 +27,7 @@ framebuffer drawing functions remain available for simple glyph-by-glyph renderi
 The shared `InputState` and `ComponentTree::handle_window_input` API live
 in the platform-independent `input` module. The native desktop adapter
 to feed the same retained UI interaction pipeline. `InputState` is also re-exported
-from the retired `window` module.
+The `InputState` type is exported from the crate root and `ghostengine::prelude`.
 
 ## Common build selections
 
