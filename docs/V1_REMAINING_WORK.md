@@ -73,7 +73,7 @@ This is a deliberate V1 boundary: if a future version replaces Winit/Softbuffer 
 
 - [x] Track the workspace lockfile.
 - [x] Remove the retired minifb adapter from the crate manifest and root lockfile dependency list.
-- [x] Keep the permissive SPDX allowlist in `ghostengine/deny.toml` aligned with the observed dependency license expressions.
+- [x] Keep `ghostengine/deny.toml` and `ghostengine/about.toml` aligned to the same approved SPDX license expressions; the two tools must accept the same transitive dependency graph.
 - [ ] Confirm `cargo deny --all-features check licenses` passes against the final lockfile.
 - [ ] Review the generated third-party notices and the complete resolved dependency report before release. The currently committed report/notices are stale relative to the lockfile (they still list removed `minifb` and other old graph entries); the Linux CI generation step must refresh them, and its follow-up matrix must pass.
 
