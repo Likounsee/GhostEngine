@@ -893,7 +893,8 @@ fn stroke_prepared_path_impl_rows(
             pixel_segments.clear();
             pixel_joins.clear();
 
-            for x in row_left..row_right {
+            let mut x = row_left;
+            while x < row_right {
                 // Sample one pixel in 128: enough to compare the three hot phases
                 // without creating hundreds of thousands of profiler scopes per frame.
                     if antialias {
@@ -931,6 +932,28 @@ fn stroke_prepared_path_impl_rows(
                             join_index += 1;
                         }
                     }
+                }
+                // A curved contour can have multiple disjoint intersections with
+                // one scanline. row_left..row_right spans their outer bounds, so
+                // jumping to the next geometry interval avoids visiting empty
+                // pixels between distant branches of the same path.
+                if antialias && pixel_segments.is_empty() && pixel_joins.is_empty() {
+                    let next_segment_x = row_segments_x
+                        .get(next_pixel_segment)
+                        .map(|segment| segment.min_x);
+                    let next_join_x = row_joins_x.get(next_pixel_join).map(|join| join.min_x);
+                    let next_min_x = match (next_segment_x, next_join_x) {
+                        (Some(segment_x), Some(join_x)) => segment_x.min(join_x),
+                        (Some(segment_x), None) => segment_x,
+                        (None, Some(join_x)) => join_x,
+                        (None, None) => break,
+                    };
+                    let next_x = (next_min_x - 0.875).ceil();
+                    if !next_x.is_finite() {
+                        break;
+                    }
+                    x = (next_x as u32).max(x.saturating_add(1)).min(row_right);
+                    continue;
                 }
                 let coverage = if antialias {
                     // A stroked segment is a convex region. If one segment
@@ -1036,6 +1059,7 @@ fn stroke_prepared_path_impl_rows(
                     let src = Color::rgba(color.r, color.g, color.b, alpha);
                     row[index] = src.blend_over(row[index]);
                 }
+                x += 1;
             }
         }
         drop(_profile_scope_stroke_raster);
