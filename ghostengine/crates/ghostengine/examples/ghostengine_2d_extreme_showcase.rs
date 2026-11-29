@@ -126,7 +126,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             let radius = dx.hypot(dy);
             let angle = dy.atan2(dx);
             let ring = (radius - 29.0).abs();
-            let pulse = ((angle * 8.0 + radius * 0.18).sin() * 0.5 + 0.5);
+            let pulse = (angle * 8.0 + radius * 0.18).sin() * 0.5 + 0.5;
             let alpha = if radius > 45.0 {
                 0
             } else {
@@ -201,10 +201,10 @@ fn main() -> Result<(), Box<dyn Error>> {
                 let seed = i as u32;
                 let x = hash(seed.wrapping_mul(17).wrapping_add(3)) % w.max(1);
                 let y = hash(seed.wrapping_mul(31).wrapping_add(11)) % h.max(1);
-                let twinkle = ((elapsed * (0.7 + (seed % 19) as f32 * 0.07) + seed as f32 * 0.13)
+                let twinkle = (elapsed * (0.7 + (seed % 19) as f32 * 0.07) + seed as f32 * 0.13)
                     .sin()
                     * 0.5
-                    + 0.5);
+                    + 0.5;
                 let alpha = (55.0 + twinkle * 180.0) as u8;
                 // A star is a single sample: blending it through the general
                 // anti-aliased line rasterizer adds clipping and coverage work
@@ -302,7 +302,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 let x = cx + phase.cos() * radius;
                 let y = cy + phase.sin() * radius * eccentricity;
                 let size = 1 + (i % 3) as u32;
-                let pulse = ((elapsed * 2.0 + seed * 0.19).sin() * 0.5 + 0.5);
+                let pulse = (elapsed * 2.0 + seed * 0.19).sin() * 0.5 + 0.5;
                 let color = if i % 9 == 0 {
                     Color::rgba(255, 160, 95, (130.0 + pulse * 120.0) as u8)
                 } else {
