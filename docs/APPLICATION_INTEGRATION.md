@@ -65,7 +65,7 @@ in an editor) and sends prepared drawing operations, UI state and resources to
 GhostEngine. GhostEngine owns 2D rasterization, text/image drawing, composition
 and CPU-frame presentation.
 
-The recommended native integration is the public `NativeWindowSurface`
+The recommended native integration is the public `DesktopHost`
 callback API behind the `native-window` Cargo feature. It provides one API for
 Windows, Linux and macOS; Winit and Softbuffer dispatch to the native OS
 mechanisms. Applications should not write separate renderer code for each OS.
