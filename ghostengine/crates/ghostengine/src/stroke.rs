@@ -124,9 +124,7 @@ thread_local! {
 
 const DEFAULT_STROKE_SCRATCH_BUDGET: usize = 8 * 1024 * 1024;
 
-fn with_default_stroke_scratch<R>(
-    render: impl FnOnce(&mut StrokeScratch) -> R,
-) -> Option<R> {
+fn with_default_stroke_scratch<R>(render: impl FnOnce(&mut StrokeScratch) -> R) -> Option<R> {
     DEFAULT_STROKE_SCRATCH
         .try_with(|cell| {
             let Ok(mut scratch) = cell.try_borrow_mut() else {
@@ -701,14 +699,11 @@ fn stroke_prepared_path_impl_rows(
             for destination in 0..256 {
                 let destination = destination as u32;
                 opaque_r[covered][destination as usize] =
-                    ((u32::from(color.r) * alpha + destination * inverse_alpha + 127) / 255)
-                        as u8;
+                    ((u32::from(color.r) * alpha + destination * inverse_alpha + 127) / 255) as u8;
                 opaque_g[covered][destination as usize] =
-                    ((u32::from(color.g) * alpha + destination * inverse_alpha + 127) / 255)
-                        as u8;
+                    ((u32::from(color.g) * alpha + destination * inverse_alpha + 127) / 255) as u8;
                 opaque_b[covered][destination as usize] =
-                    ((u32::from(color.b) * alpha + destination * inverse_alpha + 127) / 255)
-                        as u8;
+                    ((u32::from(color.b) * alpha + destination * inverse_alpha + 127) / 255) as u8;
             }
         }
         *opaque_blend_color = Some(color);
@@ -911,7 +906,7 @@ fn stroke_prepared_path_impl_rows(
             while x < row_right {
                 // Sample one pixel in 128: enough to compare the three hot phases
                 // without creating hundreds of thousands of profiler scopes per frame.
-                    if antialias {
+                if antialias {
                     let sample_left = x as f32 + 0.125;
                     let sample_right = x as f32 + 0.875;
                     while next_pixel_segment < row_segments_x.len()
@@ -2046,10 +2041,26 @@ mod tests {
     #[test]
     fn segment_bounds_rejection_preserves_exact_sample_coverage() {
         let cases = [
-            (StrokeCap::Butt, Vector::new(2.25, 3.75), Vector::new(17.5, 12.125)),
-            (StrokeCap::Round, Vector::new(2.25, 3.75), Vector::new(17.5, 12.125)),
-            (StrokeCap::Square, Vector::new(2.25, 3.75), Vector::new(17.5, 12.125)),
-            (StrokeCap::Round, Vector::new(8.0, 8.0), Vector::new(8.0, 8.0)),
+            (
+                StrokeCap::Butt,
+                Vector::new(2.25, 3.75),
+                Vector::new(17.5, 12.125),
+            ),
+            (
+                StrokeCap::Round,
+                Vector::new(2.25, 3.75),
+                Vector::new(17.5, 12.125),
+            ),
+            (
+                StrokeCap::Square,
+                Vector::new(2.25, 3.75),
+                Vector::new(17.5, 12.125),
+            ),
+            (
+                StrokeCap::Round,
+                Vector::new(8.0, 8.0),
+                Vector::new(8.0, 8.0),
+            ),
         ];
 
         for (cap, start, end) in cases {
@@ -2061,15 +2072,12 @@ mod tests {
                         for offset_x in [0.125, 0.375, 0.625, 0.875] {
                             let sample_x = x as f32 + offset_x;
                             let sample_y = y as f32 + offset_y;
-                            let expected =
-                                segment.distance_squared(Vector::new(sample_x, sample_y))
-                                    <= radius_squared;
+                            let expected = segment
+                                .distance_squared(Vector::new(sample_x, sample_y))
+                                <= radius_squared;
                             assert_eq!(
-                                segment.covers_within_radius_xy(
-                                    sample_x,
-                                    sample_y,
-                                    radius_squared,
-                                ),
+                                segment
+                                    .covers_within_radius_xy(sample_x, sample_y, radius_squared,),
                                 expected,
                                 "coverage mismatch for {cap:?} at ({sample_x}, {sample_y})"
                             );
@@ -2262,8 +2270,8 @@ mod tests {
                 let mut appended_mask = 0_u16;
                 for sample_y in [0.125_f32, 0.375, 0.625, 0.875] {
                     for sample_x in [0.125_f32, 0.375, 0.625, 0.875] {
-                        let bit_index = ((sample_y * 4.0 - 0.5) as usize) * 4
-                            + (sample_x * 4.0 - 0.5) as usize;
+                        let bit_index =
+                            ((sample_y * 4.0 - 0.5) as usize) * 4 + (sample_x * 4.0 - 0.5) as usize;
                         let px = x as f32 + sample_x;
                         let py = y as f32 + sample_y;
                         if inserted.iter().any(|segment: &super::StrokeSegment| {
@@ -2271,9 +2279,10 @@ mod tests {
                         }) {
                             inserted_mask |= 1_u16 << bit_index;
                         }
-                        if appended.iter().any(|segment| {
-                            segment.covers_within_radius_xy(px, py, radius_squared)
-                        }) {
+                        if appended
+                            .iter()
+                            .any(|segment| segment.covers_within_radius_xy(px, py, radius_squared))
+                        {
                             appended_mask |= 1_u16 << bit_index;
                         }
                     }

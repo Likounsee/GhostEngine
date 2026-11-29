@@ -4294,8 +4294,7 @@ pub fn try_fill_ellipse_aa_with_scratch(
             let end = ((span_right - SAMPLE_OFFSETS[0]).floor() as i64 + 1)
                 .clamp(i64::from(left), i64::from(right)) as u32;
             if first < end {
-                current_coverage_start =
-                    current_coverage_start.min((first - left) as usize);
+                current_coverage_start = current_coverage_start.min((first - left) as usize);
                 current_coverage_end = current_coverage_end.max((end - left) as usize);
                 accumulate_ellipse_span(coverage, left, first, end, span_left, span_right);
             }
@@ -6463,9 +6462,7 @@ mod tests {
         let end = Vector::new(266.5, 190.25);
 
         fill_rect_linear_gradient(&mut automatic, rect, start, end, &gradient);
-        fill_rect_linear_gradient_with_threads(
-            &mut serial, rect, start, end, &gradient, 1,
-        );
+        fill_rect_linear_gradient_with_threads(&mut serial, rect, start, end, &gradient, 1);
 
         assert_eq!(automatic, serial);
     }
