@@ -896,9 +896,7 @@ fn stroke_prepared_path_impl_rows(
             for x in row_left..row_right {
                 // Sample one pixel in 128: enough to compare the three hot phases
                 // without creating hundreds of thousands of profiler scopes per frame.
-                let _profile_scope_candidates = (x & 127 == 0)
-                    .then(|| crate::profile_scope!("stroke::raster_candidates_sampled"));
-                if antialias {
+                    if antialias {
                     let sample_left = x as f32 + 0.125;
                     let sample_right = x as f32 + 0.875;
                     while next_pixel_segment < row_segments_x.len()
@@ -934,9 +932,6 @@ fn stroke_prepared_path_impl_rows(
                         }
                     }
                 }
-                drop(_profile_scope_candidates);
-                let _profile_scope_coverage = (x & 127 == 0)
-                    .then(|| crate::profile_scope!("stroke::raster_coverage_sampled"));
                 let coverage = if antialias {
                     // A stroked segment is a convex region. If one segment
                     // contains all four extreme sample points of this pixel,
@@ -1019,9 +1014,6 @@ fn stroke_prepared_path_impl_rows(
                     let distance = distance_squared.sqrt();
                     (radius + 0.5 - distance).clamp(0.0, 1.0)
                 };
-                drop(_profile_scope_coverage);
-                let _profile_scope_blend = (x & 127 == 0)
-                    .then(|| crate::profile_scope!("stroke::raster_blend_sampled"));
                 let alpha = if antialias {
                     coverage_alpha[(coverage * 16.0).round() as usize]
                 } else {
@@ -1044,7 +1036,6 @@ fn stroke_prepared_path_impl_rows(
                     let src = Color::rgba(color.r, color.g, color.b, alpha);
                     row[index] = src.blend_over(row[index]);
                 }
-                drop(_profile_scope_blend);
             }
         }
         drop(_profile_scope_stroke_raster);
@@ -1118,12 +1109,17 @@ impl StrokeSegment {
     /// Uses convexity to prove that the complete pixel sample square is covered.
     #[inline]
     fn fully_covers_pixel(self, x: u32, y: u32, radius_squared: f32) -> bool {
-        // A butt-capped segment is the intersection of two linear strips:
-        // its longitudinal projection lies in [0, length_squared], and its
-        // perpendicular cross product lies within the stroke radius. The
-        // extrema of either linear expression over the sample square are
-        // available directly, avoiding four point constructions and tests.
-        if self.cap == StrokeCap::Butt && self.length_squared > f32::EPSILON {
+        // The body of both butt- and round-capped segments is the
+        // intersection of two linear strips: its longitudinal projection lies
+        // in [0, length_squared], and its perpendicular cross product lies
+        // within the stroke radius. The extrema of either linear expression
+        // over the sample square are available directly, avoiding four point
+        // constructions and coverage tests for the common segment interior.
+        // This is a conservative fast path for round caps: endpoint pixels
+        // simply fall through to the exact four-corner capsule test below.
+        if matches!(self.cap, StrokeCap::Butt | StrokeCap::Round)
+            && self.length_squared > f32::EPSILON
+        {
             let relative_x = x as f32 + 0.5 - self.a.x;
             let relative_y = y as f32 + 0.5 - self.a.y;
             let extent = 0.375 * (self.dx.abs() + self.dy.abs());
@@ -1955,6 +1951,22 @@ mod tests {
                 false,
                 StrokeCap::Butt,
                 4.0,
+            ),
+            super::StrokeSegment::new(
+                Vector::new(2.25, 3.75),
+                Vector::new(17.5, 12.125),
+                false,
+                false,
+                StrokeCap::Round,
+                3.5,
+            ),
+            super::StrokeSegment::new(
+                Vector::new(18.0, 2.0),
+                Vector::new(4.0, 16.0),
+                false,
+                false,
+                StrokeCap::Round,
+                2.25,
             ),
         ];
 
