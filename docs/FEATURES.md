@@ -156,7 +156,7 @@ capability corrections revealed by that validation.
 
 ## Planned feature groups
 
-These are design targets, **not implemented Cargo features yet**:
+The following is a future design target, **not an implemented Cargo feature**:
 
 - `platform-windows`, `platform-linux`, `platform-macos`: platform-specific
   presentation adapters after each target has a verified implementation.

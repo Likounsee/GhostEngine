@@ -1,6 +1,6 @@
 # GhostEngine — Architecture
 
-**Status:** CPU-first 2D V1 implementation is feature-complete at the renderer level. The public CPU renderer, display-list pipeline, retained UI, headless host and callback-driven Winit/softbuffer desktop host are implemented. V1 release acceptance is still open for exact-HEAD CI, packaging/licensing, reference-hardware benchmarks and final platform validation. GPU and 3D are deliberately deferred.
+**Status:** CPU-first 2D V1 implementation is feature-complete at the renderer and integration-code level. The public CPU renderer, display-list pipeline, retained UI, headless host and callback-driven Winit/Softbuffer desktop host are implemented. V1 acceptance is still open for exact-HEAD CI, package/licensing checks and final sign-off. Physical Windows/Linux benchmarks are deliberately postponed until those gates pass; no physical Mac is available, so macOS runtime validation is unverified while hosted macOS CI remains required. GPU and 3D are deliberately deferred.
 
 ## 1. Scope and non-goals
 

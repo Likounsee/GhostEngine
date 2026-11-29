@@ -24,9 +24,9 @@ This is the single acceptance checklist for the reusable 2D V1 engine. V1 is a R
 - [x] Test-only Amethys Launcher prototype removed; it is not a production dependency or V1 requirement.
 - [ ] Latest CI run completes green on the exact release-candidate commit.
 - [x] Maintainer-reported physical Windows and Linux functional tests (details are recorded in `PLATFORM_VALIDATION.md`).
-- [ ] Physical macOS desktop validation, if macOS remains a supported V1 target.
+- [x] Physical macOS testing is not required from the maintainer because no Mac is available. Hosted macOS CI remains mandatory; physical macOS runtime behavior is explicitly unverified.
 - [ ] Final transitive dependency license audit and bundled notices verified against the exact release lockfile.
-- [ ] Physical reference-hardware performance results recorded; virtual CI benchmark data is not a substitute.
+- [ ] After all other V1 code, CI, package and dependency gates pass, record physical Windows and Linux benchmark results. No physical Mac benchmark is planned.
 - [ ] Final package checks and versioned release checklist completed.
 
 ## Platform dispatch model
@@ -47,6 +47,14 @@ Winit + Softbuffer adapter
 ```
 
 GhostEngine's CPU renderer does not call Win32, X11, Wayland or Cocoa. The `DesktopHost` facade is the only GhostEngine API exposed to applications; Winit and Softbuffer perform the OS-specific bridge internally. This keeps the Windows/Linux/macOS implementations behind one stable API. There is no per-distribution Linux implementation and no need for each consumer to maintain OS-specific rendering code.
+
+## Validation order
+
+1. Finish code and integration hardening.
+2. Obtain exact-HEAD green CI on Windows, Linux, macOS hosted runners and Rust 1.87.
+3. Close dependency-license, packaged-crate and independent-consumer checks.
+4. Complete release sign-off.
+5. Run physical Windows and Linux performance benchmarks as the final measurement phase. No physical Mac is available or required from the maintainer; hosted macOS CI remains part of the support matrix.
 
 ## What does not block V1
 
