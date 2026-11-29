@@ -190,11 +190,34 @@ jobs:
           edition = "2021"
 
           [dependencies]
-          ghostengine = { path = "$crate_path" }
+          ghostengine = { path = "$crate_path", features = ["native-window"] }
           EOF
           cat > "$consumer_dir/src/main.rs" <<'EOF'
           use ghostengine::rasterizer::fill_rect;
-          use ghostengine::{Color, Framebuffer, Rect};
+          use ghostengine::{
+              Color, Framebuffer, HostEvent, HostRunControl, NativeWindowSurface, Rect,
+          };
+          use std::time::Duration;
+
+          // This function is compiled in an independent consumer crate on all
+          // three CI operating systems. CI does not invoke it because it opens
+          // a real desktop window; the native-window integration is type-checked.
+          #[allow(dead_code)]
+          fn native_desktop_integration_compiles() -> Result<(), Box<dyn std::error::Error>> {
+              NativeWindowSurface::run_with_host_events_control(
+                  "External GhostEngine consumer",
+                  640,
+                  360,
+                  |framebuffer, events, _clipboard| {
+                      if events.iter().any(|event| matches!(event, HostEvent::CloseRequested)) {
+                          return HostRunControl::Exit;
+                      }
+                      framebuffer.clear(Color::BLACK);
+                      HostRunControl::RedrawAfter(Duration::from_millis(16))
+                  },
+              )?;
+              Ok(())
+          }
 
           fn main() -> Result<(), Box<dyn std::error::Error>> {
               let mut framebuffer = Framebuffer::new(16, 16, Color::BLACK)?;
