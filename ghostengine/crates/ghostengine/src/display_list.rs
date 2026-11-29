@@ -3937,7 +3937,6 @@ mod tests {
         );
     }
 
-
     #[cfg(feature = "gpu-wgpu")]
     #[test]
     fn gpu_translation_supports_identity_rectangles_and_clipped_axis_lines() {
