@@ -1967,7 +1967,7 @@ impl DisplayList {
                             continue;
                         }
                         let left = start.x.min(end.x).max(0);
-                        let right = start.x.max(end.x).min(width.saturating_sub(1) as i32);
+                        let right = start.x.max(end.x).min(width.saturating_sub(1).min(i32::MAX as u32) as i32);
                         if left > right {
                             continue;
                         }
@@ -1982,7 +1982,7 @@ impl DisplayList {
                             continue;
                         }
                         let top = start.y.min(end.y).max(0);
-                        let bottom = start.y.max(end.y).min(height.saturating_sub(1) as i32);
+                        let bottom = start.y.max(end.y).min(height.saturating_sub(1).min(i32::MAX as u32) as i32);
                         if top > bottom {
                             continue;
                         }
@@ -2122,7 +2122,8 @@ fn gpu_axis_aligned_quad(
     }
 
     let mut corners = [false; 4];
-    for point in &subpath.points {
+    let mut order = [0_usize; 4];
+    for (index, point) in subpath.points.iter().enumerate() {
         let corner = if point.x == min_x && point.y == min_y {
             0
         } else if point.x == max_x && point.y == min_y {
@@ -2138,16 +2139,20 @@ fn gpu_axis_aligned_quad(
             return None;
         }
         corners[corner] = true;
+        order[index] = corner;
     }
-    corners
-        .into_iter()
-        .all(|present| present)
-        .then_some(crate::gpu::GpuRect::new(
-            min_x,
-            min_y,
-            max_x - min_x,
-            max_y - min_y,
-        ))
+    if !corners.into_iter().all(|present| present)
+        || (0..4).any(|index| (order[index] ^ order[(index + 1) % 4]) == 3)
+    {
+        return None;
+    }
+
+    Some(crate::gpu::GpuRect::new(
+        min_x,
+        min_y,
+        max_x - min_x,
+        max_y - min_y,
+    ))
 }
 
 fn triangle_path(a: Point, b: Point, c: Point) -> Path {
