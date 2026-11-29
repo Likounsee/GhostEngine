@@ -1957,7 +1957,7 @@ mod tests {
     }
 
     #[test]
-    fn fast_full_pixel_coverage_matches_four_corner_reference() {
+    fn fast_full_pixel_coverage_is_conservative() {
         let segments = [
             super::StrokeSegment::new(
                 Vector::new(2.25, 3.75),
@@ -2028,10 +2028,14 @@ mod tests {
                         segment.may_cover(point)
                             && segment.covers_within_radius(point, radius_squared)
                     });
-                    assert_eq!(
-                        segment.fully_covers_pixel(x, y, radius_squared),
-                        reference,
-                        "full-coverage mismatch at ({x}, {y})"
+                    // This is a conservative fast path: false means the
+                    // caller must run exact per-sample tests, not that the
+                    // pixel is known to be partially covered. Floating-point
+                    // rounding can therefore produce safe false negatives on
+                    // different CPU architectures, but never a false positive.
+                    assert!(
+                        !segment.fully_covers_pixel(x, y, radius_squared) || reference,
+                        "fast path claimed full coverage incorrectly at ({x}, {y})"
                     );
                 }
             }

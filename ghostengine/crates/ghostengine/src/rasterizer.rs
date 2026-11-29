@@ -6006,12 +6006,14 @@ mod tests {
     #[test]
     fn ellipse_aa_reuses_scratch_coverage_across_draws() {
         let mut scratch = super::RasterizerScratch::default();
-        let mut actual = Framebuffer::new(67, 43, Color::TRANSPARENT).unwrap();
+        let mut actual = Framebuffer::new(127, 43, Color::TRANSPARENT).unwrap();
         let mut expected = actual.clone();
 
         for (center, radius_x, radius_y, color) in [
             (Point::new(20, 18), 12, 8, Color::rgba(230, 70, 120, 177)),
-            (Point::new(42, 25), 19, 11, Color::rgba(40, 190, 210, 129)),
+            // Exercise the heap-backed scratch path (the common <=64-pixel
+            // span uses a stack buffer and intentionally allocates nothing).
+            (Point::new(64, 25), 40, 11, Color::rgba(40, 190, 210, 129)),
             (Point::new(3, 7), 8, 6, Color::rgba(170, 90, 30, 211)),
         ] {
             super::fill_ellipse_aa_with_scratch(
@@ -6026,7 +6028,7 @@ mod tests {
         }
 
         assert_eq!(actual, expected);
-        assert!(scratch.ellipse_aa_coverage.capacity() >= 39);
+        assert!(scratch.ellipse_aa_coverage.capacity() >= 82);
         let capacity = scratch.ellipse_aa_coverage.capacity();
 
         super::fill_ellipse_aa_with_scratch(
@@ -9483,7 +9485,7 @@ mod blend_rect_transparent_run_tests {
             super::draw_circle_aa(&mut expected, center, radius, color);
         }
         assert_eq!(actual, expected);
-        assert!(scratch.ellipse_aa_coverage.capacity() >= 41);
+        assert_eq!(scratch.ellipse_aa_coverage.capacity(), 0);
         assert!(scratch.ellipse_aa_sources.capacity() >= 41);
     }
 

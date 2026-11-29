@@ -80,7 +80,7 @@ jobs:
 
       - name: Check native-window integration and all examples
         working-directory: ghostengine
-        run: cargo check --workspace --all-targets --locked --no-default-features --features native-window
+        run: cargo check --workspace --all-targets --locked --all-features
 
   rust:
     permissions:
