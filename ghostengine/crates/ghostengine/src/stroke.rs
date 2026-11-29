@@ -842,22 +842,30 @@ fn stroke_prepared_path_impl_rows(
             // cannot contribute to any of its 4x4 coverage samples.
             let sample_top = y as f32 + 0.125;
             let sample_bottom = y as f32 + 0.875;
+            let mut added_segments = false;
             while next_segment < segments.len() && segments[next_segment].min_y <= sample_bottom {
-                let segment = segments[next_segment];
-                let position = row_segments_x
-                    .binary_search_by(|active| active.min_x.total_cmp(&segment.min_x))
-                    .unwrap_or_else(|position| position);
-                row_segments_x.insert(position, segment);
+                row_segments_x.push(segments[next_segment]);
                 next_segment += 1;
+                added_segments = true;
+            }
+            // Keep the active scanline candidates x-sorted, but avoid the
+            // repeated O(n) shifts from Vec::insert for every newly active
+            // segment. Appending then sorting once per changed row is cheaper
+            // for dense paths. Candidate order does not affect the coverage
+            // union, which is accumulated as a bit mask.
+            if added_segments {
+                row_segments_x.sort_unstable_by(|left, right| left.min_x.total_cmp(&right.min_x));
             }
             row_segments_x.retain(|segment| segment.max_y >= sample_top);
+
+            let mut added_joins = false;
             while next_join < joins.len() && joins[next_join].min_y <= sample_bottom {
-                let join = joins[next_join];
-                let position = row_joins_x
-                    .binary_search_by(|active| active.min_x.total_cmp(&join.min_x))
-                    .unwrap_or_else(|position| position);
-                row_joins_x.insert(position, join);
+                row_joins_x.push(joins[next_join]);
                 next_join += 1;
+                added_joins = true;
+            }
+            if added_joins {
+                row_joins_x.sort_unstable_by(|left, right| left.min_x.total_cmp(&right.min_x));
             }
             row_joins_x.retain(|join| join.max_y >= sample_top);
             if row_segments_x.is_empty() && row_joins_x.is_empty() {
