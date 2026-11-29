@@ -599,6 +599,7 @@ pub fn draw_texture_clipped(
     filter: TextureFilter,
     clip: Rect,
 ) {
+    crate::profile_scope!("texture::draw_texture_clipped");
     draw_texture_clipped_with_scratch(
         target,
         texture,
