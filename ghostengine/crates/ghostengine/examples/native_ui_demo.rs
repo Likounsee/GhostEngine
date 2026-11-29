@@ -4,7 +4,7 @@
 
 use ghostengine::{
     ComponentId, ComponentTree, FontFace, HostEvent, HostRunControl, InputState, Insets,
-    LayoutDirection, LayoutItem, NativeWindowSurface, Rect, StackLayout, UiComponent, UiTheme,
+    LayoutDirection, LayoutItem, DesktopHost, Rect, StackLayout, UiComponent, UiTheme,
 };
 use std::{error::Error, fs, path::PathBuf};
 
@@ -58,13 +58,13 @@ fn main() -> Result<(), Box<dyn Error>> {
     let theme = UiTheme::default();
     let mut clipboard_capabilities_reported = false;
 
-    NativeWindowSurface::run_with_host_events_control(
+    DesktopHost::run_with_host_events_control(
         "GhostEngine — Native component demo",
         WIDTH,
         HEIGHT,
         move |framebuffer, host_events, clipboard| {
             if !clipboard_capabilities_reported {
-                let capabilities = NativeWindowSurface::capabilities(clipboard, true);
+                let capabilities = DesktopHost::capabilities(clipboard, true);
                 if !capabilities.clipboard {
                     if let Some(status) = tree.find_mut(STATUS) {
                         status.set_text("System clipboard is unavailable in this desktop session.");

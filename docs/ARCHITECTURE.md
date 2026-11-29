@@ -103,7 +103,7 @@ Rules:
 
 **Implementation status:** the common contract is implemented in `host.rs`
 and re-exported from the crate root. `HeadlessHost` implements the synchronous
-polling contract; `NativeWindowSurface` provides the callback-driven desktop
+polling contract; `DesktopHost` provides the callback-driven desktop
 lifecycle through Winit and Softbuffer. This is the intended public layering:
 applications call GhostEngine's platform-neutral API; the desktop host adapter
 selects the native implementation for the compilation target; Winit/Softbuffer
@@ -198,7 +198,7 @@ That phase requires a feasibility study, a GhostEngine-owned backend/resource ar
 
 The common synchronous `HostBackend` contract is currently implemented by
 the deterministic headless backend. The native Winit adapter provides an
-application-facing callback runner through `NativeWindowSurface::run_with_config`
+application-facing callback runner through `DesktopHost::run_with_config`
 and `run_with_config_control`. It delivers normalized lifecycle/input events,
 owns event-loop dispatch, presents the CPU framebuffer and supports `HostRunControl::Wait`, `HostRunControl::Redraw`,
 `HostRunControl::RedrawAfter(Duration)` and `HostRunControl::Exit` outcomes. Paced and continuous redraw requests are suspended while the normalized drawable size is

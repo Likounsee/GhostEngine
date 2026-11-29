@@ -3,7 +3,7 @@
 //! Run with: cargo run -p ghostengine --example native_animation_demo --features native-window
 
 use ghostengine::rasterizer::{draw_circle, fill_rect};
-use ghostengine::{Color, HostEvent, HostRunControl, NativeWindowSurface, Point, Rect};
+use ghostengine::{Color, HostEvent, HostRunControl, DesktopHost, Point, Rect};
 use std::{
     error::Error,
     time::{Duration, Instant},
@@ -17,7 +17,7 @@ const RECTANGLE_SPEED_PX_PER_SECOND: f64 = 250.0;
 fn main() -> Result<(), Box<dyn Error>> {
     let animation_start = Instant::now();
 
-    NativeWindowSurface::run_with_host_events_control(
+    DesktopHost::run_with_host_events_control(
         "GhostEngine — native animation",
         WIDTH,
         HEIGHT,

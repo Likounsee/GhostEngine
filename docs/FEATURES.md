@@ -67,7 +67,7 @@ The deterministic `HeadlessHost` backend is implemented in `headless.rs`. It
 supports ordered event delivery, resize notifications, lifecycle closure,
 framebuffer presentation and explicit rejection of operations after closure.
 Its tests cover these behaviors without a display server. The existing Winit/softbuffer integration now exposes
-`NativeWindowSurface::run_with_host_events`, which translates native resize,
+`DesktopHost::run_with_host_events`, which translates native resize,
 scale-factor, focus, close, redraw and accumulated input into common `HostEvent`
 values. The native UI demo consumes those events rather than Winit types. The
 native adapter also exposes runtime `HostCapabilities` reporting, including
