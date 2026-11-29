@@ -52,6 +52,16 @@ pub use native_input::{NativeClipboard, NativeClipboardError, NativeInputAdapter
 #[cfg(feature = "native-window")]
 pub use native_window::{NativeWindowError, NativeWindowSurface};
 
+/// Cross-platform native desktop host facade.
+///
+/// Applications should use this name when they want GhostEngine to select the
+/// current operating-system window/event/presentation implementation through
+/// the native-window feature. The implementation is provided by
+/// NativeWindowSurface (Winit + Softbuffer); the renderer itself remains
+/// platform-independent.
+#[cfg(feature = "native-window")]
+pub type DesktopHost = NativeWindowSurface;
+
 pub use cached_layer::{CachedLayer, CachedLayerError};
 pub use color::Color;
 pub use components::{
