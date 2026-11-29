@@ -82,8 +82,8 @@ pub struct GpuContext {
     // Keep the instance and adapter alive for the lifetime of the context.
     _instance: wgpu::Instance,
     _adapter: wgpu::Adapter,
-    device: wgpu::Device,
-    queue: wgpu::Queue,
+    _device: wgpu::Device,
+    _queue: wgpu::Queue,
     adapter_info: GpuAdapterInfo,
 }
 
@@ -124,8 +124,8 @@ impl GpuContext {
         Ok(Self {
             _instance: instance,
             _adapter: adapter,
-            device,
-            queue,
+            _device: device,
+            _queue: queue,
             adapter_info,
         })
     }
@@ -134,13 +134,5 @@ impl GpuContext {
     #[must_use]
     pub fn adapter_info(&self) -> &GpuAdapterInfo {
         &self.adapter_info
-    }
-
-    pub(crate) fn device(&self) -> &wgpu::Device {
-        &self.device
-    }
-
-    pub(crate) fn queue(&self) -> &wgpu::Queue {
-        &self.queue
     }
 }
