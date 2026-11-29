@@ -871,14 +871,20 @@ fn stroke_prepared_path_impl_rows(
             if row_segments_x.is_empty() && row_joins_x.is_empty() {
                 continue;
             }
-            let mut row_min_x = f32::INFINITY;
+            // Both active lists are sorted by min_x and retain preserves
+            // that order. Their first elements therefore provide the exact
+            // left bound; only the right bound needs a full reduction.
+            let mut row_min_x = row_segments_x
+                .first()
+                .map_or(f32::INFINITY, |segment| segment.min_x);
             let mut row_max_x = f32::NEG_INFINITY;
             for segment in row_segments_x.iter() {
-                row_min_x = row_min_x.min(segment.min_x);
                 row_max_x = row_max_x.max(segment.max_x);
             }
-            for join in row_joins_x.iter() {
+            if let Some(join) = row_joins_x.first() {
                 row_min_x = row_min_x.min(join.min_x);
+            }
+            for join in row_joins_x.iter() {
                 row_max_x = row_max_x.max(join.max_x);
             }
             let row_left = (row_min_x - 1.0).floor().max(left as f32).min(right as f32) as u32;
