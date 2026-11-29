@@ -56,6 +56,9 @@ jobs:
     container:
       image: ${{ matrix.image }}
     steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
       - name: Install native build dependencies
         shell: bash
         run: |

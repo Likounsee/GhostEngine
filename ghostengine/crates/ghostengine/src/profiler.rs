@@ -113,7 +113,7 @@ impl Profiler {
                 .iter()
                 .map(|(key, stats)| (*key, *stats))
                 .collect();
-            scopes.sort_by(|a, b| b.1.total.cmp(&a.1.total));
+            scopes.sort_by_key(|scope| std::cmp::Reverse(scope.1.total));
             Some((
                 state.started.elapsed(),
                 scopes.into_iter().take(7).collect::<Vec<_>>(),
@@ -157,7 +157,7 @@ impl Profiler {
         PROFILE_ENABLED.store(false, Ordering::Relaxed);
         let elapsed = state.started.elapsed();
         let mut scopes: Vec<_> = state.scopes.into_iter().collect();
-        scopes.sort_by(|a, b| b.1.total.cmp(&a.1.total));
+        scopes.sort_by_key(|scope| std::cmp::Reverse(scope.1.total));
 
         let mut report = String::new();
         let _ = writeln!(report, "GhostEngine CPU profiling report");
