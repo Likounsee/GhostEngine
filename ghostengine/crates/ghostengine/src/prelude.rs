@@ -32,5 +32,5 @@ pub use crate::{
 #[cfg(feature = "gpu-wgpu")]
 pub use crate::gpu::{
     GpuAdapterInfo, GpuColor, GpuContext, GpuInitError, GpuOffscreenTarget, GpuPowerPreference,
-    GpuRect, GpuRenderError, GpuRequestOptions,
+    GpuRect, GpuRectInstance, GpuRenderError, GpuRequestOptions,
 };
