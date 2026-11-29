@@ -48,7 +48,7 @@ This is a deliberate V1 boundary: if a future version replaces Winit/Softbuffer 
 - [ ] Confirm the distro matrix passes on the exact release-candidate commit.
 - [ ] Treat this as build compatibility evidence, not proof that every historical distro release, compositor or desktop session works.
 
-**How to close:** the `linux-distros` CI job installs each distribution's X11, Wayland and build dependencies, then runs `cargo check --workspace --all-targets --locked --all-features` against the lockfile produced by the Linux host job's resolution step. The normal Ubuntu/Windows/macOS matrix remains mandatory. Physical X11 and Wayland interaction still needs separate evidence.
+**How to close:** `linux-distros` waits for the entire `rust` matrix to finish. On a push or manual run of the `GhostEngine` branch, each container then checks out the latest branch head (so it includes any lockfile/license refresh committed by the Linux host job); on pull requests it checks out the PR merge SHA. It installs each distribution's native X11/Wayland build dependencies, then runs `cargo check --workspace --all-targets --locked --all-features`. The normal Ubuntu/Windows/macOS matrix remains mandatory. Physical X11 and Wayland interaction still needs separate evidence.
 
 ### 3. Physical desktop validation
 
