@@ -1,6 +1,6 @@
 # GhostEngine 2D V1.2 — release checklist
 
-This checklist is the final gate for a versioned 2D V1 release. It deliberately excludes GPU acceleration, 3D and production consumer-application migration.
+This checklist is the final gate for a versioned 2D V1 release. It deliberately excludes GPU acceleration, 3D and production consumer-application migration. For the concrete remaining tasks and the procedure to close each one, see [V1_REMAINING_WORK.md](V1_REMAINING_WORK.md).
 
 ## 1. Source and automated validation
 
