@@ -1971,20 +1971,32 @@ impl DisplayList {
                     clip,
                 } if start.x == end.x || start.y == end.y => {
                     let rect = if start.y == end.y {
-                        let left = start.x.min(end.x);
-                        let right = start.x.max(end.x);
+                        if start.y < 0 || start.y as u32 >= height {
+                            continue;
+                        }
+                        let left = start.x.min(end.x).max(0);
+                        let right = start.x.max(end.x).min(width.saturating_sub(1) as i32);
+                        if left > right {
+                            continue;
+                        }
                         Rect::new(
-                            left.max(0) as u32,
-                            start.y.max(0) as u32,
+                            left as u32,
+                            start.y as u32,
                             (i64::from(right) - i64::from(left) + 1) as u32,
                             1,
                         )
                     } else {
-                        let top = start.y.min(end.y);
-                        let bottom = start.y.max(end.y);
+                        if start.x < 0 || start.x as u32 >= width {
+                            continue;
+                        }
+                        let top = start.y.min(end.y).max(0);
+                        let bottom = start.y.max(end.y).min(height.saturating_sub(1) as i32);
+                        if top > bottom {
+                            continue;
+                        }
                         Rect::new(
-                            start.x.max(0) as u32,
-                            top.max(0) as u32,
+                            start.x as u32,
+                            top as u32,
                             1,
                             (i64::from(bottom) - i64::from(top) + 1) as u32,
                         )
@@ -3802,6 +3814,23 @@ mod tests {
             list.gpu_rect_instances(8, 8),
             Err(crate::gpu::GpuRenderError::UnsupportedDisplayListCommand)
         );
+    }
+
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
+    fn gpu_translation_supports_identity_rectangles_and_clipped_axis_lines() {
+        let mut list = DisplayList::new();
+        list.fill_rect(Rect::new(1, 2, 4, 3), Color::RED);
+        list.line(Point::new(-3, 5), Point::new(4, 5), Color::BLUE);
+        list.push_clip(Rect::new(2, 0, 3, 8));
+        list.line(Point::new(3, 1), Point::new(3, 6), Color::GREEN);
+
+        let (_, rectangles) = list.gpu_rect_instances(8, 8).unwrap();
+        assert_eq!(rectangles.len(), 3);
+        assert_eq!(rectangles[0].rect, crate::gpu::GpuRect::new(1.0, 2.0, 4.0, 3.0));
+        assert_eq!(rectangles[1].rect, crate::gpu::GpuRect::new(0.0, 5.0, 5.0, 1.0));
+        assert_eq!(rectangles[2].rect, crate::gpu::GpuRect::new(3.0, 1.0, 1.0, 6.0));
     }
 
 }
