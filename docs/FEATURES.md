@@ -150,21 +150,16 @@ and redraw scheduling, while `HostBackend::poll_events` is a synchronous polling
 contract. These lifecycle models must not be joined by blocking, synthetic
 polling, or an adapter that hides event-loop ownership. The public host API now exposes both lifecycle models explicitly: synchronous
 polling through `HostBackend` for headless/poll-driven hosts and callback-driven
-frame scheduling through `HostRunControl` for native event loops. Remaining host
-work is real-window validation on Windows, Linux and macOS and any platform-specific
-capability corrections revealed by that validation.
+frame scheduling through `HostRunControl` for native event loops. Remaining host work is exact-HEAD CI and recording Linux X11/Wayland details. Windows and Linux functional tests have been reported successful. Physical macOS validation is unavailable because no Mac is available; hosted macOS CI remains required, and no physical macOS runtime claim is made.
 
 ## Planned feature groups
 
 The following is a future design target, **not an implemented Cargo feature**:
 
-- `platform-windows`, `platform-linux`, `platform-macos`: platform-specific
-  presentation adapters after each target has a verified implementation.
 - `secure-display`: platform-backed protected surfaces, capture restrictions
   where the host OS supports them, and explicit capability reporting.
 
-Do not add a Cargo feature merely to reserve its name. Each planned feature
-must have a real implementation, tests, documentation and a clear fallback.
+Windows, Linux and macOS desktop implementations are selected internally by Winit/Softbuffer behind `native-window`; they are not separate GhostEngine Cargo features. Do not add platform feature flags merely to reserve names. A future secure-display feature must have a real implementation, tests, documentation and a clear fallback.
 
 ## 2D gradient rasterization
 
