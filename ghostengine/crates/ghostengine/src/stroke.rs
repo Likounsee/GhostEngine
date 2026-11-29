@@ -2196,6 +2196,89 @@ mod tests {
     }
 
     #[test]
+    fn stroke_candidate_sort_order_preserves_exact_sample_coverage() {
+        let radius = 2.75_f32;
+        let radius_squared = radius * radius;
+        let segments = [
+            super::StrokeSegment::new(
+                Vector::new(1.0, 2.0),
+                Vector::new(15.0, 13.0),
+                true,
+                false,
+                StrokeCap::Butt,
+                radius,
+            ),
+            super::StrokeSegment::new(
+                Vector::new(1.0, 14.0),
+                Vector::new(15.0, 3.0),
+                false,
+                true,
+                StrokeCap::Round,
+                radius,
+            ),
+            super::StrokeSegment::new(
+                Vector::new(5.0, 1.0),
+                Vector::new(5.0, 17.0),
+                false,
+                false,
+                StrokeCap::Square,
+                radius,
+            ),
+            super::StrokeSegment::new(
+                Vector::new(12.0, 1.0),
+                Vector::new(2.0, 17.0),
+                false,
+                false,
+                StrokeCap::Round,
+                radius,
+            ),
+        ];
+
+        // Reproduce the former per-insertion sorted vector and compare it with
+        // append-then-sort, including equal-x bounds and unstable tie ordering.
+        let mut inserted = Vec::new();
+        for segment in segments {
+            let position = inserted
+                .binary_search_by(|active: &super::StrokeSegment| {
+                    active.min_x.total_cmp(&segment.min_x)
+                })
+                .unwrap_or_else(|position| position);
+            inserted.insert(position, segment);
+        }
+        let mut appended = segments.to_vec();
+        appended.sort_unstable_by(|left, right| left.min_x.total_cmp(&right.min_x));
+
+        for y in 0..20 {
+            for x in 0..20 {
+                let mut inserted_mask = 0_u16;
+                let mut appended_mask = 0_u16;
+                for sample_y in [0.125_f32, 0.375, 0.625, 0.875] {
+                    for sample_x in [0.125_f32, 0.375, 0.625, 0.875] {
+                        let bit_index = ((sample_y * 4.0 - 0.5) as usize) * 4
+                            + (sample_x * 4.0 - 0.5) as usize;
+                        let px = x as f32 + sample_x;
+                        let py = y as f32 + sample_y;
+                        if inserted.iter().any(|segment: &super::StrokeSegment| {
+                            segment.covers_within_radius_xy(px, py, radius_squared)
+                        }) {
+                            inserted_mask |= 1_u16 << bit_index;
+                        }
+                        if appended.iter().any(|segment| {
+                            segment.covers_within_radius_xy(px, py, radius_squared)
+                        }) {
+                            appended_mask |= 1_u16 << bit_index;
+                        }
+                    }
+                }
+                assert_eq!(
+                    appended_mask, inserted_mask,
+                    "candidate ordering changed coverage at pixel ({x}, {y})"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn reusable_scratch_matches_regular_strokes_and_retains_capacity() {
         let path = line();
         let style = StrokeStyle::new(5.5)
