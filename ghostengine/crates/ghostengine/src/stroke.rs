@@ -838,7 +838,6 @@ fn stroke_prepared_path_impl_rows(
         let mut next_segment = 0;
         let mut next_join = 0;
         for y in top.max(row_origin)..bottom.min(row_end) {
-            let _profile_scope_row_setup = crate::profile_scope!("stroke::raster_row_setup");
             // A segment whose vertical bounds do not overlap this pixel row
             // cannot contribute to any of its 4x4 coverage samples.
             let sample_top = y as f32 + 0.125;
@@ -887,7 +886,6 @@ fn stroke_prepared_path_impl_rows(
             // The four vertical sample coordinates are shared by every pixel
             // on this scanline, so calculate them once instead of per pixel.
             let sample_y = SAMPLE_OFFSETS.map(|offset| y as f32 + offset);
-            drop(_profile_scope_row_setup);
             // Sweep horizontally through the already x-sorted active geometry.
             // Candidates are added once and retired when their right edge passes.
             let mut next_pixel_segment = 0;
@@ -895,8 +893,11 @@ fn stroke_prepared_path_impl_rows(
             pixel_segments.clear();
             pixel_joins.clear();
 
-            let _profile_scope_pixel_scan = crate::profile_scope!("stroke::raster_pixel_scan");
             for x in row_left..row_right {
+                // Sample one pixel in 128: enough to compare the three hot phases
+                // without creating hundreds of thousands of profiler scopes per frame.
+                let _profile_scope_candidates = (x & 127 == 0)
+                    .then(|| crate::profile_scope!("stroke::raster_candidates_sampled"));
                 if antialias {
                     let sample_left = x as f32 + 0.125;
                     let sample_right = x as f32 + 0.875;
@@ -933,6 +934,9 @@ fn stroke_prepared_path_impl_rows(
                         }
                     }
                 }
+                drop(_profile_scope_candidates);
+                let _profile_scope_coverage = (x & 127 == 0)
+                    .then(|| crate::profile_scope!("stroke::raster_coverage_sampled"));
                 let coverage = if antialias {
                     // A stroked segment is a convex region. If one segment
                     // contains all four extreme sample points of this pixel,
@@ -1015,6 +1019,9 @@ fn stroke_prepared_path_impl_rows(
                     let distance = distance_squared.sqrt();
                     (radius + 0.5 - distance).clamp(0.0, 1.0)
                 };
+                drop(_profile_scope_coverage);
+                let _profile_scope_blend = (x & 127 == 0)
+                    .then(|| crate::profile_scope!("stroke::raster_blend_sampled"));
                 let alpha = if antialias {
                     coverage_alpha[(coverage * 16.0).round() as usize]
                 } else {
@@ -1037,6 +1044,7 @@ fn stroke_prepared_path_impl_rows(
                     let src = Color::rgba(color.r, color.g, color.b, alpha);
                     row[index] = src.blend_over(row[index]);
                 }
+                drop(_profile_scope_blend);
             }
         }
         drop(_profile_scope_stroke_raster);
