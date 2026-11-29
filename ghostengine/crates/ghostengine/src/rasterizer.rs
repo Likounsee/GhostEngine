@@ -6454,7 +6454,7 @@ mod tests {
                     + (y as f32 + 0.5 - start.y) * dy)
                     * inverse_length_squared)
                     .clamp(0.0, 1.0);
-                let color = gradient.sample(position);
+                let color = gradient.sample_raster(position);
                 let pixel = expected.get_pixel(x, y).unwrap();
                 expected.set_pixel(x, y, color.blend_over(pixel));
             }
