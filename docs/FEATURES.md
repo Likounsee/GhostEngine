@@ -24,74 +24,9 @@ display list therefore does not reshape text every frame. Applications that need
 fallback chain can use `draw_shaped_text_box` or `draw_bidi_shaped_text_box`; the lower-level
 framebuffer drawing functions remain available for simple glyph-by-glyph rendering.
 
-The shared `InputState` and `ComponentTree::handle_window_input` API live
-in the platform-independent `input` module. The native desktop adapter
-to feed the same retained UI interaction pipeline. `InputState` is also re-exported
-The `InputState` type is exported from the crate root and `ghostengine::prelude`.
-
-## Common build selections
-
-```sh
-# Headless CPU renderer (default)
-cargo test -p ghostengine
-
-# Image decoding, still headless
-cargo test -p ghostengine --features image-decoding
-# Decode an image, compare nearest/bilinear sampling and render a clipped mipmapped copy
-cargo run -p ghostengine --features image-decoding --example image_pipeline_demo -- image.png output.ppm
-
-# Display-free application using HostBackend
-cargo run -p ghostengine --example headless_host_demo
-
-# Headless vector paths, Bézier curves, transforms, strokes and clipping
-cargo run -p ghostengine --release --example vector_path_showcase -- output.ppm
+The shared `InputState` and `ComponentTree::handle_window_input` API live in the platform-independent `input` module. The native desktop adapter translates Winit input into the same normalized state and event model; applications do not need to depend on Winit types. `InputState` is re-exported from the crate root and `ghostengine::prelude`.
 
 
-# Winit input adapter only, without native window creation
-cargo test -p ghostengine --no-default-features --features native-input
-
-# Winit input + native window presentation, 
-cargo run -p ghostengine --features native-window --example native_ui_demo
-cargo run -p ghostengine --features native-window --example native_animation_demo
-```
-
-The native UI example uses `HostRunControl::Wait` for an event-driven interface that sleeps
-between input/redraw events. The native animation example uses
-`HostRunControl::RedrawAfter(Duration)` to request paced frames without a busy loop or direct
-Winit dependency. Use `Redraw` for intentionally continuous rendering and `Exit` to finish
-the native event loop. A zero `RedrawAfter` duration is unthrottled; use a non-zero interval
-for pacing.
-
-Paced and continuous redraw requests are suspended while the normalized drawable size is
-zero. Pending animation deadlines are discarded while minimized, so they cannot wake the
-window in a redraw loop; restoring/resizing requests a fresh frame and resumes the application's
-chosen frame schedule. `HostWindowConfig::with_resizable(false)` can be used to request a fixed-size
-native window without depending on platform-specific window attributes.
-
-Both `simd` and `parallel-rendering` are enabled by default. Use
-`--no-default-features` to validate the scalar kernels and disable automatic
-worker selection. Explicit `*_parallel_with_threads` APIs remain available for
-applications that deliberately request a worker count; pass one worker to force
-serial execution.
-
-```sh
-# Scalar + single-threaded fallback
-cargo test -p ghostengine --no-default-features
-
-# SIMD only, without automatic parallel selection
-cargo test -p ghostengine --no-default-features --features simd
-
-# Parallel worker selection with scalar blending
-cargo test -p ghostengine --no-default-features --features parallel-rendering
-```
-
-The GhostEngine CI matrix runs formatting and Clippy, then checks the scalar fallback,
-SIMD-only mode, parallel-only mode, native input , the native window
-backend without default features, and the complete all-features build on Windows,
-Linux and macOS.
-
-Features are additive Cargo capabilities. `native-window` is the single supported desktop presentation path; `native-input` can be used independently when an application supplies its own host.
-and presentation models.
 
 ## Feature design rules
 
