@@ -9,6 +9,7 @@ use std::{
     collections::HashMap,
     fmt::Write as FmtWrite,
     fs,
+    sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
@@ -33,6 +34,8 @@ struct ProfileState {
     scopes: HashMap<ScopeKey, ScopeStats>,
 }
 
+static PROFILE_ENABLED: AtomicBool = AtomicBool::new(false);
+
 thread_local! {
     static PROFILE_STATE: RefCell<Option<ProfileState>> = const { RefCell::new(None) };
 }
@@ -55,8 +58,11 @@ impl ProfileScope {
         line: u32,
         module: &'static str,
     ) -> Self {
-        let key = PROFILE_STATE.with(|state| {
-            state.borrow().is_some().then_some(ScopeKey { label, file, module, line })
+        let key = PROFILE_ENABLED.load(Ordering::Relaxed).then_some(ScopeKey {
+            label,
+            file,
+            module,
+            line,
         });
         Self {
             key,
@@ -93,6 +99,7 @@ impl Profiler {
                 scopes: HashMap::new(),
             });
         });
+        PROFILE_ENABLED.store(true, Ordering::Relaxed);
         println!("\n[GHOSTENGINE PROFILER] Active — collecting operation timings.");
         println!("[GHOSTENGINE PROFILER] Close the showcase window for the full report.\n");
     }
@@ -138,8 +145,10 @@ impl Profiler {
     pub fn finish() {
         let state = PROFILE_STATE.with(|state| state.borrow_mut().take());
         let Some(state) = state else {
+            PROFILE_ENABLED.store(false, Ordering::Relaxed);
             return;
         };
+        PROFILE_ENABLED.store(false, Ordering::Relaxed);
         let elapsed = state.started.elapsed();
         let mut scopes: Vec<_> = state.scopes.into_iter().collect();
         scopes.sort_by(|a, b| b.1.total.cmp(&a.1.total));
