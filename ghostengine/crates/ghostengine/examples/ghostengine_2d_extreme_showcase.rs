@@ -184,7 +184,8 @@ fn main() -> Result<(), Box<dyn Error>> {
                 return HostRunControl::Exit;
             }
 
-            ghostengine::profile_scope!("stage.frame_callback");\n            let frame_start = Instant::now();
+            ghostengine::profile_scope!("stage.frame_callback");
+            let frame_start = Instant::now();
             let elapsed = start.elapsed().as_secs_f32();
             let w = fb.width();
             let h = fb.height();
@@ -546,7 +547,10 @@ fn main() -> Result<(), Box<dyn Error>> {
                 );
             }
 
-            if profiling {\n                ghostengine::Profiler::report_live_if_due();\n            }\n            HostRunControl::RedrawAfter(FRAME_INTERVAL)
+            if profiling {
+                ghostengine::Profiler::report_live_if_due();
+            }
+            HostRunControl::RedrawAfter(FRAME_INTERVAL)
         },
     )?;
     if profiling {
