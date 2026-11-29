@@ -91,8 +91,7 @@ SIMD-only mode, parallel-only mode, native input , the native window
 backend without default features, and the complete all-features build on Windows,
 Linux and macOS.
 
-Features are additive Cargo capabilities. Avoid enabling both window adapters
-unless an application deliberately needs both: they have separate event-loop
+Features are additive Cargo capabilities. `native-window` is the single supported desktop presentation path; `native-input` can be used independently when an application supplies its own host.
 and presentation models.
 
 ## Feature design rules

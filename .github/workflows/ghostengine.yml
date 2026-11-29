@@ -244,7 +244,7 @@ jobs:
         working-directory: ghostengine
         run: cargo test --workspace --all-targets --no-default-features --features parallel-rendering
 
-      - name: Test native input without minifb
+      - name: Test native input without native window creation
         working-directory: ghostengine
         run: cargo test --workspace --all-targets --no-default-features --features native-input
 
