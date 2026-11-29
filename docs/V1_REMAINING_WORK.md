@@ -42,7 +42,7 @@ This is a deliberate V1 boundary: if a future version replaces Winit/Softbuffer 
 
 **How to close:** run the existing `GhostEngine CI` workflow on the final branch HEAD and inspect all four jobs. The Linux job regenerates `THIRD_PARTY_LICENSES.md` and `DEPENDENCY_LICENSE_AUDIT.txt` from the tracked lockfile and pushes them if they changed. That generated-documents commit intentionally triggers a second full matrix; use the successful run for that second, final branch SHA as the release evidence. A queued, cancelled, older-SHA or pre-regeneration run does not count. The workflow can also be started manually with `workflow_dispatch`.
 
-### 2. Linux distribution build coverage
+### 2. Linux distribution container build coverage
 
 - [ ] Compile the complete native-window integration and all examples on Debian 12, Fedora and Arch Linux using their native system packages.
 - [ ] Confirm the distro matrix passes on the exact release-candidate commit.
