@@ -66,6 +66,7 @@ impl Preset {
 
 fn main() -> Result<(), Box<dyn Error>> {
     let mut preset_name = String::from("extreme");
+    let mut profiling = true;
     let mut width = DEFAULT_WIDTH;
     let mut height = DEFAULT_HEIGHT;
     let mut args = std::env::args().skip(1);
@@ -84,8 +85,9 @@ fn main() -> Result<(), Box<dyn Error>> {
                     }
                 }
             }
+            "--no-profile" => profiling = false,
             "--help" | "-h" => {
-                println!("GhostEngine 2D Extreme Showcase\n\n--preset normal|high|extreme\n--size WIDTHxHEIGHT\n\nExample: cargo run -p ghostengine --example ghostengine_2d_extreme_showcase --features native-window -- --preset extreme --size 1920x1080");
+                println!("GhostEngine 2D Extreme Showcase\n\n--preset normal|high|extreme\n--size WIDTHxHEIGHT\n--no-profile       Disable the live CPU profiler\n\nExample: cargo run -p ghostengine --example ghostengine_2d_extreme_showcase --features native-window -- --preset extreme --size 1920x1080");
                 return Ok(());
             }
             _ => {}
@@ -178,7 +180,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 return HostRunControl::Exit;
             }
 
-            let frame_start = Instant::now();
+            ghostengine::profile_scope!("stage.frame_callback");\n            let frame_start = Instant::now();
             let elapsed = start.elapsed().as_secs_f32();
             let w = fb.width();
             let h = fb.height();
@@ -187,6 +189,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             let cy = h as f32 * 0.49;
             let center = Point::new(cx as i32, cy as i32);
 
+            ghostengine::profile_scope!("stage.background");
             fb.clear(Color::rgb(5, 9, 24));
             fill_rect_linear_gradient(
                 fb,
@@ -196,7 +199,10 @@ fn main() -> Result<(), Box<dyn Error>> {
                 &background,
             );
 
+            drop(_ghostengine_profile_scope);
+
             // Deep-space starfield: deterministic, subtly twinkling points.
+            ghostengine::profile_scope!("stage.starfield");
             for i in 0..preset.stars {
                 let seed = i as u32;
                 let x = hash(seed.wrapping_mul(17).wrapping_add(3)) % w.max(1);
@@ -218,14 +224,20 @@ fn main() -> Result<(), Box<dyn Error>> {
                 draw_pixel(fb, Point::new(x as i32, y as i32), c);
             }
 
+            drop(_ghostengine_profile_scope);
+
             // Atmospheric glow and the central reactor's concentric energy shell.
+            ghostengine::profile_scope!("stage.atmospheric_glow");
             let glow_radius = (155.0 + elapsed.sin() * 12.0) * scale;
             for layer in (1..=7).rev() {
                 let radius = glow_radius * layer as f32 / 7.0;
                 let alpha = (5 + (8 - layer) * 2) as u8;
                 fill_circle_aa(fb, center, radius as u32, Color::rgba(25, 110, 255, alpha));
             }
+            drop(_ghostengine_profile_scope);
+
             for ring in 0..9 {
+            ghostengine::profile_scope!("stage.reactor_arcs");
                 let radius = (72.0 + ring as f32 * 19.0) * scale;
                 let rotation =
                     elapsed * (0.18 + ring as f32 * 0.035) * if ring % 2 == 0 { 1.0 } else { -1.0 };
@@ -253,7 +265,10 @@ fn main() -> Result<(), Box<dyn Error>> {
                 );
             }
 
+            drop(_ghostengine_profile_scope);
+
             // Animated Bézier energy ribbons stress path flattening, AA fills and strokes.
+            ghostengine::profile_scope!("stage.vector_ribbons");
             for ribbon in 0..preset.ribbons {
                 let phase = elapsed * (0.28 + ribbon as f32 * 0.021)
                     + ribbon as f32 * TAU / preset.ribbons as f32;
@@ -292,7 +307,10 @@ fn main() -> Result<(), Box<dyn Error>> {
                 );
             }
 
+            drop(_ghostengine_profile_scope);
+
             // Particle vortex: independent orbital frequencies prevent a static pattern.
+            ghostengine::profile_scope!("stage.particles");
             for i in 0..preset.particles {
                 let seed = i as f32;
                 let phase = seed * 2.399_963 + elapsed * (0.32 + (i % 23) as f32 * 0.012);
@@ -333,7 +351,10 @@ fn main() -> Result<(), Box<dyn Error>> {
                 }
             }
 
+            drop(_ghostengine_profile_scope);
+
             // Orbiting beacons and their trails.
+            ghostengine::profile_scope!("stage.orbiters");
             for i in 0..preset.orbiters {
                 let phase = elapsed * (0.45 + (i % 13) as f32 * 0.035)
                     + i as f32 * TAU / preset.orbiters as f32;
@@ -360,7 +381,10 @@ fn main() -> Result<(), Box<dyn Error>> {
                 );
             }
 
+            drop(_ghostengine_profile_scope);
+
             // A rotating geometric crown around the reactor.
+            ghostengine::profile_scope!("stage.geometric_crown");
             for i in 0..24 {
                 let a = elapsed * (0.22 + (i % 3) as f32 * 0.08) + i as f32 * TAU / 24.0;
                 let r = (315.0 + (i % 4) as f32 * 12.0) * scale;
@@ -373,7 +397,10 @@ fn main() -> Result<(), Box<dyn Error>> {
                 fill_circle_aa(fb, p, (3.0 * scale) as u32, Color::rgb(95, 205, 255));
             }
 
+            drop(_ghostengine_profile_scope);
+
             // Crisp reactor core with nested highlights.
+            ghostengine::profile_scope!("stage.reactor_core");
             fill_circle_aa(
                 fb,
                 center,
@@ -399,10 +426,16 @@ fn main() -> Result<(), Box<dyn Error>> {
                 Color::WHITE,
             );
 
+            drop(_ghostengine_profile_scope);
+
             // Replay the retained display list with a bilinear procedural texture sprite.
+            ghostengine::profile_scope!("stage.display_list");
             overlay_renderer.replay(&overlay, fb);
 
+            drop(_ghostengine_profile_scope);
+
             // Side panels: high-contrast live telemetry over the animated scene.
+            ghostengine::profile_scope!("stage.hud");
             let panel_w = (260.0 * scale).clamp(210.0, 320.0) as u32;
             let panel_h = (158.0 * scale).clamp(130.0, 190.0) as u32;
             let panel_x = 22;
@@ -419,6 +452,8 @@ fn main() -> Result<(), Box<dyn Error>> {
                 (13.0 * scale) as u32,
                 Color::rgba(65, 165, 255, 180),
             );
+
+            drop(_ghostengine_profile_scope);
 
             let render_ms = frame_start.elapsed().as_secs_f64() * 1000.0;
             let total_frame_ms = last_frame.elapsed().as_secs_f64() * 1000.0;
@@ -507,7 +542,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 );
             }
 
-            HostRunControl::RedrawAfter(FRAME_INTERVAL)
+            if profiling {\n                ghostengine::Profiler::report_live_if_due();\n            }\n            HostRunControl::RedrawAfter(FRAME_INTERVAL)
         },
     )?;
     Ok(())
