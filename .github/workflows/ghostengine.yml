@@ -63,7 +63,7 @@ jobs:
       - name: Check out the resolved branch head
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event_name == 'push' && 'refs/heads/GhostEngine' || github.sha }}
+          ref: ${{ github.ref == 'refs/heads/GhostEngine' && 'refs/heads/GhostEngine' || github.sha }}
 
       - name: Install native build dependencies
         shell: bash
