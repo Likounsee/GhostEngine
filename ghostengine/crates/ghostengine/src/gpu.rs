@@ -123,7 +123,7 @@ impl GpuContext {
                 required_features: wgpu::Features::empty(),
                 required_limits: wgpu::Limits::downlevel_defaults(),
                 memory_hints: wgpu::MemoryHints::Performance,
-            })
+            }, None)
             .await
             .map_err(|error| GpuInitError::DeviceRequestFailed(error.to_string()))?;
 
@@ -480,12 +480,12 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             ._queue
             .write_buffer(&self.uniform_buffer, 0, &bytes);
 
-        let mut encoder = self
-            .context
-            ._device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("GhostEngine 2D rectangle command encoder"),
-            });
+        let mut encoder =
+            self.context
+                ._device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("GhostEngine 2D rectangle command encoder"),
+                });
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("GhostEngine 2D rectangle pass"),
