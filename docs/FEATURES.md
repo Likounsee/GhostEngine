@@ -111,14 +111,20 @@ and presentation models.
 
 ## Cross-platform host API direction
 
-The intended application-facing API is shared across Windows, Linux and macOS.
-Platform-specific implementations are selected behind that API; applications
-must not need three separate window, input or presentation code paths.
+The application-facing API is shared across Windows, Linux and macOS.
+Applications must not need three separate window, input or presentation code
+paths. The `native-window` feature is the current desktop path: GhostEngine's
+public `NativeWindowSurface` facade uses Winit for native event/window handling
+and Softbuffer for CPU-framebuffer presentation. Those dependencies select
+platform implementations internally. Windows uses its native window system;
+Linux support is through Winit's supported X11/Wayland backends; macOS uses its
+native window system. Linux distributions are not separate backends: Debian,
+Fedora, Ubuntu, Arch and derivatives use the same Linux build, subject to the
+installed display protocol and system runtime libraries.
 
-The current `window` (minifb) and `native-window` (winit + softbuffer)
-features are transitional adapters, not the final public platform architecture.
-The CPU rendering core, `InputState`, `SurfaceDescriptor` and framebuffer
-export are platform-independent building blocks.
+The older `window` (minifb) feature remains a compatibility adapter. The CPU
+rendering core, `InputState`, `SurfaceDescriptor` and framebuffer export are
+platform-independent building blocks.
 
 The platform-neutral contract is implemented in `host.rs` and re-exported
 from the crate root. It defines validated window configuration, backend
@@ -138,9 +144,11 @@ whether the system clipboard was actually initialized. `NativeClipboard::reconne
 allows an application to retry clipboard initialization if the desktop service becomes
 available later; the native UI example exposes this recovery action. Its control-based runner
 supports `HostRunControl::Wait`, `HostRunControl::Redraw`, paced `HostRunControl::RedrawAfter(Duration)` and `HostRunControl::Exit` outcomes, so applications can animate without
-importing Winit types or emulating synchronous polling. The native adapter is
-still not an implementation of the poll-based `HostBackend` trait, and real
-window behavior must still be validated on all three operating systems.
+importing Winit types or emulating synchronous polling. The native adapter deliberately uses the callback-driven `HostRunControl`
+lifecycle rather than implementing the synchronous polling `HostBackend`
+trait. This is not a missing OS backend: it reflects Winit's event-loop
+ownership. Real window behavior still requires validation on Windows, Linux
+(X11 and Wayland) and macOS.
 The native adapter deliberately remains callback-driven: Winit owns event dispatch
 and redraw scheduling, while `HostBackend::poll_events` is a synchronous polling
 contract. These lifecycle models must not be joined by blocking, synthetic
