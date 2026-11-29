@@ -62,7 +62,10 @@ impl fmt::Display for GpuInitError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::AdapterUnavailable(reason) => {
-                write!(formatter, "no compatible GPU adapter is available: {reason}")
+                write!(
+                    formatter,
+                    "no compatible GPU adapter is available: {reason}"
+                )
             }
             Self::DeviceRequestFailed(reason) => {
                 write!(formatter, "could not create the GPU device: {reason}")
@@ -137,7 +140,6 @@ impl GpuContext {
     }
 }
 
-
 /// A rectangle expressed in target pixel coordinates.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct GpuRect {
@@ -150,7 +152,12 @@ pub struct GpuRect {
 impl GpuRect {
     #[must_use]
     pub const fn new(x: f32, y: f32, width: f32, height: f32) -> Self {
-        Self { x, y, width, height }
+        Self {
+            x,
+            y,
+            width,
+            height,
+        }
     }
 }
 
@@ -166,7 +173,12 @@ pub struct GpuColor {
 impl GpuColor {
     #[must_use]
     pub const fn rgba(red: f32, green: f32, blue: f32, alpha: f32) -> Self {
-        Self { red, green, blue, alpha }
+        Self {
+            red,
+            green,
+            blue,
+            alpha,
+        }
     }
 
     #[must_use]
@@ -199,14 +211,27 @@ impl fmt::Display for GpuRenderError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::InvalidDimensions { width, height } => {
-                write!(formatter, "GPU target dimensions must be non-zero (got {width}x{height})")
+                write!(
+                    formatter,
+                    "GPU target dimensions must be non-zero (got {width}x{height})"
+                )
             }
-            Self::DimensionsExceedDeviceLimit { width, height, limit } => write!(
+            Self::DimensionsExceedDeviceLimit {
+                width,
+                height,
+                limit,
+            } => write!(
                 formatter,
                 "GPU target dimensions {width}x{height} exceed the device limit of {limit}"
             ),
-            Self::InvalidRectangle => write!(formatter, "GPU rectangle must have finite coordinates and positive dimensions"),
-            Self::InvalidColor => write!(formatter, "GPU color channels must be finite values between 0 and 1"),
+            Self::InvalidRectangle => write!(
+                formatter,
+                "GPU rectangle must have finite coordinates and positive dimensions"
+            ),
+            Self::InvalidColor => write!(
+                formatter,
+                "GPU color channels must be finite values between 0 and 1"
+            ),
         }
     }
 }
@@ -227,23 +252,27 @@ pub struct GpuOffscreenTarget {
 
 impl GpuOffscreenTarget {
     /// Creates an off-screen target and its solid-rectangle pipeline.
-    pub fn new(
-        context: &GpuContext,
-        width: u32,
-        height: u32,
-    ) -> Result<Self, GpuRenderError> {
+    pub fn new(context: &GpuContext, width: u32, height: u32) -> Result<Self, GpuRenderError> {
         if width == 0 || height == 0 {
             return Err(GpuRenderError::InvalidDimensions { width, height });
         }
 
         let limit = context._device.limits().max_texture_dimension_2d;
         if width > limit || height > limit {
-            return Err(GpuRenderError::DimensionsExceedDeviceLimit { width, height, limit });
+            return Err(GpuRenderError::DimensionsExceedDeviceLimit {
+                width,
+                height,
+                limit,
+            });
         }
 
         let texture = context._device.create_texture(&wgpu::TextureDescriptor {
             label: Some("GhostEngine 2D off-screen target"),
-            size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -253,10 +282,12 @@ impl GpuOffscreenTarget {
         });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
 
-        let shader = context._device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("GhostEngine solid rectangle WGSL"),
-            source: wgpu::ShaderSource::Wgsl(
-                r#"
+        let shader = context
+            ._device
+            .create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("GhostEngine solid rectangle WGSL"),
+                source: wgpu::ShaderSource::Wgsl(
+                    r#"
 struct Params {
     rect: vec4<f32>,
     color: vec4<f32>,
@@ -298,12 +329,15 @@ fn vs_main(@builtin(vertex_index) vertex_index: u32) -> VertexOutput {
 fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     return input.color;
 }
-"#.into(),
-            ),
-        });
+"#
+                    .into(),
+                ),
+            });
 
-        let bind_group_layout = context._device.create_bind_group_layout(
-            &wgpu::BindGroupLayoutDescriptor {
+        let bind_group_layout =
+            context
+                ._device
+                .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some("GhostEngine rectangle parameters layout"),
                 entries: &[wgpu::BindGroupLayoutEntry {
                     binding: 0,
@@ -315,8 +349,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                     },
                     count: None,
                 }],
-            },
-        );
+                });
 
         let uniform_buffer = context._device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("GhostEngine rectangle parameters"),
@@ -324,53 +357,60 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let bind_group = context._device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("GhostEngine rectangle parameters bind group"),
-            layout: &bind_group_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: uniform_buffer.as_entire_binding(),
-            }],
-        });
+        let bind_group = context
+            ._device
+            .create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("GhostEngine rectangle parameters bind group"),
+                layout: &bind_group_layout,
+                entries: &[wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: uniform_buffer.as_entire_binding(),
+                }],
+            });
 
-        let pipeline_layout = context._device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("GhostEngine solid rectangle pipeline layout"),
-            bind_group_layouts: &[&bind_group_layout],
-            push_constant_ranges: &[],
-        });
-        let pipeline = context._device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let pipeline_layout =
+            context
+                ._device
+                .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                    label: Some("GhostEngine solid rectangle pipeline layout"),
+                    bind_group_layouts: &[&bind_group_layout],
+                    push_constant_ranges: &[],
+                });
+        let pipeline = context
+            ._device
+            .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("GhostEngine solid rectangle pipeline"),
             layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
+                vertex: wgpu::VertexState {
                 module: &shader,
                 entry_point: Some("vs_main"),
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
                 buffers: &[],
             },
-            fragment: Some(wgpu::FragmentState {
+                fragment: Some(wgpu::FragmentState {
                 module: &shader,
                 entry_point: Some("fs_main"),
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
-                targets: &[Some(wgpu::ColorTargetState {
+                    targets: &[Some(wgpu::ColorTargetState {
                     format: wgpu::TextureFormat::Rgba8Unorm,
                     blend: Some(wgpu::BlendState::ALPHA_BLENDING),
                     write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleList,
-                strip_index_format: None,
-                front_face: wgpu::FrontFace::Ccw,
-                cull_mode: None,
-                unclipped_depth: false,
-                polygon_mode: wgpu::PolygonMode::Fill,
-                conservative: false,
-            },
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            multiview: None,
-            cache: None,
-        });
+                    })],
+                }),
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    strip_index_format: None,
+                    front_face: wgpu::FrontFace::Ccw,
+                    cull_mode: None,
+                    unclipped_depth: false,
+                    polygon_mode: wgpu::PolygonMode::Fill,
+                    conservative: false,
+                },
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                multiview: None,
+                cache: None,
+            });
 
         Ok(Self {
             _texture: texture,
@@ -402,7 +442,9 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         color: GpuColor,
         clear_color: GpuColor,
     ) -> Result<(), GpuRenderError> {
-        if ![rect.x, rect.y, rect.width, rect.height].into_iter().all(f32::is_finite)
+        if ![rect.x, rect.y, rect.width, rect.height]
+            .into_iter()
+            .all(f32::is_finite)
             || rect.width <= 0.0
             || rect.height <= 0.0
         {
@@ -413,9 +455,18 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         }
 
         let params = [
-            rect.x, rect.y, rect.width, rect.height,
-            color.red, color.green, color.blue, color.alpha,
-            self.width as f32, self.height as f32, 0.0, 0.0,
+            rect.x,
+            rect.y,
+            rect.width,
+            rect.height,
+            color.red,
+            color.green,
+            color.blue,
+            color.alpha,
+            self.width as f32,
+            self.height as f32,
+            0.0,
+            0.0,
         ];
         let mut bytes = Vec::with_capacity(48);
         for value in params {
@@ -423,9 +474,11 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         }
         context._queue.write_buffer(&self.uniform_buffer, 0, &bytes);
 
-        let mut encoder = context._device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("GhostEngine 2D rectangle command encoder"),
-        });
+        let mut encoder = context
+            ._device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("GhostEngine 2D rectangle command encoder"),
+            });
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("GhostEngine 2D rectangle pass"),
