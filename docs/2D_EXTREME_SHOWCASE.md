@@ -10,7 +10,7 @@ From the repository workspace root:
 cargo run -p ghostengine --example ghostengine_2d_extreme_showcase --features native-window
 \`\`\`
 
-Choose a load profile and resolution:
+The default launch uses the `extreme` preset. Choose a lower load profile or a different resolution when needed:
 
 \`\`\`bash
 cargo run -p ghostengine --example ghostengine_2d_extreme_showcase --features native-window -- --preset normal
