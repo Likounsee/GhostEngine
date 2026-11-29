@@ -608,12 +608,12 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                 .write_buffer(&self.vertex_buffer, 0, &vertex_bytes);
         }
 
-        let mut encoder = self
-            .context
-            ._device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("GhostEngine 2D rectangle command encoder"),
-            });
+        let mut encoder =
+            self.context
+                ._device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("GhostEngine 2D rectangle command encoder"),
+                });
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("GhostEngine 2D rectangle pass"),
