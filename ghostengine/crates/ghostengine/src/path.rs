@@ -953,8 +953,7 @@ pub(crate) fn fill_flattened_path_non_zero_clipped(
     Ok(())
 }
 
-/// Fills a transformed path with antialiased non-zero winding coverage.
-/// Curve tolerance is measured in framebuffer coordinates after transformation.
+/// Fills a path with antialiased non-zero winding coverage.
 pub fn fill_path_non_zero_aa(
     target: &mut Framebuffer,
     path: &Path,
@@ -990,8 +989,7 @@ pub fn fill_path_non_zero_aa_clipped(
     )
 }
 
-/// Transforms curve control points before flattening and non-zero winding filling.
-/// Curve tolerance is measured in framebuffer coordinates.
+/// Fills a transformed path with antialiased non-zero winding coverage.
 pub fn fill_transformed_path_non_zero_aa(
     target: &mut Framebuffer,
     path: &Path,
@@ -1010,7 +1008,6 @@ pub fn fill_transformed_path_non_zero_aa(
 }
 
 /// Antialiased non-zero winding fill restricted to a framebuffer-space viewport.
-/// Curve tolerance is measured in framebuffer coordinates after transformation.
 pub fn fill_transformed_path_non_zero_aa_clipped(
     target: &mut Framebuffer,
     path: &Path,
@@ -1160,8 +1157,7 @@ pub fn fill_path_even_odd_aa(
     fill_transformed_path_even_odd_aa(target, path, Transform2D::IDENTITY, color, tolerance)
 }
 
-/// Transforms curve control points before flattening and even-odd filling.
-/// Curve tolerance is measured in framebuffer coordinates.
+/// Fills a transformed path with 4x4 supersampled even-odd edge coverage.
 pub fn fill_transformed_path_even_odd_aa(
     target: &mut Framebuffer,
     path: &Path,
@@ -1174,7 +1170,6 @@ pub fn fill_transformed_path_even_odd_aa(
 }
 
 /// Antialiased path fill restricted to a framebuffer-space viewport.
-/// Curve tolerance is measured in framebuffer coordinates after transformation.
 pub fn fill_transformed_path_even_odd_aa_clipped(
     target: &mut Framebuffer,
     path: &Path,
