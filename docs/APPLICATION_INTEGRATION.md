@@ -1,4 +1,4 @@
-# GhostEngine — application integration status
+# GhostEngine — application integration and V1 boundary
 
 This document records what has actually been exercised through GhostEngine's public API.
 A compiling example is useful evidence, but it is not equivalent to running a production
@@ -52,17 +52,34 @@ What this does **not** prove:
 - native windows, DPI scaling, IME, clipboard and interactive input have been manually validated
   on physical Windows, Linux and macOS desktop sessions.
 
-## Scope boundary and remaining desktop validation
+## What V1 promises to an external application
 
-Consumer application migration is intentionally **not part of GhostEngine 2D V1**. In particular,
-Metis Launcher integration is a separate follow-up owned by the consumer project; this engine task
-only delivers and validates the reusable 2D rendering, UI, input and host APIs. The Amethys fixture
-prototype above remains a test fixture, not a production integration target.
+GhostEngine 2D V1 promises a reusable Rust library and a stable, documented
+application-facing rendering/host API. An application owns its domain logic
+(HTML/CSS/DOM/layout in a browser, game discovery in a launcher, document model
+in an editor) and sends prepared drawing operations, UI state and resources to
+GhostEngine. GhostEngine owns 2D rasterization, text/image drawing, composition
+and CPU-frame presentation.
+
+The recommended native integration is the public `NativeWindowSurface`
+callback API behind the `native-window` Cargo feature. It provides one API for
+Windows, Linux and macOS; Winit and Softbuffer dispatch to the native OS
+mechanisms. Applications should not write separate renderer code for each OS.
+The `HostBackend` polling contract and `HeadlessHost` remain useful for
+poll-driven/headless hosts; the native callback lifecycle is intentionally
+separate because Winit owns its event loop.
+
+Production migration of Amethys Launcher or Archia Browser is not a V1 blocker.
+The Amethys fixture proves a non-trivial public-API workflow, but is not a
+production integration. Consumer-specific adapters may still be needed to
+translate an application's own widget tree, DOM/layout output or resource
+format into GhostEngine drawing calls; that adaptation belongs to the consumer,
+not to the GhostEngine renderer.
 
 The remaining release-validation task is to run the native examples interactively on real desktop
-sessions and record OS, backend, scale factor, resize/minimize/restore, focus, pointer, keyboard,
-text/IME and clipboard results. CI currently compiles and tests the native adapters on Windows,
-Linux and macOS, but does not prove physical desktop behavior.
+sessions and record OS, display backend (X11/Wayland on Linux), scale factor, resize/minimize/restore,
+focus, pointer, keyboard, text/IME and clipboard results. CI compiles and tests the native adapter
+on Windows, Linux and macOS, but does not prove physical desktop behavior.
 
 ## CI evidence
 
