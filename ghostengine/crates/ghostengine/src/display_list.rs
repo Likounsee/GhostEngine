@@ -3817,6 +3817,23 @@ mod tests {
     }
 
 
+    #[test]
+    fn identity_fill_rect_matches_rectangle_batch_cpu_coverage() {
+        let rect = Rect::new(1, 2, 4, 3);
+        let mut single = DisplayList::new();
+        single.fill_rect(rect, Color::rgba(30, 120, 210, 180));
+
+        let mut batch = DisplayList::new();
+        batch.fill_rects(&[rect], Color::rgba(30, 120, 210, 180));
+
+        let mut single_target = Framebuffer::new(8, 8, Color::BLACK).unwrap();
+        let mut batch_target = Framebuffer::new(8, 8, Color::BLACK).unwrap();
+        single.replay(&mut single_target);
+        batch.replay(&mut batch_target);
+
+        assert_eq!(single_target.pixels(), batch_target.pixels());
+    }
+
     #[cfg(feature = "gpu-wgpu")]
     #[test]
     fn gpu_translation_supports_identity_rectangles_and_clipped_axis_lines() {
