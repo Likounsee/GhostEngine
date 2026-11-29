@@ -1149,6 +1149,15 @@ impl StrokeSegment {
 
     #[inline]
     fn covers_within_radius_xy(self, x: f32, y: f32, radius_squared: f32) -> bool {
+        // The active scanline/pixel lists are conservative: a segment can
+        // overlap a pixel while a particular supersample still lies outside
+        // its bounding box. Reject those samples before doing projection and
+        // nearest-point arithmetic (especially valuable for diagonal round
+        // caps, which otherwise execute the full distance calculation).
+        if x < self.min_x || x > self.max_x || y < self.min_y || y > self.max_y {
+            return false;
+        }
+
         if self.cap == StrokeCap::Butt && self.length_squared > f32::EPSILON {
             let relative_x = x - self.a.x;
             let relative_y = y - self.a.y;
@@ -1939,6 +1948,43 @@ mod tests {
                         reference,
                         "full-coverage mismatch at ({x}, {y})"
                     );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn segment_bounds_rejection_preserves_exact_sample_coverage() {
+        let cases = [
+            (StrokeCap::Butt, Vector::new(2.25, 3.75), Vector::new(17.5, 12.125)),
+            (StrokeCap::Round, Vector::new(2.25, 3.75), Vector::new(17.5, 12.125)),
+            (StrokeCap::Square, Vector::new(2.25, 3.75), Vector::new(17.5, 12.125)),
+            (StrokeCap::Round, Vector::new(8.0, 8.0), Vector::new(8.0, 8.0)),
+        ];
+
+        for (cap, start, end) in cases {
+            let segment = super::StrokeSegment::new(start, end, true, true, cap, 3.5);
+            let radius_squared = 3.5_f32 * 3.5;
+            for y in -4..24 {
+                for x in -4..24 {
+                    for offset_y in [0.125, 0.375, 0.625, 0.875] {
+                        for offset_x in [0.125, 0.375, 0.625, 0.875] {
+                            let sample_x = x as f32 + offset_x;
+                            let sample_y = y as f32 + offset_y;
+                            let expected =
+                                segment.distance_squared(Vector::new(sample_x, sample_y))
+                                    <= radius_squared;
+                            assert_eq!(
+                                segment.covers_within_radius_xy(
+                                    sample_x,
+                                    sample_y,
+                                    radius_squared,
+                                ),
+                                expected,
+                                "coverage mismatch for {cap:?} at ({sample_x}, {sample_y})"
+                            );
+                        }
+                    }
                 }
             }
         }
