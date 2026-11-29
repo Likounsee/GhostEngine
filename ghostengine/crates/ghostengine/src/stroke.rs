@@ -231,8 +231,9 @@ impl From<PathError> for StrokeError {
 
 /// Flattens and strokes a path using a transform and pixel-space stroke width.
 ///
-/// Width is measured after transformation. Curves use the supplied flattening
-/// tolerance. Open contours honor the selected cap; joins honor the selected style.
+/// Width and curve-flattening tolerance are measured in framebuffer space.
+/// Curves are transformed before subdivision, preserving smoothness under scaling.
+/// Open contours honor the selected cap; joins honor the selected style.
 /// Pixels receive one source-over blend even when multiple segments overlap.
 pub fn stroke_path(
     target: &mut Framebuffer,
