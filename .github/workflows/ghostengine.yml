@@ -193,9 +193,8 @@ jobs:
           ghostengine = { path = "$crate_path", features = ["native-window"] }
           EOF
           cat > "$consumer_dir/src/main.rs" <<'EOF'
-          use ghostengine::rasterizer::fill_rect;
           use ghostengine::prelude::{
-              Color, DesktopHost, Framebuffer, HostEvent, HostRunControl, Rect,
+              fill_rect, Color, DesktopHost, Framebuffer, HostEvent, HostRunControl, Rect,
           };
           use std::time::Duration;
 
