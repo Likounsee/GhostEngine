@@ -40,7 +40,7 @@ This is a deliberate V1 boundary: if a future version replaces Winit/Softbuffer 
 - [ ] Confirm the packaged crate builds with `--locked` and the independent consumer smoke test runs successfully.
 - [ ] Confirm the external consumer compiles the `DesktopHost` callback API on all three hosted OS runners.
 
-**How to close:** run the existing `GhostEngine CI` workflow on the final branch HEAD, inspect all four jobs and retain the successful run URL and SHA. A queued, cancelled or older-SHA run does not count.
+**How to close:** run the existing `GhostEngine CI` workflow on the final branch HEAD and inspect all four jobs. The Linux job regenerates `THIRD_PARTY_LICENSES.md` and `DEPENDENCY_LICENSE_AUDIT.txt` from the tracked lockfile and pushes them if they changed. That generated-documents commit intentionally triggers a second full matrix; use the successful run for that second, final branch SHA as the release evidence. A queued, cancelled, older-SHA or pre-regeneration run does not count. The workflow can also be started manually with `workflow_dispatch`.
 
 ### 2. Physical desktop validation
 
@@ -67,7 +67,7 @@ This is a deliberate V1 boundary: if a future version replaces Winit/Softbuffer 
 - [x] Remove the retired minifb adapter from the crate manifest and root lockfile dependency list.
 - [x] Keep the permissive SPDX allowlist in `ghostengine/deny.toml` aligned with the observed dependency license expressions.
 - [ ] Confirm `cargo deny --all-features check licenses` passes against the final lockfile.
-- [ ] Review the generated third-party notices and the complete resolved dependency report before release.
+- [ ] Review the generated third-party notices and the complete resolved dependency report before release. The currently committed report/notices are stale relative to the lockfile (they still list removed `minifb` and other old graph entries); the Linux CI generation step must refresh them, and its follow-up matrix must pass.
 
 **How to close:** use the Linux CI audit artifact from the exact final commit; inspect the report and notices rather than relying only on a successful command.
 

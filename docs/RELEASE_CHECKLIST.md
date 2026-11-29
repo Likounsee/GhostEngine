@@ -5,7 +5,7 @@ This checklist is the final gate for a versioned 2D V1 release. It deliberately 
 ## 1. Source and automated validation
 
 - [x] Record the previously validated 2D baseline commit `64cae9212bd5872e174137b24db0d277e57bef00` and its historical green CI run `46181055239` (Windows, Linux, macOS; Rust 1.87).
-- [ ] Validate the exact current release-candidate HEAD with a completed, green GitHub Actions run on Windows, Linux and macOS using the latest stable Rust; retain the separate Rust 1.87 MSRV compatibility job. Record the final SHA only after that run completes, so this checklist does not point at a stale commit.
+- [ ] Validate the exact current release-candidate HEAD with a completed, green GitHub Actions run on Windows, Linux and macOS using the latest stable Rust; retain the separate Rust 1.87 MSRV compatibility job. The Linux job regenerates the dependency report and third-party notices; if it commits updated generated files, wait for the follow-up full matrix and record that final SHA, not the pre-generation run.
 - [ ] Confirm formatting, Clippy with warnings denied and public API docs with warnings denied on the current release candidate.
 - [ ] Confirm scalar fallback, SIMD, parallel rendering, native-input, native-window and all-feature test configurations on the current release candidate.
 - [ ] Confirm all headless examples, image decoding/mipmap showcase and independent packaged-crate consumer smoke test pass on the current release candidate.
@@ -41,7 +41,7 @@ This checklist is the final gate for a versioned 2D V1 release. It deliberately 
 
 - [x] Verify headless example commands and required Cargo features in CI; interactive native examples have been physically tested on Windows and Linux per maintainer report.
 - [x] Document physical Windows/Linux test outcomes and the absence of a physical macOS report.
-- [ ] Review direct and transitive dependency licenses from the exact resolved release dependency graph; preserve the audit output and include required notices in the release archive.
+- [ ] Review direct and transitive dependency licenses from the exact resolved release dependency graph; preserve the audit output and include required notices in the release archive. The currently committed audit and notices are stale (they include the removed `minifb` package and omit newer lockfile entries); do not sign off until the Linux CI regeneration step updates them and the follow-up matrix validates the updated package.
 - [x] Add and preserve the exact `ghostengine/Cargo.lock` used for the release candidate. The lockfile is now tracked in the `GhostEngine` branch; the final green CI run must validate it with `--locked`.
 - [x] Verify bundled font/image fixtures are clearly identified as test assets and their licenses/attributions are included.
 - [x] Review README, FEATURES, ARCHITECTURE, API docs and migration guidance for consistency.
