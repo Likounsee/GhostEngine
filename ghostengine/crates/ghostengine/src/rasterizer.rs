@@ -4263,8 +4263,17 @@ pub fn try_fill_ellipse_aa_with_scratch(
         coverage.resize(coverage_len, 0);
         coverage
     };
+
+    // Each sub-scanline writes only inside its horizontal span. Clear the
+    // previous row's touched interval instead of zeroing the entire bounding
+    // width on every row. The first full clear also handles reused heap scratch.
+    coverage.fill(0);
+    let mut previous_coverage_start = 0;
+    let mut previous_coverage_end = 0;
     for y in top..bottom {
-        coverage.fill(0);
+        coverage[previous_coverage_start..previous_coverage_end].fill(0);
+        let mut current_coverage_start = coverage.len();
+        let mut current_coverage_end = 0;
         for offset_y in SAMPLE_OFFSETS {
             let normalized_y = (f64::from(y) + offset_y - cy) * inverse_ry;
             let remaining = 1.0 - normalized_y * normalized_y;
@@ -4281,7 +4290,19 @@ pub fn try_fill_ellipse_aa_with_scratch(
                 .clamp(i64::from(left), i64::from(right)) as u32;
             let end = ((span_right - SAMPLE_OFFSETS[0]).floor() as i64 + 1)
                 .clamp(i64::from(left), i64::from(right)) as u32;
-            accumulate_ellipse_span(coverage, left, first, end, span_left, span_right);
+            if first < end {
+                current_coverage_start =
+                    current_coverage_start.min((first - left) as usize);
+                current_coverage_end = current_coverage_end.max((end - left) as usize);
+                accumulate_ellipse_span(coverage, left, first, end, span_left, span_right);
+            }
+        }
+        if current_coverage_start < current_coverage_end {
+            previous_coverage_start = current_coverage_start;
+            previous_coverage_end = current_coverage_end;
+        } else {
+            previous_coverage_start = 0;
+            previous_coverage_end = 0;
         }
 
         let Some(row) = target.row_mut(y) else {
