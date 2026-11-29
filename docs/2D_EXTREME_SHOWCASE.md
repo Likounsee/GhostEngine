@@ -7,16 +7,16 @@ The showcase is a live native desktop application, not an exported screenshot. I
 From the repository workspace root:
 
 \`\`\`bash
-cargo run -p ghostengine --example ghostengine_2d_extreme_showcase --features native-window
+cargo run --release -p ghostengine --example ghostengine_2d_extreme_showcase --features native-window
 \`\`\`
 
 The default launch uses the `extreme` preset. Choose a lower load profile or a different resolution when needed:
 
 \`\`\`bash
-cargo run -p ghostengine --example ghostengine_2d_extreme_showcase --features native-window -- --preset normal
-cargo run -p ghostengine --example ghostengine_2d_extreme_showcase --features native-window -- --preset high --size 1920x1080
-cargo run -p ghostengine --example ghostengine_2d_extreme_showcase --features native-window -- --preset extreme --size 2560x1440
-cargo run -p ghostengine --example ghostengine_2d_extreme_showcase --features native-window -- --preset extreme --size 3840x2160
+cargo run --release -p ghostengine --example ghostengine_2d_extreme_showcase --features native-window -- --preset normal
+cargo run --release -p ghostengine --example ghostengine_2d_extreme_showcase --features native-window -- --preset high --size 1920x1080
+cargo run --release -p ghostengine --example ghostengine_2d_extreme_showcase --features native-window -- --preset extreme --size 2560x1440
+cargo run --release -p ghostengine --example ghostengine_2d_extreme_showcase --features native-window -- --preset extreme --size 3840x2160
 \`\`\`
 
 The window can be closed normally. If no supported system TTF font is found, the animated scene still runs; only text telemetry is omitted.
