@@ -1119,6 +1119,9 @@ fn fill_rect_linear_gradient_with_threads(
     let start_index = top * width;
     let end_index = bottom * width;
     let rows = &mut target.pixels_mut()[start_index..end_index];
+    // An opaque gradient always replaces the destination, so avoid running
+    // the general alpha-blending path for every pixel in this common case.
+    let fully_opaque = gradient.stops.iter().all(|stop| stop.color.a == u8::MAX);
 
     process_rows_with_y_mut(rows, width, top, thread_count, |row, y| {
         let row_position = if inverse_length_squared == 0.0 {
@@ -1138,7 +1141,9 @@ fn fill_rect_linear_gradient_with_threads(
                 *source = gradient.sample_raster(position);
                 position += horizontal_step;
             }
-            if quad.iter().all(|pixel| pixel.a == u8::MAX) {
+            if fully_opaque {
+                quad.copy_from_slice(&sources);
+            } else if quad.iter().all(|pixel| pixel.a == u8::MAX) {
                 let mut destinations = [quad[0], quad[1], quad[2], quad[3]];
                 blend_variable_opaque_quad(&mut destinations, sources);
                 quad.copy_from_slice(&destinations);
@@ -1157,7 +1162,7 @@ fn fill_rect_linear_gradient_with_threads(
 
         for pixel in remainder {
             let color = gradient.sample_raster(position);
-            *pixel = if color.a == u8::MAX {
+            *pixel = if fully_opaque || color.a == u8::MAX {
                 color
             } else if color.a == 0 {
                 *pixel
@@ -6427,6 +6432,35 @@ mod tests {
         );
 
         assert_eq!(automatic, serial);
+    }
+
+    #[test]
+    fn opaque_linear_gradient_replaces_translucent_destinations_exactly() {
+        let gradient = test_gradient();
+        let rect = Rect::new(3, 2, 19, 7);
+        let start = Vector::new(1.25, 0.5);
+        let end = Vector::new(23.0, 8.5);
+        let mut actual = patterned_frame();
+        let mut expected = actual.clone();
+
+        super::fill_rect_linear_gradient(&mut actual, rect, start, end, &gradient);
+
+        let dx = end.x - start.x;
+        let dy = end.y - start.y;
+        let inverse_length_squared = (dx * dx + dy * dy).recip();
+        for y in rect.y..rect.y + rect.height {
+            for x in rect.x..rect.x + rect.width {
+                let position = (((x as f32 + 0.5 - start.x) * dx
+                    + (y as f32 + 0.5 - start.y) * dy)
+                    * inverse_length_squared)
+                    .clamp(0.0, 1.0);
+                let color = gradient.sample(position);
+                let pixel = expected.get_pixel(x, y).unwrap();
+                expected.set_pixel(x, y, color.blend_over(pixel));
+            }
+        }
+
+        assert_eq!(actual, expected);
     }
 
     #[test]
