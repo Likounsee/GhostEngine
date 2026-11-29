@@ -32,6 +32,7 @@ The window can be closed normally. If no supported system TTF font is found, the
 | Alpha composition | Translucent glow layers, trails, particles and UI panels |
 | Animation | Independent orbital frequencies, pulse phases and moving geometry |
 | Text | Live telemetry and frame counters when a system font is available |
+| Textures / display lists | Procedural RGBA sprite, bilinear sampling and retained display-list replay |
 | Window host | Native window surface, redraw scheduling and real-time frame loop |
 
 Preset workloads:
@@ -42,7 +43,7 @@ Preset workloads:
 | High | 1,400 | 11 | 96 | 1,200 |
 | Extreme | 3,200 | 18 | 180 | 2,400 |
 
-The values are per frame. The scene intentionally combines many small primitives with more expensive path and full-frame operations so it can expose both draw-call overhead and rasterization/compositing costs.
+The values are per frame. The scene intentionally combines many small primitives with more expensive path, texture, display-list and full-frame operations so it can expose both draw-call overhead and rasterization/compositing costs.
 
 ## Reading the telemetry
 
