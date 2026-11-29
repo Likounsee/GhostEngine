@@ -1037,6 +1037,12 @@ fn stroke_prepared_path_impl_rows(
                     let distance = distance_squared.sqrt();
                     (radius + 0.5 - distance).clamp(0.0, 1.0)
                 };
+                // Advance before any early exit below. This loop used to be a
+                // range-based for loop, whose iterator advanced even when a
+                // transparent pixel skipped blending; the manual while loop
+                // must preserve that progress guarantee explicitly.
+                let index = x as usize;
+                x += 1;
                 let alpha = if antialias {
                     coverage_alpha[(coverage * 16.0).round() as usize]
                 } else {
@@ -1045,7 +1051,6 @@ fn stroke_prepared_path_impl_rows(
                 if alpha == 0 {
                     continue;
                 }
-                let index = x as usize;
                 if alpha == u8::MAX {
                     row[index] = Color::rgba(color.r, color.g, color.b, alpha);
                 } else if antialias && alpha != 0 && row[index].a == u8::MAX {
