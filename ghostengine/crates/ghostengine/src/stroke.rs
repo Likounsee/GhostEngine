@@ -78,7 +78,7 @@ struct StrokeOptions {
 /// The scratch value is caller-owned and may be kept alongside a renderer.
 /// Clearing it preserves vector capacities; release drops retained allocations.
 /// A scratch value must not be used concurrently by multiple rendering calls.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct StrokeScratch {
     segments: Vec<StrokeSegment>,
     joins: Vec<PreparedJoin>,
@@ -94,6 +94,25 @@ pub struct StrokeScratch {
     opaque_r: [[u8; 256]; 17],
     opaque_g: [[u8; 256]; 17],
     opaque_b: [[u8; 256]; 17],
+}
+
+impl Default for StrokeScratch {
+    fn default() -> Self {
+        Self {
+            segments: Vec::new(),
+            joins: Vec::new(),
+            row_segments_x: Vec::new(),
+            row_joins_x: Vec::new(),
+            pixel_segments: Vec::new(),
+            pixel_joins: Vec::new(),
+            flattened: FlattenedPath::default(),
+            transformed: FlattenedPath::default(),
+            opaque_blend_color: None,
+            opaque_r: [[0; 256]; 17],
+            opaque_g: [[0; 256]; 17],
+            opaque_b: [[0; 256]; 17],
+        }
+    }
 }
 
 // Convenience stroke APIs reuse one scratch arena per thread. Explicit scratch
