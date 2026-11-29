@@ -9,13 +9,12 @@
 
 use ghostengine::rasterizer::{
     draw_line_aa, draw_pixel, fill_circle, fill_circle_aa,
-    fill_rect_linear_gradient_parallel,
+    fill_rect_linear_gradient,
 };
 use ghostengine::{
-    draw_text, fill_path_non_zero_aa, stroke_path_aa_with_scratch, Color, DisplayList,
-    DisplayListRenderer, FontFace, Gradient, GradientStop, HostEvent, HostRunControl,
-    NativeWindowSurface, Path, Point, Rect, StrokeCap, StrokeJoin, StrokeScratch, StrokeStyle,
-    Texture, TextureFilter, Vector,
+    draw_text, fill_path_non_zero_aa, stroke_path_aa, Color, DisplayList, DisplayListRenderer,
+    FontFace, Gradient, GradientStop, HostEvent, HostRunControl, NativeWindowSurface, Path, Point,
+    Rect, StrokeCap, StrokeJoin, StrokeStyle, Texture, TextureFilter, Vector,
 };
 use std::{
     error::Error,
@@ -163,8 +162,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut frame_times = [0.0_f64; 120];
     let mut frame_cursor = 0_usize;
     let mut frame_count = 0_u64;
-    // Reuse flattening/transformation buffers across all ribbon strokes and frames.
-    let mut stroke_scratch = StrokeScratch::default();
 
     if profiling {
         ghostengine::Profiler::start();
@@ -199,7 +196,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
             let _profile_scope_background = ghostengine::profile_scope!("stage.background");
             fb.clear(Color::rgb(5, 9, 24));
-            fill_rect_linear_gradient_parallel(
+            fill_rect_linear_gradient(
                 fb,
                 Rect::new(0, 0, w, h),
                 Vector::new(0.0, 0.0),
@@ -303,7 +300,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 let hue = (ribbon * 17) as u8;
                 let color = Color::rgba(60 + hue / 3, 110 + hue / 2, 255, 34);
                 let _ = fill_path_non_zero_aa(fb, &path, color, 0.45);
-                let _ = stroke_path_aa_with_scratch(
+                let _ = stroke_path_aa(
                     fb,
                     &path,
                     ghostengine::Transform2D::IDENTITY,
@@ -312,7 +309,6 @@ fn main() -> Result<(), Box<dyn Error>> {
                         .with_join(StrokeJoin::Round),
                     Color::rgba(90, 205, 255, 105),
                     0.45,
-                    &mut stroke_scratch,
                 );
             }
 
@@ -474,7 +470,6 @@ fn main() -> Result<(), Box<dyn Error>> {
             let avg_ms = frame_times.iter().take(samples).sum::<f64>() / samples as f64;
             let fps = if avg_ms > 0.0 { 1000.0 / avg_ms } else { 0.0 };
 
-            let _profile_scope_hud_text = ghostengine::profile_scope!("stage.hud_text");
             if let Some(font) = font.as_ref() {
                 let white = Color::rgb(230, 243, 255);
                 let muted = Color::rgb(115, 170, 210);
@@ -536,10 +531,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 );
             }
 
-            drop(_profile_scope_hud_text);
-
             // Bottom-right signature and scene clock.
-            let _profile_scope_hud_clock = ghostengine::profile_scope!("stage.hud_clock");
             let clock = format!("LIVE CPU RENDER  |  {:05.1}s", elapsed);
             if let Some(font) = font.as_ref() {
                 draw_text(
@@ -554,8 +546,6 @@ fn main() -> Result<(), Box<dyn Error>> {
                     Color::rgba(135, 195, 230, 210),
                 );
             }
-
-            drop(_profile_scope_hud_clock);
 
             if profiling {
                 ghostengine::Profiler::report_live_if_due();
