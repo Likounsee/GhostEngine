@@ -4246,11 +4246,23 @@ pub fn try_fill_ellipse_aa_with_scratch(
         *slot = Color::rgba(color.r, color.g, color.b, alpha);
     }
 
-    let coverage = &mut scratch.ellipse_aa_coverage;
-    coverage
-        .try_reserve((right - left) as usize)
-        .map_err(|_| RasterizerError::AllocationFailed)?;
-    coverage.resize((right - left) as usize, 0);
+    // Small circles and ellipses are common UI/particle primitives. Their
+    // scanline coverage fits in a fixed stack buffer, avoiding a heap allocation
+    // for every call to the convenience API while keeping the exact same
+    // coverage accumulation and compositing path.
+    const STACK_COVERAGE_CAPACITY: usize = 64;
+    let coverage_len = (right - left) as usize;
+    let mut stack_coverage = [0_u8; STACK_COVERAGE_CAPACITY];
+    let coverage: &mut [u8] = if coverage_len <= STACK_COVERAGE_CAPACITY {
+        &mut stack_coverage[..coverage_len]
+    } else {
+        let coverage = &mut scratch.ellipse_aa_coverage;
+        coverage
+            .try_reserve(coverage_len.saturating_sub(coverage.len()))
+            .map_err(|_| RasterizerError::AllocationFailed)?;
+        coverage.resize(coverage_len, 0);
+        coverage
+    };
     for y in top..bottom {
         coverage.fill(0);
         for offset_y in SAMPLE_OFFSETS {
@@ -10645,6 +10657,47 @@ mod rasterizer_scratch_lifecycle_tests {
             assert_eq!(parallel_aa, serial_aa);
             assert_eq!(aa_scratch.allocated_bytes(), aa_warmed);
         }
+    }
+
+    #[test]
+    fn small_antialiased_ellipses_use_stack_coverage_without_allocating_scratch() {
+        let mut scratch = RasterizerScratch::default();
+        let mut target = Framebuffer::new(32, 32, Color::BLACK).unwrap();
+
+        try_fill_ellipse_aa_with_scratch(
+            &mut target,
+            Point::new(16, 16),
+            3,
+            2,
+            Color::rgba(80, 160, 240, 190),
+            &mut scratch,
+        )
+        .unwrap();
+
+        assert!(target.pixels().iter().any(|pixel| *pixel != Color::BLACK));
+        assert_eq!(
+            scratch.allocated_bytes(),
+            0,
+            "small ellipse coverage must stay in the fixed stack buffer"
+        );
+    }
+
+    #[test]
+    fn large_antialiased_ellipses_still_use_reusable_heap_scratch() {
+        let mut scratch = RasterizerScratch::default();
+        let mut target = Framebuffer::new(128, 128, Color::BLACK).unwrap();
+
+        try_fill_ellipse_aa_with_scratch(
+            &mut target,
+            Point::new(64, 64),
+            40,
+            24,
+            Color::rgba(80, 160, 240, 190),
+            &mut scratch,
+        )
+        .unwrap();
+
+        assert!(scratch.allocated_bytes() >= 82);
     }
 
     #[test]
