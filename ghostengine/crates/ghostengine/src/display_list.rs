@@ -3709,4 +3709,40 @@ mod tests {
         renderer.release();
         assert_eq!(renderer.trim_to_budget(0), 0);
     }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
+    fn gpu_translation_clips_rectangle_batches_and_honors_late_clear() {
+        let mut list = DisplayList::new();
+        list.clear_color(Color::BLUE);
+        list.fill_rects(&[Rect::new(0, 0, 8, 8)], Color::RED);
+        list.clear_color(Color::GREEN);
+        list.push_clip(Rect::new(2, 1, 3, 4));
+        list.fill_rects(&[Rect::new(0, 0, 8, 8)], Color::rgba(10, 20, 30, 128));
+
+        let (clear, rectangles) = list.gpu_rect_instances(8, 8).unwrap();
+        assert_eq!(clear, crate::gpu::GpuColor::from(Color::GREEN));
+        assert_eq!(rectangles.len(), 1);
+        assert_eq!(
+            rectangles[0].rect,
+            crate::gpu::GpuRect::new(2.0, 1.0, 3.0, 4.0)
+        );
+        assert_eq!(
+            rectangles[0].color,
+            crate::gpu::GpuColor::from(Color::rgba(10, 20, 30, 128))
+        );
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
+    fn gpu_translation_rejects_commands_not_yet_supported() {
+        let mut list = DisplayList::new();
+        list.fill_rect(Rect::new(1, 1, 2, 2), Color::RED);
+
+        assert_eq!(
+            list.gpu_rect_instances(8, 8),
+            Err(crate::gpu::GpuRenderError::UnsupportedDisplayListCommand)
+        );
+    }
+
 }
