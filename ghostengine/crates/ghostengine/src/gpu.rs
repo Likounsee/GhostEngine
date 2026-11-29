@@ -110,7 +110,11 @@ impl GpuContext {
                 force_fallback_adapter: options.force_fallback_adapter,
             })
             .await
-            .map_err(|error| GpuInitError::AdapterUnavailable(error.to_string()))?;
+            .ok_or_else(|| {
+                GpuInitError::AdapterUnavailable(
+                    "no compatible graphics adapter was found".to_owned(),
+                )
+            })?;
 
         let adapter_info = GpuAdapterInfo::from(adapter.get_info());
         let (device, queue) = adapter
@@ -119,7 +123,6 @@ impl GpuContext {
                 required_features: wgpu::Features::empty(),
                 required_limits: wgpu::Limits::downlevel_defaults(),
                 memory_hints: wgpu::MemoryHints::Performance,
-                trace: wgpu::Trace::Off,
             })
             .await
             .map_err(|error| GpuInitError::DeviceRequestFailed(error.to_string()))?;
@@ -338,17 +341,17 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             context
                 ._device
                 .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some("GhostEngine rectangle parameters layout"),
-                entries: &[wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                }],
+                    label: Some("GhostEngine rectangle parameters layout"),
+                    entries: &[wgpu::BindGroupLayoutEntry {
+                        binding: 0,
+                        visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                        ty: wgpu::BindingType::Buffer {
+                            ty: wgpu::BufferBindingType::Uniform,
+                            has_dynamic_offset: false,
+                            min_binding_size: None,
+                        },
+                        count: None,
+                    }],
                 });
 
         let uniform_buffer = context._device.create_buffer(&wgpu::BufferDescriptor {
@@ -379,22 +382,22 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         let pipeline = context
             ._device
             .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("GhostEngine solid rectangle pipeline"),
-            layout: Some(&pipeline_layout),
+                label: Some("GhostEngine solid rectangle pipeline"),
+                layout: Some(&pipeline_layout),
                 vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_main"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                buffers: &[],
-            },
+                    module: &shader,
+                    entry_point: Some("vs_main"),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    buffers: &[],
+                },
                 fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs_main"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    module: &shader,
+                    entry_point: Some("fs_main"),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
                     targets: &[Some(wgpu::ColorTargetState {
-                    format: wgpu::TextureFormat::Rgba8Unorm,
-                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
+                        format: wgpu::TextureFormat::Rgba8Unorm,
+                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                        write_mask: wgpu::ColorWrites::ALL,
                     })],
                 }),
                 primitive: wgpu::PrimitiveState {
