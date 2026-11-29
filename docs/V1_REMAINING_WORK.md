@@ -40,7 +40,7 @@ This is a deliberate V1 boundary: if a future version replaces Winit/Softbuffer 
 - [ ] Confirm the packaged crate builds with `--locked` and the independent consumer smoke test runs successfully.
 - [ ] Confirm the external consumer compiles the `DesktopHost` callback API on all three hosted OS runners.
 
-**How to close:** run the existing `GhostEngine CI` workflow on the final branch HEAD and inspect all four jobs. The Linux job regenerates `THIRD_PARTY_LICENSES.md` and `DEPENDENCY_LICENSE_AUDIT.txt` from the tracked lockfile and pushes them if they changed. That generated-documents commit intentionally triggers a second full matrix; use the successful run for that second, final branch SHA as the release evidence. A queued, cancelled, older-SHA or pre-regeneration run does not count. The workflow can also be started manually with `workflow_dispatch`.
+**How to close:** run the existing `GhostEngine CI` workflow on the final branch HEAD and inspect all seven jobs: the Windows, Ubuntu and macOS host jobs, the Rust 1.87 MSRV job, and the Debian 12, Fedora and Arch Linux container-build jobs. The Linux job regenerates `THIRD_PARTY_LICENSES.md` and `DEPENDENCY_LICENSE_AUDIT.txt` from the tracked lockfile and pushes them if they changed. That generated-documents commit intentionally triggers a second full matrix; use the successful run for that second, final branch SHA as the release evidence. A queued, cancelled, older-SHA or pre-regeneration run does not count. The workflow can also be started manually with `workflow_dispatch`.
 
 ### 2. Linux distribution container build coverage
 
@@ -50,7 +50,7 @@ This is a deliberate V1 boundary: if a future version replaces Winit/Softbuffer 
 
 **How to close:** the `linux-distros` CI job installs each distribution's X11, Wayland and build dependencies, then runs `cargo check --workspace --all-targets --locked --no-default-features --features native-window`. The normal Ubuntu/Windows/macOS matrix remains mandatory. Physical X11 and Wayland interaction still needs separate evidence.
 
-### 2. Physical desktop validation
+### 3. Physical desktop validation
 
 - [x] Windows functional validation has been reported by the maintainer.
 - [x] Linux functional validation has been reported by the maintainer.
@@ -60,7 +60,7 @@ This is a deliberate V1 boundary: if a future version replaces Winit/Softbuffer 
 
 **How to close:** run the native UI and animation examples on each available desktop session; exercise startup, redraw, resize, minimize/restore, text input, clipboard, close and repeated open/close. Record unavailable capabilities as unavailable rather than treating them as successful.
 
-### 3. Physical performance evidence — deliberately postponed
+### 4. Physical performance evidence — deliberately postponed
 
 - [ ] After code, CI, package, dependency and release-readiness gates are closed, run the release CPU benchmark on the reference Windows desktop.
 - [ ] After those same gates are closed, run identical workloads on a physical Linux system.
@@ -69,7 +69,7 @@ This is a deliberate V1 boundary: if a future version replaces Winit/Softbuffer 
 
 **How to close:** this is the final measurement phase, not a reason to interrupt integration hardening. Use the documented `cpu_raster_bench` protocol in `PERFORMANCE.md`; compare identical workload rows. Hosted CI measurements remain diagnostic and must not be presented as physical-device results.
 
-### 4. Dependency and license sign-off
+### 5. Dependency and license sign-off
 
 - [x] Track the workspace lockfile.
 - [x] Remove the retired minifb adapter from the crate manifest and root lockfile dependency list.
@@ -79,7 +79,7 @@ This is a deliberate V1 boundary: if a future version replaces Winit/Softbuffer 
 
 **How to close:** use the Linux CI audit artifact from the exact final commit; inspect the report and notices rather than relying only on a successful command.
 
-### 5. Package and release
+### 6. Package and release
 
 - [ ] Verify `cargo package -p ghostengine --list` contains source, README, MIT/Apache licenses, third-party notices and fixture attributions.
 - [ ] Verify `cargo package -p ghostengine --locked` succeeds.
