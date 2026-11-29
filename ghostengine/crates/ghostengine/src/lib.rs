@@ -39,6 +39,9 @@ pub mod texture_cache;
 pub mod transform;
 pub mod ui;
 
+#[cfg(feature = "gpu-wgpu")]
+pub mod gpu;
+
 #[cfg(feature = "native-input")]
 pub mod native_input;
 
