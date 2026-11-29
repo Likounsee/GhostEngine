@@ -80,7 +80,7 @@ impl std::error::Error for GpuInitError {}
 ///
 /// The context establishes communication with an adapter and owns its device
 /// and queue. GPU resources and pipelines are created from this context;
-/// window-surface presentation and DisplayList integration remain later steps.
+/// DisplayList rendering currently supports a defined subset of 2D commands.
 pub struct GpuContext {
     // Keep the instance and adapter alive for the lifetime of the context.
     _instance: wgpu::Instance,
@@ -497,8 +497,9 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
 
     /// Renders the currently supported subset of a display list on the GPU.
     ///
-    /// At this stage the GPU backend supports clear operations and batched,
-    /// axis-aligned `DisplayList::fill_rects` commands. Other command types
+    /// At this stage the GPU backend supports clear operations, batched
+    /// axis-aligned filled rectangles, non-antialiased horizontal/vertical
+    /// lines, and axis-aligned vector rectangle fills. Other command types
     /// return `UnsupportedDisplayListCommand` rather than silently dropping
     /// drawing operations. The CPU renderer remains available for full lists.
     pub fn render_display_list(
