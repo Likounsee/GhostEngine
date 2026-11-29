@@ -1,6 +1,6 @@
 # GhostEngine — Architecture
 
-**Status:** CPU-first 2D V1 implementation in progress. The software renderer, display-list pipeline, headless host and callback-driven Winit/softbuffer desktop adapter are implemented. Real interactive validation on Windows, Linux and macOS remains outstanding; GPU and 3D are deliberately deferred.
+**Status:** CPU-first 2D V1 implementation is feature-complete at the renderer level. The public CPU renderer, display-list pipeline, retained UI, headless host and callback-driven Winit/softbuffer desktop host are implemented. V1 release acceptance is still open for exact-HEAD CI, packaging/licensing, reference-hardware benchmarks and final platform validation. GPU and 3D are deliberately deferred.
 
 ## 1. Scope and non-goals
 
@@ -103,14 +103,16 @@ Rules:
 
 **Implementation status:** the common contract is implemented in `host.rs`
 and re-exported from the crate root. `HeadlessHost` implements the synchronous
-polling contract; `NativeWindowSurface` provides the separate callback-driven
-Winit lifecycle. Keep these explicit lifecycle models rather than creating
-blocking or synthetic polling around Winit. The native adapter uses Winit and
-softbuffer for CPU-framebuffer presentation, with normalized events, runtime
-capability reporting, clipboard fallback/reconnection and paced redraw control.
-Do not create three empty platform crates or duplicate the renderer. Real
-interactive behavior and platform-specific capability differences still need
-validation on physical Windows, Linux and macOS systems.
+polling contract; `NativeWindowSurface` provides the callback-driven desktop
+lifecycle through Winit and Softbuffer. This is the intended public layering:
+applications call GhostEngine's platform-neutral API; the desktop host adapter
+selects the native implementation for the compilation target; Winit/Softbuffer
+bridge to the operating system's window, event and presentation services. The
+CPU renderer never calls Win32, X11, Wayland or Cocoa directly. Keep the two
+lifecycle models explicit rather than creating blocking or synthetic polling
+around Winit. Do not create one public rendering API per OS or one backend per
+Linux distribution. Physical platform validation and capability corrections
+remain release gates.
 
 The platform-neutral contract now exists in `host.rs` and is re-exported from
 the crate root. It defines validated window configuration, backend creation and
@@ -125,8 +127,10 @@ pixel-memory boundary. The native Winit adapter remains callback-driven rather t
 poll-based trait. It normalizes lifecycle/input events, synchronizes physical
 framebuffer dimensions on resize and DPI transitions, and tracks minimized
 zero-sized drawables separately from retained framebuffer storage so restoring
-a window always emits a fresh resize event. Native Windows, Linux and macOS
-behavior still requires platform CI and interactive testing.
+a window always emits a fresh resize event. Windows, Linux (X11 and Wayland sessions) and macOS are target platforms for
+the shared desktop adapter. CI compilation is not proof of interactive desktop
+behavior; physical validation and explicit capability reporting remain release
+gates.
 
 ## 4. Core API rules
 
@@ -179,7 +183,7 @@ A programmable shader language is a later design decision. Begin with a small, e
 
 ## 7. Windows, Linux and macOS; ArchiaOS later
 
-The desktop platform adapters target Windows, Linux and macOS. Keep operating-system APIs isolated from the rendering core and avoid pulling windowing dependencies into headless builds.
+The desktop host targets Windows, Linux and macOS through one public GhostEngine API. The current native implementation delegates OS-specific window/event/presentation work to Winit and Softbuffer. On Linux, compatibility is determined by the available display protocol and system libraries (not by a distro-specific GhostEngine API); validate X11 and Wayland separately. Keep native dependencies feature-gated and outside headless builds.
 
 ArchiaOS integration is deferred until that operating system is ready. A future port may reuse the CPU renderer through a host-supplied framebuffer or surface descriptor. A no_std-compatible subset and bare-metal-specific integration are future investigations, not current implementation requirements.
 
