@@ -917,8 +917,14 @@ fn stroke_prepared_path_impl_rows(
                     while next_pixel_segment < row_segments_x.len()
                         && row_segments_x[next_pixel_segment].min_x <= sample_right
                     {
-                        pixel_segments.push(row_segments_x[next_pixel_segment]);
+                        let segment = row_segments_x[next_pixel_segment];
                         next_pixel_segment += 1;
+                        // A candidate whose right bound is already left of this
+                        // pixel can never cover one of its samples; skip inserting
+                        // it only to remove it in the expiration pass below.
+                        if segment.max_x >= sample_left {
+                            pixel_segments.push(segment);
+                        }
                     }
                     // Candidate order is irrelevant during coverage tests. Remove
                     // expired geometry with swap_remove so advancing across a scanline
@@ -935,8 +941,11 @@ fn stroke_prepared_path_impl_rows(
                     while next_pixel_join < row_joins_x.len()
                         && row_joins_x[next_pixel_join].min_x <= sample_right
                     {
-                        pixel_joins.push(row_joins_x[next_pixel_join]);
+                        let join = row_joins_x[next_pixel_join];
                         next_pixel_join += 1;
+                        if join.max_x >= sample_left {
+                            pixel_joins.push(join);
+                        }
                     }
                     let mut join_index = 0;
                     while join_index < pixel_joins.len() {
