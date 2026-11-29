@@ -276,7 +276,7 @@ pub fn stroke_path_aa(
     color: Color,
     tolerance: f32,
 ) -> Result<(), StrokeError> {
-    crate::profile_scope!("stroke::stroke_path_aa");
+    let _profile_scope = crate::profile_scope!("stroke::stroke_path_aa");
     let clip = Rect::new(0, 0, target.width(), target.height());
     stroke_path_aa_clipped(target, path, transform, style, color, tolerance, clip)
 }
