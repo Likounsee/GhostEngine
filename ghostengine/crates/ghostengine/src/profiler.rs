@@ -113,7 +113,11 @@ impl Profiler {
                 return None;
             }
             state.last_live_report = Instant::now();
-            let mut scopes: Vec<_> = state.scopes.iter().map(|(key, stats)| (*key, *stats)).collect();
+            let mut scopes: Vec<_> = state
+                .scopes
+                .iter()
+                .map(|(key, stats)| (*key, *stats))
+                .collect();
             scopes.sort_by(|a, b| b.1.total.cmp(&a.1.total));
             Some((state.started.elapsed(), scopes.into_iter().take(7).collect::<Vec<_>>()))
         });
@@ -133,7 +137,11 @@ impl Profiler {
                 "  {:>8.2} ms | {:>8} calls | {:>7.3} ms avg | {} ({}:{})",
                 stats.total.as_secs_f64() * 1000.0,
                 stats.calls,
-                if stats.calls == 0 { 0.0 } else { stats.total.as_secs_f64() * 1000.0 / stats.calls as f64 },
+                if stats.calls == 0 {
+                    0.0
+                } else {
+                    stats.total.as_secs_f64() * 1000.0 / stats.calls as f64
+                },
                 key.label,
                 key.file,
                 key.line
@@ -160,7 +168,10 @@ impl Profiler {
         let _ = writeln!(report, "Command: {}", std::env::args().collect::<Vec<_>>().join(" "));
         let _ = writeln!(report, "Scopes: {}", scopes.len());
         let _ = writeln!(report);
-        let _ = writeln!(report, "Times are inclusive: nested scopes overlap and must not be summed.");
+        let _ = writeln!(
+            report,
+            "Times are inclusive: nested scopes overlap and must not be summed."
+        );
         let _ = writeln!(report, "Sorted by cumulative time, largest first.");
         let _ = writeln!(report);
         let _ = writeln!(
@@ -189,7 +200,9 @@ impl Profiler {
         let path = format!("ghostengine-profile-{stamp}.txt");
         match fs::write(&path, &report) {
             Ok(()) => println!("[GHOSTENGINE PROFILER] Full report saved to: {path}"),
-            Err(error) => eprintln!("[GHOSTENGINE PROFILER] Could not write report {path}: {error}"),
+            Err(error) => eprintln!(
+                "[GHOSTENGINE PROFILER] Could not write report {path}: {error}"
+            ),
         }
     }
 }
