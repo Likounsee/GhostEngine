@@ -95,7 +95,7 @@ separately:
 - Windows native desktop validation;
 - Linux X11 validation;
 - Linux Wayland validation;
-- macOS native desktop validation if macOS remains a supported target;
+- macOS hosted CI compile/test coverage; physical macOS runtime validation is unverified because no Mac is available and is not a maintainer-side V1 blocker;
 - exact-commit CI, package and external-consumer results.
 
 See [PLATFORM_VALIDATION.md](PLATFORM_VALIDATION.md),

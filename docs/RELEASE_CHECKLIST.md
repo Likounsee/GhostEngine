@@ -16,7 +16,7 @@ This checklist is the final gate for a versioned 2D V1 release. It deliberately 
 
 - [x] Windows physical test: maintainer confirms the 2D tests completed successfully with no errors reported.
 - [x] Linux physical test: maintainer confirms the 2D tests completed successfully with no errors reported.
-- [ ] macOS physical test: no physical macOS validation has been reported. Hosted macOS CI does not replace this test if macOS remains a supported desktop target.
+- [x] Physical macOS test is not required for this maintainer's V1 validation because no Mac is available. Hosted macOS CI remains mandatory for compile/test coverage; physical macOS runtime behavior is explicitly unverified and must not be claimed.
 - [x] Record the Windows/Linux user-reported outcomes in [PLATFORM_VALIDATION.md](PLATFORM_VALIDATION.md). Exact hardware/OS metadata and per-check logs were not supplied, so they are not invented.
 
 ## 3. Reliability and resource bounds
@@ -29,8 +29,8 @@ This checklist is the final gate for a versioned 2D V1 release. It deliberately 
 
 ## 4. Performance evidence
 
-- [ ] Run and record quantitative release benchmarks on reference desktop hardware for Windows and Linux.
-- [ ] Run physical release benchmarks on macOS if macOS remains a supported desktop target.
+- [ ] After all code, CI, package and dependency gates pass, run and record quantitative release benchmarks on reference desktop hardware for Windows and Linux.
+- [x] No physical macOS benchmark is planned because no Mac is available; keep hosted macOS results labelled as virtual CI diagnostics.
 - [x] Record the latest three-platform CI benchmark metadata and mixed-scene results in [PERFORMANCE.md](PERFORMANCE.md); these are virtual CI diagnostics only.
 - [x] Profile a representative mixed scene (text + UI + images + layers) on all three CI platforms; see [PERFORMANCE.md](PERFORMANCE.md).
 - [x] Compare CI results against the existing [performance baseline](PERFORMANCE.md), identify the 4K fractional trilinear hotspot and preserve correctness tests.
@@ -55,9 +55,11 @@ The dependency audit must use the exact lockfile intended for the release. Do no
 - [ ] Confirm `cargo package -p ghostengine --locked` succeeds using the committed release lockfile.
 - [ ] Build and test the packaged crate, not only the repository workspace.
 - [ ] Build and run the packaged `.crate` from an independent Cargo consumer project. The CI workflow contains a headless public-API smoke test and now also compiles the `native-window` API from that external consumer on Windows, Linux and macOS; the latest run must complete green before this item is closed.
-- [ ] Validate the external native-window quickstart interactively on physical Windows, Linux/X11, Linux/Wayland and macOS desktops; record runtime dependencies and capabilities.
+- [ ] Validate the external native-window quickstart interactively on physical Windows and Linux (including X11/Wayland where available); record runtime dependencies and capabilities. Physical macOS runtime validation is unverified because no Mac is available.
 
 ## 7. Versioned release
+
+Physical Windows/Linux benchmarks are intentionally the final measurement phase after the implementation, CI, package and dependency gates are closed. They must not be confused with code-completion blockers. No physical macOS benchmark or machine test is expected from the maintainer.
 
 - [ ] Choose the version only after sections 1–6 are satisfied.
 - [ ] Update the crate version and release notes together.

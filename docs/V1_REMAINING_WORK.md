@@ -1,6 +1,6 @@
 # GhostEngine 2D V1 — remaining work and validation plan
 
-This file separates implementation work from release evidence. The 2D engine and its single desktop integration path are implemented; the remaining work is primarily exact-commit verification, real-platform coverage, reproducible physical benchmarks and release sign-off.
+This file separates implementation work from release evidence. The 2D engine and its single desktop integration path are implemented. The current priority is to close code, CI, package, dependency and documentation validation. Physical Windows/Linux benchmarks are deliberately postponed until those gates are closed. No physical macOS machine is available; macOS remains covered by hosted CI, with physical runtime validation explicitly unverified.
 
 ## Architecture accepted for V1
 
@@ -47,19 +47,19 @@ This is a deliberate V1 boundary: if a future version replaces Winit/Softbuffer 
 - [x] Windows functional validation has been reported by the maintainer.
 - [x] Linux functional validation has been reported by the maintainer.
 - [ ] Record the exact Linux distribution/version and test both X11 and Wayland sessions separately.
-- [ ] Perform a physical macOS test if macOS remains a supported V1 target.
+- [x] Physical macOS testing is not a V1 blocker because no Mac is available. Keep macOS hosted CI enabled and report physical macOS runtime behavior as unverified; do not claim a physical test.
 - [ ] Record the commit, OS/session, display scale, window resize/minimize/restore behavior, keyboard/text/IME, clipboard availability and close lifecycle.
 
 **How to close:** run the native UI and animation examples on each available desktop session; exercise startup, redraw, resize, minimize/restore, text input, clipboard, close and repeated open/close. Record unavailable capabilities as unavailable rather than treating them as successful.
 
-### 3. Physical performance evidence
+### 3. Physical performance evidence — deliberately postponed
 
-- [ ] Run the release CPU benchmark on the reference Windows desktop.
-- [ ] Run the same workloads on a physical Linux system.
-- [ ] Run physical macOS benchmarks if macOS remains a supported target.
-- [ ] Record CPU model, RAM, OS version, Rust version, commit, feature set, iteration count and raw output.
+- [ ] After code, CI, package, dependency and release-readiness gates are closed, run the release CPU benchmark on the reference Windows desktop.
+- [ ] After those same gates are closed, run identical workloads on a physical Linux system.
+- [x] No macOS benchmark is planned because no physical Mac is available; retain hosted macOS CI diagnostics only.
+- [ ] Record CPU model, RAM, OS version, Rust version, commit, feature set, iteration count and raw output for Windows and Linux.
 
-**How to close:** use the documented `cpu_raster_bench` protocol in `PERFORMANCE.md`; compare identical workload rows. Hosted CI measurements remain diagnostic and must not be presented as physical-device results.
+**How to close:** this is the final measurement phase, not a reason to interrupt integration hardening. Use the documented `cpu_raster_bench` protocol in `PERFORMANCE.md`; compare identical workload rows. Hosted CI measurements remain diagnostic and must not be presented as physical-device results.
 
 ### 4. Dependency and license sign-off
 
@@ -89,3 +89,11 @@ This is a deliberate V1 boundary: if a future version replaces Winit/Softbuffer 
 - crates.io publication, FFI or non-Rust bindings.
 
 These are later project phases, not reasons to keep the current 2D V1 release open.
+
+## Execution order agreed for this release
+
+1. Finish code and integration hardening; remove stale prototype-only references and keep one public desktop path.
+2. Obtain exact-HEAD green CI (Windows, Linux, macOS hosted runners and Rust 1.87).
+3. Close license, package and independent-consumer checks.
+4. Review the release checklist and prepare the V1 candidate.
+5. Only then run physical Windows and Linux performance benchmarks. No physical Mac is required or claimed.

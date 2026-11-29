@@ -106,7 +106,9 @@ This checklist tracks implementation separately from release validation. A check
 #### P0 — required before calling V1 stable
 
 - [x] Obtain a fully green CI matrix for code candidate `64cae9212bd5872e174137b24db0d277e57bef00` on Windows, Linux and macOS (run `46181055239`): Rust 1.87 passed; each OS passed formatting, Clippy, public API docs, package/license-file checks, package build, scalar, SIMD, parallel, native-input, native-window and all-feature test configurations; 849 all-feature tests passed per OS; all headless examples, Amethys integration and all 18 scripted PNG frames passed. This verifies the automated matrix only; real desktop validation remains outstanding.
-- [ ] Run the native-window examples interactively on Windows, Linux and macOS; record OS version, backend, DPI/scale, resize, minimize/restore, focus, keyboard, pointer, text/IME and clipboard outcomes.
+- [x] Windows and Linux physical 2D tests were reported successful by the maintainer; see [PLATFORM_VALIDATION.md](PLATFORM_VALIDATION.md). Detailed machine/session metadata remains unrecorded.
+- [ ] Finish exact-HEAD automated CI and packaged external-consumer validation.
+- [ ] Record Linux X11/Wayland session details where available. No physical macOS machine is available; hosted macOS CI remains required, while physical runtime validation is explicitly unverified and not a maintainer-side V1 blocker.
 - [ ] Fix every reproducible correctness, lifecycle, rendering or input defect found by those runs.
 - [ ] Add deterministic golden/pixel-reference tests for representative rendering paths:
   - [x] Axis-aligned vector path fill with an exact per-pixel reference.
@@ -120,17 +122,17 @@ This checklist tracks implementation separately from release validation. A check
 - [x] Verify framebuffer/texture checked dimensions, surface-buffer overflow, image decoder dimension/allocation limits and texture-cache budget failures.
 - [x] Validate an end-to-end headless public-API application workflow: retained UI layout, pointer activation, keyboard activation, text rendering, host presentation and surface export (`public_application_workflow_routes_ui_input_renders_text_and_presents_frame`).
 - [ ] Validate the complete public examples as interactive end-to-end workflows on desktop: vector drawing, real image assets, text, UI interaction, input, resize/DPI and presentation.
-- [ ] Add/build an independent external-crate quickstart using only the documented public API and `native-window` feature; verify it on Windows, Linux and macOS CI.
-- [ ] Validate the Linux native adapter under both X11 and Wayland; record runtime library/display-server requirements and distro coverage.
+- [x] Add an independent external-crate packaged-consumer smoke test using only the documented public API and `native-window` feature; CI compiles it on Windows, Linux and macOS. A green run for the current HEAD is still required.
+- [ ] Record Linux native-adapter validation under X11 and Wayland where those sessions are available; runtime library/display-server requirements are documented in [PLATFORM_BACKENDS.md](PLATFORM_BACKENDS.md).
 - [x] Document the distinction between automated application-like prototype coverage and real production application validation in [APPLICATION_INTEGRATION.md](APPLICATION_INTEGRATION.md).
 - [ ] Publish an explicit list of platform limitations and unsupported capabilities based on actual platform runs.
 - [x] Define one GhostEngine application API with native platform dispatch delegated to Winit/Softbuffer; do not duplicate renderers or create per-distro APIs.
 
 #### P1 — performance and long-running stability
 
-- [ ] Run release benchmarks on reference desktop Windows, Linux and macOS machines and store comparable results with hardware/toolchain/feature metadata. The latest CI-hosted benchmark is run `46180697363` for commit `0718bf7655737e277b8ab6f8dc84d85928d03ddb`; selected 1920x1080 mixed-workload and 4K fractional-trilinear results are recorded in [PERFORMANCE.md](PERFORMANCE.md), but virtual runner results are not substitutes for reference desktop measurements.
+- [ ] After all other V1 code, CI, license and package gates are closed, run release benchmarks on reference Windows and Linux machines and store comparable results with hardware/toolchain/feature metadata. No physical Mac is available, so no macOS physical benchmark is planned. The latest CI-hosted benchmark is run `46180697363`; virtual runner results are not substitutes for reference desktop measurements.
 - [x] Add and execute a repeatable mixed-scene profile (10 page renders and 200 full-scene draw passes at 1600x900) on Windows, Linux and macOS CI; results and limitations are recorded in [PERFORMANCE.md](PERFORMANCE.md).
-- [ ] Repeat the mixed-scene profile on reference desktop hardware; virtual-runner results are not physical reference baselines.
+- [ ] After the remaining implementation and release gates are closed, repeat the mixed-scene profile on reference Windows and Linux desktop hardware; virtual-runner results are not physical reference baselines.
 - [ ] Optimize only measured bottlenecks; preserve pixel-equivalence/correctness tests for each optimized path.
 - [x] Complete and pass a unified long-run cache stress pass covering texture, path, glyph and layer caches over repeated insert/evict/invalidate/resize cycles; verify bounded occupancy, texture accounting and stale-handle behavior (`unified_cache_lifecycle_stays_bounded_under_repeated_churn` passes the Windows/Linux/macOS CI matrix).
 - [x] Stress-test repeated headless resize, zero-sized minimize/restore, frame presentation and host shutdown (`repeated_headless_resize_minimize_present_and_shutdown_cycles_remain_consistent`, 1,000 cycles). Native desktop lifecycle stress remains part of the per-OS manual validation gate.

@@ -30,6 +30,6 @@ The maintainer confirms that the physical tests on both PCs completed successful
 
 - Windows: physical validation reported successful.
 - Linux: physical validation reported successful.
-- macOS: no physical test report has been supplied. GitHub-hosted macOS CI is useful automated coverage, but it is not a substitute for a physical macOS desktop test.
+- macOS: no physical Mac is available to the maintainer. Hosted macOS CI remains part of the V1 automated matrix. Physical macOS runtime behavior is unverified and is not claimed; obtaining a Mac is not a blocker for this V1 candidate.
 
 Do not interpret the missing hardware metadata as a test failure; it is a documentation limitation. Before making detailed hardware-specific performance claims, record the exact machine, OS version, display scale, toolchain, commit and benchmark output.
