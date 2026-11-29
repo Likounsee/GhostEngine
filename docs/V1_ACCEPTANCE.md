@@ -1,0 +1,56 @@
+# GhostEngine 2D V1 — acceptance criteria
+
+This is the single acceptance checklist for the reusable 2D V1 engine. V1 is a Rust library release, not a requirement to migrate Archia Browser, Amethys Launcher, PeaceEmu or the Office suite before the engine can ship.
+
+## Required architecture
+
+- One public GhostEngine Rust API, with `ghostengine::prelude` as the concise application import surface.
+- One CPU-first 2D renderer independent of operating-system APIs.
+- One common `DesktopHost` facade for desktop applications.
+- The desktop facade delegates window creation, normalized events and pixel presentation to the platform windowing stack.
+- Windows, Linux and macOS are target platforms. Linux distributions are not separate backends: X11/Wayland and their runtime libraries determine desktop-session compatibility.
+- `HeadlessHost` remains available for tests, servers, image generation and applications with their own host.
+- Applications own domain logic and layout; GhostEngine owns drawing, rasterization, text/images, composition and presentation.
+
+## Acceptance checklist
+
+- [x] CPU 2D renderer, framebuffer, display lists, UI, text, textures, image decoding and composition implemented.
+- [x] Platform-neutral host contract and headless implementation.
+- [x] Common callback-driven desktop host backed by Winit and Softbuffer.
+- [x] Public `DesktopHost` facade and concise `ghostengine::prelude` exports.
+- [x] External Cargo consumer smoke test compiles the packaged crate and type-checks the native desktop API on the Windows/Linux/macOS CI matrix.
+- [x] Test-only Amethys Launcher prototype removed; it is not a production dependency or V1 requirement.
+- [ ] Latest CI run completes green on the exact release-candidate commit.
+- [x] Maintainer-reported physical Windows and Linux functional tests (details are recorded in `PLATFORM_VALIDATION.md`).
+- [ ] Physical macOS desktop validation, if macOS remains a supported V1 target.
+- [ ] Final transitive dependency license audit and bundled notices verified against the exact release lockfile.
+- [ ] Physical reference-hardware performance results recorded; virtual CI benchmark data is not a substitute.
+- [ ] Final package checks and versioned release checklist completed.
+
+## Platform dispatch model
+
+```text
+Application
+    |
+GhostEngine API / prelude
+    |
+CPU renderer + common host contract
+    |
+DesktopHost
+    |
+Winit + Softbuffer adapter
+    +-- Windows native desktop services
+    +-- Linux X11 or Wayland desktop services
+    +-- macOS native desktop services
+```
+
+GhostEngine does not call Win32, X11, Wayland or Cocoa from its renderer. The platform adapter is the only layer that bridges the common API to the native desktop. There is no per-distribution Linux implementation and no need for each consumer to maintain OS-specific rendering code.
+
+## What does not block V1
+
+- Migrating any production application to GhostEngine.
+- GPU acceleration, Vulkan/DirectX/Metal/WebGPU integration or 3D rendering.
+- ArchiaOS support.
+- crates.io publication or non-Rust bindings.
+
+See [APPLICATION_QUICKSTART.md](APPLICATION_QUICKSTART.md) for the consumer path and [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md) for release sign-off.

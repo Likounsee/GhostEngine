@@ -1,6 +1,6 @@
 # GhostEngine 2D V1.2 — release checklist
 
-This checklist is the final gate for a versioned 2D V1 release. It deliberately excludes GPU acceleration, 3D and consumer-application migration (including Amethys Launcher).
+This checklist is the final gate for a versioned 2D V1 release. It deliberately excludes GPU acceleration, 3D and production consumer-application migration.
 
 ## 1. Source and automated validation
 
