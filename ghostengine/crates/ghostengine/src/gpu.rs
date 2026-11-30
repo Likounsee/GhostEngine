@@ -442,6 +442,14 @@ impl fmt::Display for GpuRenderError {
 
 impl std::error::Error for GpuRenderError {}
 
+fn touch_texture_lru(lru: &mut VecDeque<u64>, texture_id: u64) {
+    // Repeated accesses to the newest entry are common during ordered batches.
+    if lru.back() != Some(&texture_id) {
+        lru.retain(|cached_id| *cached_id != texture_id);
+        lru.push_back(texture_id);
+    }
+}
+
 fn texture_run_end(textures: &[GpuTextureDraw], start: usize, end: usize) -> usize {
     debug_assert!(start < end && end <= textures.len());
     let first = &textures[start];
@@ -1457,12 +1465,7 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
     fn ensure_texture_cached(&mut self, texture: &crate::Texture) -> Result<u64, GpuRenderError> {
         let texture_id = texture.gpu_cache_id();
         if self.texture_cache.contains_key(&texture_id) {
-            // The common repeated-draw case is already at the LRU tail; avoid
-            // walking the entire queue just to move an item to its current spot.
-            if self.texture_cache_lru.back() != Some(&texture_id) {
-                self.texture_cache_lru.retain(|cached_id| *cached_id != texture_id);
-                self.texture_cache_lru.push_back(texture_id);
-            }
+            touch_texture_lru(&mut self.texture_cache_lru, texture_id);
             return Ok(texture_id);
         }
         let byte_size = u64::from(texture.width())
@@ -2305,6 +2308,21 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
 #[cfg(test)]
 mod tests {
     use super::{viewport_uniform_bytes, GpuColor, GpuRect};
+
+    #[test]
+    fn texture_lru_touch_keeps_recent_tail_and_moves_older_entries_once() {
+        use super::touch_texture_lru;
+        use std::collections::VecDeque;
+
+        let mut lru = VecDeque::from([10, 20, 30]);
+        touch_texture_lru(&mut lru, 30);
+        assert_eq!(lru, VecDeque::from([10, 20, 30]));
+
+        touch_texture_lru(&mut lru, 10);
+        assert_eq!(lru, VecDeque::from([20, 30, 10]));
+        touch_texture_lru(&mut lru, 10);
+        assert_eq!(lru, VecDeque::from([20, 30, 10]));
+    }
 
     #[test]
     fn texture_draw_runs_merge_only_adjacent_matching_resource_and_filter() {
