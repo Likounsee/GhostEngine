@@ -1321,6 +1321,102 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
         Ok(())
     }
 
+    /// Draws a nine-slice texture using native GPU sampling.
+    ///
+    /// Border widths are preserved where possible and proportionally reduced
+    /// when the destination is smaller than the combined source borders.
+    /// Transparent patches are skipped; the first emitted patch applies the
+    /// requested clear operation and later patches preserve earlier content.
+    #[rustfmt::skip]
+    pub fn render_texture_nine_slice(
+        &mut self,
+        texture: &crate::Texture,
+        source: crate::Rect,
+        destination: GpuRect,
+        margins: crate::NineSliceMargins,
+        filter: crate::texture::TextureFilter,
+        clear_color: Option<GpuColor>,
+    ) -> Result<(), GpuRenderError> {
+        if !destination.is_valid() {
+            return Err(GpuRenderError::InvalidRectangle);
+        }
+        let source_right = source.x.checked_add(source.width);
+        let source_bottom = source.y.checked_add(source.height);
+        if source.width == 0
+            || source.height == 0
+            || source_right.is_none_or(|right| right > texture.width())
+            || source_bottom.is_none_or(|bottom| bottom > texture.height())
+            || margins.left.checked_add(margins.right).is_none_or(|sum| sum > source.width)
+            || margins.top.checked_add(margins.bottom).is_none_or(|sum| sum > source.height)
+        {
+            return Err(GpuRenderError::InvalidRectangle);
+        }
+        if clear_color.is_some_and(|color| !color.is_valid()) {
+            return Err(GpuRenderError::InvalidColor);
+        }
+
+        let source_x = [source.x, source.x + margins.left, source.x + source.width - margins.right, source.x + source.width];
+        let source_y = [source.y, source.y + margins.top, source.y + source.height - margins.bottom, source.y + source.height];
+        let source_left = margins.left as f32;
+        let source_right_margin = margins.right as f32;
+        let source_top = margins.top as f32;
+        let source_bottom_margin = margins.bottom as f32;
+        let horizontal_scale = if source_left + source_right_margin > destination.width {
+            destination.width / (source_left + source_right_margin)
+        } else { 1.0 };
+        let vertical_scale = if source_top + source_bottom_margin > destination.height {
+            destination.height / (source_top + source_bottom_margin)
+        } else { 1.0 };
+        let destination_x = [
+            destination.x,
+            destination.x + source_left * horizontal_scale,
+            destination.x + destination.width - source_right_margin * horizontal_scale,
+            destination.x + destination.width,
+        ];
+        let destination_y = [
+            destination.y,
+            destination.y + source_top * vertical_scale,
+            destination.y + destination.height - source_bottom_margin * vertical_scale,
+            destination.y + destination.height,
+        ];
+
+        let mut pending_clear = clear_color;
+        for row in 0..3 {
+            for column in 0..3 {
+                let source_width = source_x[column + 1] - source_x[column];
+                let source_height = source_y[row + 1] - source_y[row];
+                let destination_width = destination_x[column + 1] - destination_x[column];
+                let destination_height = destination_y[row + 1] - destination_y[row];
+                if source_width == 0 || source_height == 0 || destination_width <= 0.0 || destination_height <= 0.0 {
+                    continue;
+                }
+                self.render_texture_region(
+                    texture,
+                    crate::Rect::new(source_x[column], source_y[row], source_width, source_height),
+                    GpuRect::new(destination_x[column], destination_y[row], destination_width, destination_height),
+                    filter,
+                    pending_clear.take(),
+                )?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Releases every cached GPU copy of an immutable texture.
+    ///
+    /// Call this when a scene or asset collection is unloaded to return the
+    /// corresponding device memory instead of retaining it for the target's
+    /// entire lifetime.
+    pub fn clear_texture_cache(&mut self) {
+        self.texture_cache.clear();
+    }
+
+    /// Returns the number of cached texture resources owned by this target.
+    #[must_use]
+    pub fn cached_texture_count(&self) -> usize {
+        self.texture_cache.len()
+    }
+
     /// Draws a complete texture through native GPU sampling.
     pub fn render_texture(
         &mut self,
