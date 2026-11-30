@@ -2150,10 +2150,7 @@ impl DisplayList {
                                     requested_bytes: triangles
                                         .len()
                                         .saturating_add(mesh.len())
-                                        .saturating_mul(core::mem::size_of::<
-                                            crate::gpu::GpuTriangle,
-                                        >(
-                                        )),
+                                        .saturating_mul(core::mem::size_of::<crate::gpu::GpuTriangle>()),
                                 }
                             })?;
                             triangles.extend(mesh.iter().copied().map(|points| {
@@ -2573,10 +2570,7 @@ impl DisplayList {
                                     requested_bytes: triangles
                                         .len()
                                         .saturating_add(mesh.len())
-                                        .saturating_mul(core::mem::size_of::<
-                                            crate::gpu::GpuTriangle,
-                                        >(
-                                        )),
+                                        .saturating_mul(core::mem::size_of::<crate::gpu::GpuTriangle>()),
                                 }
                             })?;
                             triangles.extend(
@@ -2646,14 +2640,14 @@ fn gpu_append_line_pixel(
     if alpha == 0 {
         return Ok(());
     }
-    output.try_reserve(1).map_err(|_| {
-        crate::gpu::GpuRenderError::AllocationFailed {
+    output
+        .try_reserve(1)
+        .map_err(|_| crate::gpu::GpuRenderError::AllocationFailed {
             requested_bytes: output
                 .len()
                 .saturating_add(1)
                 .saturating_mul(core::mem::size_of::<crate::gpu::GpuRectInstance>()),
-        }
-    })?;
+        })?;
     output.push(crate::gpu::GpuRectInstance::new(
         crate::gpu::GpuRect::new(x as f32, y as f32, 1.0, 1.0),
         crate::gpu::GpuColor::from(Color::rgba(color.r, color.g, color.b, alpha)),
@@ -2916,10 +2910,7 @@ fn gpu_append_clipped_mesh_triangles(
                     requested_bytes: output
                         .len()
                         .saturating_add(polygon_len - 2)
-                        .saturating_mul(core::mem::size_of::<
-                                            crate::gpu::GpuTriangle,
-                                        >(
-                                        )),
+                        .saturating_mul(core::mem::size_of::<crate::gpu::GpuTriangle>()),
                 }
             })?;
             let first = polygon[0];
@@ -2958,10 +2949,7 @@ fn gpu_append_rect_triangles(
             requested_bytes: output
                 .len()
                 .saturating_add(2)
-                .saturating_mul(core::mem::size_of::<
-                                            crate::gpu::GpuTriangle,
-                                        >(
-                                        )),
+                .saturating_mul(core::mem::size_of::<crate::gpu::GpuTriangle>()),
         })?;
     output.push(crate::gpu::GpuTriangle::new(
         [top_left, top_right, bottom_right],
@@ -5710,16 +5698,15 @@ mod tests {
                 && rect.rect.width == 1.0
                 && rect.rect.height == 1.0
         }));
-        assert!(rectangles.iter().any(|rect| {
-            rect.color.blue == 1.0 && rect.color.alpha == 1.0
-        }));
+        assert!(rectangles
+            .iter()
+            .any(|rect| { rect.color.blue == 1.0 && rect.color.alpha == 1.0 }));
         assert!(rectangles.iter().any(|rect| {
             rect.color.red == 1.0 && rect.color.alpha > 0.0 && rect.color.alpha < 1.0
         }));
-        assert!(batches.iter().all(|batch| matches!(
-            batch,
-            crate::gpu::GpuDisplayListBatch::Rectangles { .. }
-        )));
+        assert!(batches
+            .iter()
+            .all(|batch| matches!(batch, crate::gpu::GpuDisplayListBatch::Rectangles { .. })));
     }
 
     #[cfg(feature = "gpu-wgpu")]
