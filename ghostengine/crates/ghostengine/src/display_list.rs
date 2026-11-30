@@ -2531,28 +2531,6 @@ impl DisplayList {
                         antialias_scratch,
                     )?;
                 }
-                Command::StrokePath {
-                    geometry,
-                    style,
-                    color,
-                    antialias,
-                    clip,
-                } => {
-                    let Some(effective_clip) = clip.intersection(target_bounds) else {
-                        continue;
-                    };
-                    gpu_append_stroke_path(
-                        geometry,
-                        *style,
-                        *color,
-                        *antialias,
-                        effective_clip,
-                        width,
-                        height,
-                        rectangles,
-                        antialias_scratch,
-                    )?;
-                }
                 _ => return Err(crate::gpu::GpuRenderError::UnsupportedDisplayListCommand),
             }
         }
@@ -2948,13 +2926,13 @@ fn gpu_append_stroke_path(
     };
     stroke_result.map_err(|error| match error {
         StrokeError::InvalidWidth => crate::gpu::GpuRenderError::InvalidRectangle,
-        StrokeError::AllocationFailed => crate::gpu::GpuRenderError::AllocationFailed {
-            requested_bytes,
-        },
-        StrokeError::InvalidTransform | StrokeError::WorkerPanicked
-        | StrokeError::WorkerSpawnFailed | StrokeError::Path(_) => {
-            crate::gpu::GpuRenderError::UnsupportedDisplayListCommand
+        StrokeError::AllocationFailed => {
+            crate::gpu::GpuRenderError::AllocationFailed { requested_bytes }
         }
+        StrokeError::InvalidTransform
+        | StrokeError::WorkerPanicked
+        | StrokeError::WorkerSpawnFailed
+        | StrokeError::Path(_) => crate::gpu::GpuRenderError::UnsupportedDisplayListCommand
     })?;
 
     // Merge identical horizontal coverage runs across consecutive rows.
@@ -3970,7 +3948,7 @@ fn gpu_append_antialiased_path(
     let requested_bytes = (local_clip.width as usize)
         .saturating_mul(local_clip.height as usize)
         .saturating_mul(core::mem::size_of::<Color>());
-    let mut coverage = match scratch.coverage.as_mut() {
+    let coverage = match scratch.coverage.as_mut() {
         Some(coverage) => {
             coverage
                 .resize_and_clear(local_clip.width, local_clip.height, Color::TRANSPARENT)
