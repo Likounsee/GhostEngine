@@ -2979,8 +2979,6 @@ mod tests {
 
     #[test]
     fn gpu_buffer_growth_is_geometric_bounded_and_never_shrinks() {
-        use super::next_gpu_buffer_capacity;
-
         assert_eq!(next_gpu_buffer_capacity(256, 128, 4096).unwrap(), 256);
         assert_eq!(next_gpu_buffer_capacity(256, 257, 4096).unwrap(), 512);
         assert_eq!(next_gpu_buffer_capacity(256, 513, 600).unwrap(), 600);
