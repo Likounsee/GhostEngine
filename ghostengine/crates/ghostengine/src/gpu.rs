@@ -1514,7 +1514,6 @@ struct VertexOutput {
         // Retain uploaded LUTs across frames. The bounded append-only atlas avoids
         // per-frame transfers; when its budget is exhausted it is rebuilt from the
         // tables referenced by the current frame. Cached Arcs prevent pointer reuse.
-        const GRADIENT_LOOKUP_CACHE_BUDGET: u64 = 16 * 1024 * 1024;
         let mut missing_lookup_bytes = 0_u64;
         for (lookup_id, lookup) in &required_lookups {
             if !self.gradient_lookup_cache.contains_key(lookup_id) {
@@ -1533,7 +1532,9 @@ struct VertexOutput {
                 )?;
             }
         }
-        let cache_budget = max_storage_bytes.min(GRADIENT_LOOKUP_CACHE_BUDGET);
+        // The adapter's storage binding limit is the hard upper bound; avoid
+        // imposing an arbitrary lower cap that could reject otherwise valid frames.
+        let cache_budget = max_storage_bytes;
         if self.gradient_lookup_used_bytes.saturating_add(missing_lookup_bytes) > cache_budget {
             self.gradient_lookup_cache.clear();
             self.gradient_lookup_used_bytes = 0;
@@ -1629,7 +1630,7 @@ struct VertexOutput {
             let lookup_offset = self
                 .gradient_lookup_cache
                 .get(&lookup_id)
-                .expect("all current gradient lookup tables were cached")
+                .ok_or(GpuRenderError::InvalidBatchRange)?
                 .offset_bytes
                 / GRADIENT_LOOKUP_ENTRY_STRIDE as u64;
             let lookup_offset = u32::try_from(lookup_offset).map_err(|_| {
