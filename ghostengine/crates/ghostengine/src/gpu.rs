@@ -288,6 +288,7 @@ pub enum GpuRenderError {
         requested_bytes: usize,
     },
     UnsupportedDisplayListCommand,
+    InvalidBatchRange,
     BatchTooLarge {
         requested_bytes: u64,
         limit_bytes: u64,
@@ -327,6 +328,9 @@ impl fmt::Display for GpuRenderError {
             Self::UnsupportedDisplayListCommand => formatter.write_str(
                 "the display list contains commands not yet supported by the GPU backend"
             ),
+            Self::InvalidBatchRange => formatter.write_str(
+                "GPU display-list batches contain overlapping, missing, or out-of-range data"
+            ),
             Self::BatchTooLarge {
                 requested_bytes,
                 limit_bytes,
@@ -339,6 +343,43 @@ impl fmt::Display for GpuRenderError {
 }
 
 impl std::error::Error for GpuRenderError {}
+
+fn validate_display_list_batches(
+    rectangles_len: usize,
+    triangles_len: usize,
+    batches: &[GpuDisplayListBatch],
+) -> Result<(), GpuRenderError> {
+    let mut next_rectangle = 0_usize;
+    let mut next_triangle = 0_usize;
+
+    for batch in batches {
+        match *batch {
+            GpuDisplayListBatch::Rectangles { start, count } => {
+                if count == 0 || start != next_rectangle {
+                    return Err(GpuRenderError::InvalidBatchRange);
+                }
+                next_rectangle = start
+                    .checked_add(count)
+                    .filter(|end| *end <= rectangles_len)
+                    .ok_or(GpuRenderError::InvalidBatchRange)?;
+            }
+            GpuDisplayListBatch::Triangles { start, count } => {
+                if count == 0 || start != next_triangle {
+                    return Err(GpuRenderError::InvalidBatchRange);
+                }
+                next_triangle = start
+                    .checked_add(count)
+                    .filter(|end| *end <= triangles_len)
+                    .ok_or(GpuRenderError::InvalidBatchRange)?;
+            }
+        }
+    }
+
+    if next_rectangle != rectangles_len || next_triangle != triangles_len {
+        return Err(GpuRenderError::InvalidBatchRange);
+    }
+    Ok(())
+}
 
 fn validate_target_dimensions(width: u32, height: u32, limit: u32) -> Result<(), GpuRenderError> {
     if width == 0 || height == 0 {
@@ -738,6 +779,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         if !clear_color.is_valid() {
             return Err(GpuRenderError::InvalidColor);
         }
+        validate_display_list_batches(rectangles.len(), triangles.len(), batches)?;
         for instance in rectangles {
             if !instance.rect.is_valid() {
                 return Err(GpuRenderError::InvalidRectangle);
@@ -1341,6 +1383,66 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
 #[cfg(test)]
 mod tests {
     use super::{viewport_uniform_bytes, GpuColor, GpuRect};
+
+    #[test]
+    fn display_list_batch_validation_accepts_ordered_complete_ranges() {
+        let batches = [
+            super::GpuDisplayListBatch::Rectangles { start: 0, count: 2 },
+            super::GpuDisplayListBatch::Triangles { start: 0, count: 1 },
+            super::GpuDisplayListBatch::Rectangles { start: 2, count: 3 },
+            super::GpuDisplayListBatch::Triangles { start: 1, count: 2 },
+        ];
+        assert_eq!(
+            super::validate_display_list_batches(5, 3, &batches),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn display_list_batch_validation_rejects_gaps_overlaps_and_empty_ranges() {
+        use super::{GpuDisplayListBatch as Batch, GpuRenderError};
+
+        let gap = [Batch::Rectangles { start: 1, count: 1 }];
+        assert_eq!(
+            super::validate_display_list_batches(2, 0, &gap),
+            Err(GpuRenderError::InvalidBatchRange)
+        );
+
+        let overlap = [
+            Batch::Rectangles { start: 0, count: 2 },
+            Batch::Rectangles { start: 1, count: 1 },
+        ];
+        assert_eq!(
+            super::validate_display_list_batches(3, 0, &overlap),
+            Err(GpuRenderError::InvalidBatchRange)
+        );
+
+        let empty = [Batch::Triangles { start: 0, count: 0 }];
+        assert_eq!(
+            super::validate_display_list_batches(0, 0, &empty),
+            Err(GpuRenderError::InvalidBatchRange)
+        );
+    }
+
+    #[test]
+    fn display_list_batch_validation_rejects_overflow_and_unreferenced_geometry() {
+        use super::{GpuDisplayListBatch as Batch, GpuRenderError};
+
+        let overflow = [Batch::Rectangles {
+            start: usize::MAX,
+            count: 2,
+        }];
+        assert_eq!(
+            super::validate_display_list_batches(0, 0, &overflow),
+            Err(GpuRenderError::InvalidBatchRange)
+        );
+
+        let unreferenced = [Batch::Triangles { start: 0, count: 1 }];
+        assert_eq!(
+            super::validate_display_list_batches(0, 2, &unreferenced),
+            Err(GpuRenderError::InvalidBatchRange)
+        );
+    }
 
     #[test]
     fn viewport_uniform_uses_expected_native_float_layout() {
