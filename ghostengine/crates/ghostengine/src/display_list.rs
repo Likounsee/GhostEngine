@@ -3248,13 +3248,28 @@ fn gpu_append_gradient_draw(
         transform.transform_point(crate::Vector::new(right_local, bottom_local)),
         transform.transform_point(crate::Vector::new(left_local, bottom_local)),
     ];
-    if corners.iter().any(|point| !point.x.is_finite() || !point.y.is_finite()) {
+    if corners
+        .iter()
+        .any(|point| !point.x.is_finite() || !point.y.is_finite())
+    {
         return Ok(false);
     }
-    let min_x = corners.iter().map(|point| point.x).fold(f32::INFINITY, f32::min);
-    let min_y = corners.iter().map(|point| point.y).fold(f32::INFINITY, f32::min);
-    let max_x = corners.iter().map(|point| point.x).fold(f32::NEG_INFINITY, f32::max);
-    let max_y = corners.iter().map(|point| point.y).fold(f32::NEG_INFINITY, f32::max);
+    let min_x = corners
+        .iter()
+        .map(|point| point.x)
+        .fold(f32::INFINITY, f32::min);
+    let min_y = corners
+        .iter()
+        .map(|point| point.y)
+        .fold(f32::INFINITY, f32::min);
+    let max_x = corners
+        .iter()
+        .map(|point| point.x)
+        .fold(f32::NEG_INFINITY, f32::max);
+    let max_y = corners
+        .iter()
+        .map(|point| point.y)
+        .fold(f32::NEG_INFINITY, f32::max);
     let clip_right = clip.x.saturating_add(clip.width).min(width);
     let clip_bottom = clip.y.saturating_add(clip.height).min(height);
     let left = min_x.floor().max(clip.x as f32).min(clip_right as f32);
@@ -3265,10 +3280,14 @@ fn gpu_append_gradient_draw(
         return Ok(true);
     }
     if output.len() == output.capacity() {
-        output.try_reserve(1).map_err(|_| crate::gpu::GpuRenderError::AllocationFailed {
-            requested_bytes: output.len().saturating_add(1)
-                .saturating_mul(core::mem::size_of::<crate::gpu::GpuGradientDraw>()),
-        })?;
+        output
+            .try_reserve(1)
+            .map_err(|_| crate::gpu::GpuRenderError::AllocationFailed {
+                requested_bytes: output
+                    .len()
+                    .saturating_add(1)
+                    .saturating_mul(core::mem::size_of::<crate::gpu::GpuGradientDraw>()),
+            })?;
     }
     output.push(crate::gpu::GpuGradientDraw {
         destination: crate::gpu::GpuRect::new(left, top, right - left, bottom - top),
@@ -6834,7 +6853,10 @@ mod tests {
         )
         .unwrap();
         assert!(triangles.is_empty());
-        assert!(rectangles.is_empty(), "smooth gradients should no longer be expanded into CPU-colored rectangles");
+        assert!(
+            rectangles.is_empty(),
+            "smooth gradients should no longer be expanded into CPU-colored rectangles"
+        );
         assert_eq!(gradients.len(), 3);
         assert!(gradients.iter().all(|draw| {
             draw.destination.x >= 1.0
@@ -6915,8 +6937,14 @@ mod tests {
         )
         .unwrap();
 
-        assert!(gradients.is_empty(), "hard-stop gradients must not use the approximate LUT shader");
-        assert!(!rectangles.is_empty(), "hard-stop gradients retain the exact raster fallback");
+        assert!(
+            gradients.is_empty(),
+            "hard-stop gradients must not use the approximate LUT shader"
+        );
+        assert!(
+            !rectangles.is_empty(),
+            "hard-stop gradients retain the exact raster fallback"
+        );
         assert_eq!(
             batches,
             [crate::gpu::GpuDisplayListBatch::Rectangles {
