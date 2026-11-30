@@ -1939,6 +1939,7 @@ impl DisplayList {
     }
 
     #[cfg(feature = "gpu-wgpu")]
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn gpu_mixed_batches_into(
         &self,
         width: u32,
@@ -2329,6 +2330,7 @@ impl DisplayList {
     }
 
     #[cfg(feature = "gpu-wgpu")]
+    #[allow(dead_code)]
     pub(crate) fn gpu_rect_instances_into(
         &self,
         width: u32,
@@ -2528,6 +2530,7 @@ impl DisplayList {
     }
 
     #[cfg(feature = "gpu-wgpu")]
+    #[allow(dead_code)]
     pub(crate) fn gpu_triangles(
         &self,
         width: u32,
@@ -2540,6 +2543,7 @@ impl DisplayList {
     }
 
     #[cfg(feature = "gpu-wgpu")]
+    #[allow(dead_code)]
     pub(crate) fn gpu_triangles_into(
         &self,
         width: u32,
@@ -2558,6 +2562,7 @@ impl DisplayList {
     }
 
     #[cfg(feature = "gpu-wgpu")]
+    #[allow(dead_code)]
     pub(crate) fn gpu_triangles_into_with_scratch(
         &self,
         width: u32,
@@ -2888,6 +2893,7 @@ fn gpu_append_line_pixel(
 }
 
 #[cfg(feature = "gpu-wgpu")]
+#[allow(clippy::too_many_arguments)]
 fn gpu_append_line_pixels(
     start: Point,
     end: Point,
@@ -3161,6 +3167,7 @@ fn gpu_append_clipped_mesh_triangles(
 }
 
 #[cfg(feature = "gpu-wgpu")]
+#[allow(dead_code)]
 fn gpu_append_rect_triangles(
     rect: crate::gpu::GpuRect,
     color: crate::gpu::GpuColor,
@@ -3198,6 +3205,7 @@ fn gpu_append_rect_triangles(
 /// path backend. Curves are already flattened by DisplayList recording; this
 /// scan conversion handles concavity, multiple contours, and both fill rules.
 #[cfg(feature = "gpu-wgpu")]
+#[allow(dead_code)]
 fn gpu_append_path_scanlines(
     geometry: &FlattenedPath,
     fill_rule: PathFillRule,
@@ -3610,6 +3618,7 @@ fn rounded_rect_path(rect: Rect, radius: u32) -> Path {
 }
 
 #[cfg(feature = "gpu-wgpu")]
+#[allow(dead_code)]
 #[derive(Default)]
 pub(crate) struct GpuAntialiasScratch {
     coverage: Option<Framebuffer>,
@@ -3625,6 +3634,7 @@ pub(crate) struct GpuAntialiasScratch {
 }
 
 #[cfg(feature = "gpu-wgpu")]
+#[allow(clippy::too_many_arguments)]
 fn gpu_append_antialiased_path(
     geometry: &FlattenedPath,
     fill_rule: PathFillRule,
@@ -3712,7 +3722,7 @@ fn gpu_append_antialiased_path(
             fill_flattened_path_even_odd_aa_clipped(coverage, local_geometry, color, local_clip)
         }
         PathFillRule::NonZeroAntialiased => fill_flattened_path_non_zero_aa_clipped(
-            &mut coverage,
+            coverage,
             local_geometry,
             color,
             local_clip,
