@@ -40,6 +40,9 @@ pub mod transform;
 pub mod ui;
 
 #[cfg(feature = "gpu-wgpu")]
+mod gpu_tessellation;
+
+#[cfg(feature = "gpu-wgpu")]
 pub mod gpu;
 
 #[cfg(feature = "native-input")]
