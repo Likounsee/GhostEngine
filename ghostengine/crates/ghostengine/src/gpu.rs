@@ -119,12 +119,15 @@ impl GpuContext {
             })?;
 
         let adapter_info = GpuAdapterInfo::from(adapter.get_info());
+        // Keep the conservative cross-backend limits, but don't unnecessarily
+        // cap render-target dimensions or buffer alignments below adapter support.
+        let required_limits = gpu_device_limits(&adapter.limits());
         let (device, queue) = adapter
             .request_device(
                 &wgpu::DeviceDescriptor {
                     label: Some("GhostEngine GPU device"),
                     required_features: wgpu::Features::empty(),
-                    required_limits: wgpu::Limits::downlevel_defaults(),
+                    required_limits,
                     memory_hints: wgpu::MemoryHints::Performance,
                 },
                 None,
@@ -561,8 +564,16 @@ fn validate_display_list_batches(
 
 const GPU_MSAA_SAMPLE_COUNT: u32 = 4;
 
+fn gpu_device_limits(adapter_limits: &wgpu::Limits) -> wgpu::Limits {
+    wgpu::Limits::downlevel_defaults()
+        .using_resolution(adapter_limits.clone())
+        .using_alignment(adapter_limits.clone())
+}
+
 fn select_msaa_sample_count(flags: wgpu::TextureFormatFeatureFlags) -> u32 {
-    if flags.contains(wgpu::TextureFormatFeatureFlags::MULTISAMPLE_X4) {
+    let required = wgpu::TextureFormatFeatureFlags::MULTISAMPLE_X4
+        | wgpu::TextureFormatFeatureFlags::MULTISAMPLE_RESOLVE;
+    if flags.contains(required) {
         GPU_MSAA_SAMPLE_COUNT
     } else {
         1
@@ -2907,20 +2918,40 @@ struct VertexOutput {
 #[cfg(test)]
 mod tests {
     use super::{
-        select_msaa_sample_count, validate_display_list_batches, viewport_uniform_bytes,
-        GpuColor, GpuDisplayListBatch, GpuRect,
+        gpu_device_limits, select_msaa_sample_count, validate_display_list_batches,
+        viewport_uniform_bytes, GpuColor, GpuDisplayListBatch, GpuRect,
     };
 
     #[test]
-    fn multisampling_uses_four_samples_only_when_the_target_format_supports_it() {
-        assert_eq!(
-            select_msaa_sample_count(wgpu::TextureFormatFeatureFlags::MULTISAMPLE_X4),
-            4
-        );
-        assert_eq!(
-            select_msaa_sample_count(wgpu::TextureFormatFeatureFlags::empty()),
-            1
-        );
+    fn multisampling_requires_both_four_samples_and_resolve_support() {
+        use wgpu::TextureFormatFeatureFlags as Flags;
+
+        assert_eq!(select_msaa_sample_count(Flags::MULTISAMPLE_X4 | Flags::MULTISAMPLE_RESOLVE), 4);
+        assert_eq!(select_msaa_sample_count(Flags::MULTISAMPLE_X4), 1);
+        assert_eq!(select_msaa_sample_count(Flags::MULTISAMPLE_RESOLVE), 1);
+        assert_eq!(select_msaa_sample_count(Flags::empty()), 1);
+    }
+
+    #[test]
+    fn gpu_device_limits_keep_compatibility_and_use_adapter_resolution_and_alignment() {
+        let adapter = wgpu::Limits {
+            max_texture_dimension_1d: 16_384,
+            max_texture_dimension_2d: 16_384,
+            max_texture_dimension_3d: 2_048,
+            min_uniform_buffer_offset_alignment: 512,
+            min_storage_buffer_offset_alignment: 256,
+            ..wgpu::Limits::downlevel_defaults()
+        };
+        let requested = gpu_device_limits(&adapter);
+        let conservative = wgpu::Limits::downlevel_defaults();
+
+        assert_eq!(requested.max_texture_dimension_1d, adapter.max_texture_dimension_1d);
+        assert_eq!(requested.max_texture_dimension_2d, adapter.max_texture_dimension_2d);
+        assert_eq!(requested.max_texture_dimension_3d, adapter.max_texture_dimension_3d);
+        assert_eq!(requested.min_uniform_buffer_offset_alignment, adapter.min_uniform_buffer_offset_alignment);
+        assert_eq!(requested.min_storage_buffer_offset_alignment, adapter.min_storage_buffer_offset_alignment);
+        assert_eq!(requested.max_buffer_size, conservative.max_buffer_size);
+        assert_eq!(requested.max_storage_buffer_binding_size, conservative.max_storage_buffer_binding_size);
     }
 
     #[test]
