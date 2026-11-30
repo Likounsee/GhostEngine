@@ -3125,7 +3125,9 @@ fn gpu_stroke_subpath_is_degenerate(points: &[crate::Vector]) -> bool {
 /// Projecting every point onto the first non-degenerate segment handles
 /// intermediate points, reversals and duplicate vertices without allocating.
 #[cfg(feature = "gpu-wgpu")]
-fn gpu_collinear_stroke_endpoints(points: &[crate::Vector]) -> Option<(crate::Vector, crate::Vector)> {
+fn gpu_collinear_stroke_endpoints(
+    points: &[crate::Vector],
+) -> Option<(crate::Vector, crate::Vector)> {
     let origin = *points.first()?;
     if !origin.x.is_finite() || !origin.y.is_finite() {
         return None;
