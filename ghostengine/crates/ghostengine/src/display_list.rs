@@ -3301,6 +3301,9 @@ fn gpu_append_native_stroke(
 /// Counts a simple closed opaque contour mesh. Self-intersections and
 /// degenerate edges deliberately retain the established coverage fallback.
 #[cfg(feature = "gpu-wgpu")]
+const GPU_NATIVE_CLOSED_STROKE_MAX_SEGMENTS: usize = 4096;
+
+#[cfg(feature = "gpu-wgpu")]
 fn gpu_native_closed_stroke_triangle_count(
     points: &[crate::Vector],
     radius: f32,
@@ -3309,6 +3312,7 @@ fn gpu_native_closed_stroke_triangle_count(
 ) -> Option<usize> {
     let count = points.len();
     if count < 3
+        || count > GPU_NATIVE_CLOSED_STROKE_MAX_SEGMENTS
         || !radius.is_finite()
         || radius <= 0.0
         || color.a != u8::MAX
@@ -3381,6 +3385,13 @@ fn gpu_stroke_segments_intersect(
     c: crate::Vector,
     d: crate::Vector,
 ) -> bool {
+    if a.x.max(b.x) < c.x.min(d.x)
+        || c.x.max(d.x) < a.x.min(b.x)
+        || a.y.max(b.y) < c.y.min(d.y)
+        || c.y.max(d.y) < a.y.min(b.y)
+    {
+        return false;
+    }
     let cross = |origin: crate::Vector, end: crate::Vector, point: crate::Vector| {
         (end.x - origin.x).mul_add(
             point.y - origin.y,
@@ -3402,24 +3413,25 @@ fn gpu_stroke_segments_intersect(
     ]
     .into_iter()
     .fold(1.0_f32, f32::max);
-    let epsilon = 1.0e-6 * scale * scale;
+    let cross_epsilon = 1.0e-6 * scale * scale;
+    let coordinate_epsilon = 1.0e-6 * scale;
     let opposite = |first: f32, second: f32| {
-        (first > epsilon && second < -epsilon)
-            || (first < -epsilon && second > epsilon)
+        (first > cross_epsilon && second < -cross_epsilon)
+            || (first < -cross_epsilon && second > cross_epsilon)
     };
     if opposite(ab_c, ab_d) && opposite(cd_a, cd_b) {
         return true;
     }
     let on_segment = |start: crate::Vector, end: crate::Vector, point: crate::Vector| {
-        point.x >= start.x.min(end.x) - epsilon
-            && point.x <= start.x.max(end.x) + epsilon
-            && point.y >= start.y.min(end.y) - epsilon
-            && point.y <= start.y.max(end.y) + epsilon
+        point.x >= start.x.min(end.x) - coordinate_epsilon
+            && point.x <= start.x.max(end.x) + coordinate_epsilon
+            && point.y >= start.y.min(end.y) - coordinate_epsilon
+            && point.y <= start.y.max(end.y) + coordinate_epsilon
     };
-    (ab_c.abs() <= epsilon && on_segment(a, b, c))
-        || (ab_d.abs() <= epsilon && on_segment(a, b, d))
-        || (cd_a.abs() <= epsilon && on_segment(c, d, a))
-        || (cd_b.abs() <= epsilon && on_segment(c, d, b))
+    (ab_c.abs() <= cross_epsilon && on_segment(a, b, c))
+        || (ab_d.abs() <= cross_epsilon && on_segment(a, b, d))
+        || (cd_a.abs() <= cross_epsilon && on_segment(c, d, a))
+        || (cd_b.abs() <= cross_epsilon && on_segment(c, d, b))
 }
 
 #[cfg(feature = "gpu-wgpu")]
@@ -7798,6 +7810,53 @@ mod tests {
                 |point| point.x.is_finite() && point.y.is_finite()
             ));
         }
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
+    fn gpu_closed_stroke_validation_bounds_work_for_large_contours() {
+        let points = vec![
+            crate::Vector::new(1.0, 1.0);
+            super::GPU_NATIVE_CLOSED_STROKE_MAX_SEGMENTS + 1
+        ];
+        assert!(super::gpu_native_closed_stroke_triangle_count(
+            &points,
+            1.0,
+            StrokeStyle::new(2.0),
+            Color::WHITE,
+        )
+        .is_none());
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
+    fn gpu_translation_supports_concave_closed_stroke_contours() {
+        let mut path = Path::new();
+        path.move_to(crate::Vector::new(2.0, 2.0))
+            .line_to(crate::Vector::new(13.0, 2.0))
+            .line_to(crate::Vector::new(13.0, 6.0))
+            .line_to(crate::Vector::new(7.0, 6.0))
+            .line_to(crate::Vector::new(7.0, 13.0))
+            .line_to(crate::Vector::new(2.0, 13.0))
+            .close();
+        let geometry = path.flatten(0.25).unwrap();
+        let mut triangles = Vec::new();
+        let handled = super::gpu_append_native_stroke(
+            &geometry,
+            StrokeStyle::new(2.0).with_join(crate::StrokeJoin::Round),
+            Color::WHITE,
+            false,
+            Rect::new(0, 0, 16, 16),
+            16,
+            16,
+            &mut triangles,
+        )
+        .unwrap();
+        assert!(handled);
+        assert!(!triangles.is_empty());
+        assert!(triangles.iter().flat_map(|triangle| triangle.points).all(
+            |point| point.x.is_finite() && point.y.is_finite()
+        ));
     }
 
     #[cfg(feature = "gpu-wgpu")]
