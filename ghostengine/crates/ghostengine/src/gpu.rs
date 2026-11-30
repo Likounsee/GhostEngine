@@ -300,7 +300,6 @@ pub(crate) struct GpuGradientDraw {
     pub(crate) lookup: Arc<[crate::Color]>,
 }
 
-
 /// GPU-resident gradient lookup data. Keeping the Arc alive prevents pointer-key
 /// reuse while the corresponding packed table remains cached on the device.
 struct GpuGradientLookupCacheEntry {
@@ -1265,7 +1264,14 @@ struct VertexOutput {
             &mut self.display_list_antialias_scratch,
         );
         let result = translation.and_then(|clear_color| {
-            self.render_mixed_batches(&rectangles, &triangles, &textures, &gradients, &batches, clear_color)
+            self.render_mixed_batches(
+                &rectangles,
+                &triangles,
+                &textures,
+                &gradients,
+                &batches,
+                clear_color,
+            )
         });
         self.display_list_rectangles = rectangles;
         self.display_list_triangles = triangles;
