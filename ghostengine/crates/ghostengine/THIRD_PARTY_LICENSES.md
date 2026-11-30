@@ -1,7 +1,7 @@
 # GhostEngine — third-party dependency notices
 
 This file is generated from the resolved `ghostengine/Cargo.lock` dependency graph.
-It includes the selected license texts and the packages that use each license.
+It includes selected license texts, canonical legal-code links where appropriate, and the packages that use each license.
 The graph covers all GhostEngine features and the supported Linux, Windows and macOS target triples.
 
 ## License overview
@@ -12,6 +12,7 @@ The graph covers all GhostEngine features and the supported Linux, Windows and m
 - **Unicode License v3** (`Unicode-3.0`) — 2 package(s)
 - **ISC License** (`ISC`) — 1 package(s)
 - **zlib License** (`Zlib`) — 1 package(s)
+- **Creative Commons Zero v1.0 Universal** (`CC0-1.0`) — 1 package(s)
 
 ## Apache License 2.0 (`Apache-2.0`)
 
@@ -4990,3 +4991,11 @@ the following restrictions:
 - `foldhash` 0.1.5
 
 
+
+## Creative Commons Zero v1.0 Universal (`CC0-1.0`)
+
+The full legal code is available from Creative Commons: https://creativecommons.org/publicdomain/zero/1.0/legalcode
+
+### Packages using this license
+
+- `hexf-parse` 0.2.1

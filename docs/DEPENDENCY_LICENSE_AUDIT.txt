@@ -208,3 +208,4 @@ xkeysym@0.2.1 (3): MIT, Apache-2.0, Zlib
 zerocopy@0.8.66 (3): BSD-2-Clause, Apache-2.0, MIT
 zune-core@0.5.3 (3): MIT, Apache-2.0, Zlib
 zune-jpeg@0.5.15 (3): MIT, Apache-2.0, Zlib
+hexf-parse@0.2.1 (1): CC0-1.0
