@@ -2359,6 +2359,7 @@ impl DisplayList {
                     let Some(effective_clip) = clip.intersection(target_bounds) else {
                         continue;
                     };
+                    let radius_squared = *radius * *radius;
                     gpu_append_gradient_pixels(
                         *rect,
                         *transform,
@@ -2366,12 +2367,11 @@ impl DisplayList {
                         width,
                         height,
                         |point| {
-                            Some(
-                                gradient.sample_radial_raster(
-                                    ((point.x - center.x).powi(2) + (point.y - center.y).powi(2))
-                                        / (*radius * *radius),
-                                ),
-                            )
+                            let dx = point.x - center.x;
+                            let dy = point.y - center.y;
+                            Some(gradient.sample_radial_raster(
+                                (dx * dx + dy * dy) / radius_squared,
+                            ))
                         },
                         rectangles,
                         antialias_scratch,
