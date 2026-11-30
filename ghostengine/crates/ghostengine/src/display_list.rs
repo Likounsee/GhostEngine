@@ -3102,15 +3102,9 @@ fn gpu_append_gradient_pixels(
     if left >= right || top >= bottom {
         return Ok(());
     }
-    let count = (right - left) as usize * (bottom - top) as usize;
-    output
-        .try_reserve(count)
-        .map_err(|_| crate::gpu::GpuRenderError::AllocationFailed {
-            requested_bytes: output
-                .len()
-                .saturating_add(count)
-                .saturating_mul(core::mem::size_of::<crate::gpu::GpuRectInstance>()),
-        })?;
+    // Reserve only when a visible, non-transparent sample is emitted.
+    // Reserving the entire transformed bounds here can allocate width * height
+    // instances even when most samples are transparent or outside the shape.
     let local_x_step = inverse.transform_vector(crate::Vector::new(1.0, 0.0));
     for y in top..bottom {
         let mut local =
@@ -3123,6 +3117,18 @@ fn gpu_append_gradient_pixels(
             {
                 if let Some(color) = sample(local) {
                     if color.a != 0 {
+                        if output.len() == output.capacity() {
+                            output.try_reserve(1).map_err(|_| {
+                                crate::gpu::GpuRenderError::AllocationFailed {
+                                    requested_bytes: output
+                                        .len()
+                                        .saturating_add(1)
+                                        .saturating_mul(core::mem::size_of::<
+                                            crate::gpu::GpuRectInstance,
+                                        >()),
+                                }
+                            })?;
+                        }
                         output.push(crate::gpu::GpuRectInstance::new(
                             crate::gpu::GpuRect::new(x as f32, y as f32, 1.0, 1.0),
                             crate::gpu::GpuColor::from(color),
@@ -6263,6 +6269,25 @@ mod tests {
             }]
         );
         assert!(antialias_scratch.stroke.allocated_bytes() > 0);
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
+    fn gpu_gradient_translation_does_not_reserve_for_transparent_samples() {
+        let mut rectangles = Vec::new();
+        super::gpu_append_gradient_pixels(
+            Rect::new(0, 0, 256, 256),
+            Transform2D::IDENTITY,
+            Rect::new(0, 0, 256, 256),
+            256,
+            256,
+            |_| None,
+            &mut rectangles,
+        )
+        .unwrap();
+
+        assert!(rectangles.is_empty());
+        assert_eq!(rectangles.capacity(), 0);
     }
 
     #[cfg(feature = "gpu-wgpu")]
