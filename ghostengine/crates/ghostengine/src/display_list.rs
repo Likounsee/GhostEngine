@@ -2994,11 +2994,12 @@ impl DisplayList {
     }
 }
 
-/// Emits simple butt-capped, single-segment strokes as native GPU triangles.
+/// Emits butt-capped, non-antialiased collinear strokes as native GPU triangles.
 ///
-/// Complex paths, joins, round/square caps and antialiasing keep using the
-/// existing coverage rasterizer. Straight strokes also support rectangular
-/// clipping by clipping their GPU triangles before batching.
+/// A flattened subpath may contain any number of connected points: when all
+/// segments lie on the same line, their union is one continuous stroke and can
+/// be emitted as a single quad. Non-collinear paths, closed contours, caps and
+/// antialiasing retain the existing coverage-rasterizer fallback.
 #[cfg(feature = "gpu-wgpu")]
 #[allow(clippy::too_many_arguments)]
 fn gpu_append_native_stroke(
@@ -3027,53 +3028,25 @@ fn gpu_append_native_stroke(
         || geometry
             .subpaths
             .iter()
-            .any(|subpath| subpath.closed || subpath.points.len() != 2)
+            .any(|subpath| subpath.closed || subpath.points.len() < 2)
     {
         return Ok(false);
     }
 
     let radius = style.width * 0.5;
-    let triangle_count = geometry.subpaths.len().checked_mul(2).ok_or(
-        crate::gpu::GpuRenderError::AllocationFailed {
-            requested_bytes: usize::MAX,
-        },
-    )?;
-
-    // Validate the entire draw before mutating the caller's batch. The second
-    // pass can then append directly into reusable renderer storage.
+    let mut triangle_count = 0_usize;
+    // Validate and count before mutating the output, keeping fallback atomic.
     for subpath in &geometry.subpaths {
-        let start = subpath.points[0];
-        let end = subpath.points[1];
-        if !start.x.is_finite() || !start.y.is_finite() || !end.x.is_finite() || !end.y.is_finite()
-        {
+        if gpu_collinear_stroke_endpoints(&subpath.points).is_none() {
             return Ok(false);
         }
-        let dx = end.x - start.x;
-        let dy = end.y - start.y;
-        let length_squared = dx.mul_add(dx, dy * dy);
-        if !length_squared.is_finite() || length_squared <= f32::EPSILON {
-            return Ok(false);
-        }
-        let inverse_length = length_squared.sqrt().recip();
-        let normal_x = -dy * inverse_length * radius;
-        let normal_y = dx * inverse_length * radius;
-        let points = [
-            crate::Vector::new(start.x + normal_x, start.y + normal_y),
-            crate::Vector::new(start.x - normal_x, start.y - normal_y),
-            crate::Vector::new(end.x + normal_x, end.y + normal_y),
-            crate::Vector::new(end.x - normal_x, end.y - normal_y),
-        ];
-        if points
-            .iter()
-            .any(|point| !point.x.is_finite() || !point.y.is_finite())
-        {
-            return Ok(false);
-        }
+        triangle_count = triangle_count.checked_add(2).ok_or(
+            crate::gpu::GpuRenderError::AllocationFailed {
+                requested_bytes: usize::MAX,
+            },
+        )?;
     }
 
-    // Clipping a triangle against a rectangle yields at most five fan
-    // triangles. Reserve the worst case up front so appending is transactional
-    // with respect to allocation failures.
     let maximum_output = if effective_clip == target_bounds {
         triangle_count
     } else {
@@ -3091,10 +3064,12 @@ fn gpu_append_native_stroke(
                 .saturating_mul(core::mem::size_of::<crate::gpu::GpuTriangle>()),
         }
     })?;
+
     let gpu_color = crate::gpu::GpuColor::from(color);
     for subpath in &geometry.subpaths {
-        let start = subpath.points[0];
-        let end = subpath.points[1];
+        let Some((start, end)) = gpu_collinear_stroke_endpoints(&subpath.points) else {
+            unreachable!("all subpaths were validated before appending");
+        };
         let dx = end.x - start.x;
         let dy = end.y - start.y;
         let inverse_length = dx.mul_add(dx, dy * dy).sqrt().recip();
@@ -3113,6 +3088,63 @@ fn gpu_append_native_stroke(
         }
     }
     Ok(true)
+}
+
+/// Returns the extreme endpoints of a connected collinear polyline.
+///
+/// Projecting every point onto the first non-degenerate segment handles
+/// intermediate points, reversals and duplicate vertices without allocating.
+#[cfg(feature = "gpu-wgpu")]
+fn gpu_collinear_stroke_endpoints(points: &[crate::Vector]) -> Option<(crate::Vector, crate::Vector)> {
+    let origin = *points.first()?;
+    if !origin.x.is_finite() || !origin.y.is_finite() {
+        return None;
+    }
+    let mut direction = None;
+    for point in points.iter().copied().skip(1) {
+        if !point.x.is_finite() || !point.y.is_finite() {
+            return None;
+        }
+        let dx = point.x - origin.x;
+        let dy = point.y - origin.y;
+        let length_squared = dx.mul_add(dx, dy * dy);
+        if !length_squared.is_finite() {
+            return None;
+        }
+        if length_squared > f32::EPSILON {
+            let inverse_length = length_squared.sqrt().recip();
+            direction = Some((dx * inverse_length, dy * inverse_length));
+            break;
+        }
+    }
+    let (unit_x, unit_y) = direction?;
+    let mut minimum = 0.0_f32;
+    let mut maximum = 0.0_f32;
+    for point in points.iter().copied() {
+        let dx = point.x - origin.x;
+        let dy = point.y - origin.y;
+        let projection = dx.mul_add(unit_x, dy * unit_y);
+        let cross = dx.mul_add(unit_y, -dy * unit_x);
+        let tolerance = 1.0e-4 * (1.0 + projection.abs());
+        if !projection.is_finite() || !cross.is_finite() || cross.abs() > tolerance {
+            return None;
+        }
+        minimum = minimum.min(projection);
+        maximum = maximum.max(projection);
+    }
+    if maximum - minimum <= f32::EPSILON {
+        return None;
+    }
+    Some((
+        crate::Vector::new(
+            unit_x.mul_add(minimum, origin.x),
+            unit_y.mul_add(minimum, origin.y),
+        ),
+        crate::Vector::new(
+            unit_x.mul_add(maximum, origin.x),
+            unit_y.mul_add(maximum, origin.y),
+        ),
+    ))
 }
 
 #[cfg(feature = "gpu-wgpu")]
