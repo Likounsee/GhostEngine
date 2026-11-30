@@ -3156,23 +3156,23 @@ fn gpu_append_native_stroke(
         if subpath.points.len() < 2 || gpu_stroke_subpath_is_degenerate(&subpath.points) {
             continue;
         }
-        if style.cap == StrokeCap::Round {
+        let subpath_triangles = if style.cap == StrokeCap::Round {
             if gpu_native_collinear_stroke_capsule_basis(&subpath.points, radius).is_none() {
                 return Ok(false);
             }
-        } else if gpu_native_collinear_stroke_quad(&subpath.points, radius, style.cap).is_none() {
+            gpu_round_cap_segments(radius) * 2 + 2
+        } else if gpu_native_collinear_stroke_quad(&subpath.points, radius, style.cap).is_some() {
+            2
+        } else if let Some(bend) = gpu_native_single_bend_stroke(&subpath.points, radius, style, color) {
+            bend.triangle_count
+        } else {
             return Ok(false);
-        }
+        };
         drawable_subpaths = drawable_subpaths.checked_add(1).ok_or(
             crate::gpu::GpuRenderError::AllocationFailed {
                 requested_bytes: usize::MAX,
             },
         )?;
-        let subpath_triangles = if style.cap == StrokeCap::Round {
-            gpu_round_cap_segments(radius) * 2 + 2
-        } else {
-            2
-        };
         triangle_count = triangle_count.checked_add(subpath_triangles).ok_or(
             crate::gpu::GpuRenderError::AllocationFailed {
                 requested_bytes: usize::MAX,
@@ -3223,12 +3223,9 @@ fn gpu_append_native_stroke(
                 gpu_color,
                 output,
             )?;
-        } else {
-            let Some([a, b, c, d]) =
-                gpu_native_collinear_stroke_quad(&subpath.points, radius, style.cap)
-            else {
-                unreachable!("all drawable subpaths were validated before appending");
-            };
+        } else if let Some([a, b, c, d]) =
+            gpu_native_collinear_stroke_quad(&subpath.points, radius, style.cap)
+        {
             if effective_clip == target_bounds {
                 output.push(crate::gpu::GpuTriangle::new([a, b, c], gpu_color));
                 output.push(crate::gpu::GpuTriangle::new([c, b, d], gpu_color));
@@ -3236,9 +3233,235 @@ fn gpu_append_native_stroke(
                 let mesh = [[a, b, c], [c, b, d]];
                 gpu_append_clipped_mesh_triangles(&mesh, effective_clip, gpu_color, output)?;
             }
+        } else {
+            let Some(bend) = gpu_native_single_bend_stroke(&subpath.points, radius, style, color)
+            else {
+                unreachable!("all drawable native bend strokes were validated before appending");
+            };
+            gpu_append_native_bend_stroke(
+                &subpath.points,
+                bend,
+                effective_clip,
+                target_bounds,
+                gpu_color,
+                output,
+            )?;
         }
     }
     Ok(true)
+}
+
+#[cfg(feature = "gpu-wgpu")]
+#[derive(Clone, Copy)]
+struct GpuNativeStrokeBend {
+    first_quad: [crate::Vector; 4],
+    second_quad: [crate::Vector; 4],
+    outer_start: crate::Vector,
+    outer_end: crate::Vector,
+    miter: crate::Vector,
+    turn_angle: f32,
+    join_segments: usize,
+    triangle_count: usize,
+}
+
+/// Builds a conservative native mesh for one open, three-point bend.
+///
+/// The fast path is limited to opaque butt-capped strokes: segment quads may
+/// overlap at the inner corner, which is visually exact for opaque source
+/// colors but would otherwise compound alpha. All other cases keep the
+/// existing coverage-rasterizer fallback.
+#[cfg(feature = "gpu-wgpu")]
+fn gpu_native_single_bend_stroke(
+    points: &[crate::Vector],
+    radius: f32,
+    style: StrokeStyle,
+    color: Color,
+) -> Option<GpuNativeStrokeBend> {
+    if points.len() != 3
+        || style.cap != StrokeCap::Butt
+        || color.a != u8::MAX
+        || !radius.is_finite()
+        || radius <= 0.0
+    {
+        return None;
+    }
+    let [start, corner, end] = [points[0], points[1], points[2]];
+    if ![start, corner, end]
+        .iter()
+        .all(|point| point.x.is_finite() && point.y.is_finite())
+    {
+        return None;
+    }
+    let dx0 = corner.x - start.x;
+    let dy0 = corner.y - start.y;
+    let dx1 = end.x - corner.x;
+    let dy1 = end.y - corner.y;
+    let length0 = dx0.mul_add(dx0, dy0 * dy0).sqrt();
+    let length1 = dx1.mul_add(dx1, dy1 * dy1).sqrt();
+    if !length0.is_finite()
+        || !length1.is_finite()
+        || length0 <= f32::EPSILON
+        || length1 <= f32::EPSILON
+    {
+        return None;
+    }
+    let inverse0 = length0.recip();
+    let inverse1 = length1.recip();
+    let (ux0, uy0) = (dx0 * inverse0, dy0 * inverse0);
+    let (ux1, uy1) = (dx1 * inverse1, dy1 * inverse1);
+    let cross = ux0.mul_add(uy1, -uy0 * ux1);
+    let dot = ux0.mul_add(ux1, uy0 * uy1).clamp(-1.0, 1.0);
+    if !cross.is_finite() || cross.abs() <= 1.0e-4 || dot <= -0.9999 {
+        return None;
+    }
+
+    let normal0 = crate::Vector::new(-uy0, ux0);
+    let normal1 = crate::Vector::new(-uy1, ux1);
+    let outer_sign = if cross > 0.0 { -1.0 } else { 1.0 };
+    let outer_start = crate::Vector::new(
+        corner.x + normal0.x * radius * outer_sign,
+        corner.y + normal0.y * radius * outer_sign,
+    );
+    let outer_end = crate::Vector::new(
+        corner.x + normal1.x * radius * outer_sign,
+        corner.y + normal1.y * radius * outer_sign,
+    );
+    let first_quad = gpu_native_collinear_stroke_quad(
+        &[start, corner],
+        radius,
+        StrokeCap::Butt,
+    )?;
+    let second_quad = gpu_native_collinear_stroke_quad(
+        &[corner, end],
+        radius,
+        StrokeCap::Butt,
+    )?;
+
+    let denominator = 1.0 + dot;
+    if !denominator.is_finite() || denominator <= 1.0e-5 {
+        return None;
+    }
+    let miter_scale = outer_sign * radius / denominator;
+    let miter = crate::Vector::new(
+        corner.x + (normal0.x + normal1.x) * miter_scale,
+        corner.y + (normal0.y + normal1.y) * miter_scale,
+    );
+    if !miter.x.is_finite() || !miter.y.is_finite() {
+        return None;
+    }
+    let miter_length = ((miter.x - corner.x).powi(2) + (miter.y - corner.y).powi(2)).sqrt();
+    let turn_angle = cross.atan2(dot);
+    if !miter_length.is_finite() || !turn_angle.is_finite() {
+        return None;
+    }
+    let (join_segments, join_triangles) = match style.join {
+        crate::StrokeJoin::Bevel => (1, 1),
+        crate::StrokeJoin::Miter => {
+            if !style.miter_limit.is_finite()
+                || style.miter_limit < 1.0
+                || miter_length > radius * style.miter_limit
+            {
+                return None;
+            }
+            (1, 2)
+        }
+        crate::StrokeJoin::Round => {
+            let segments = ((turn_angle.abs() / core::f32::consts::PI)
+                * gpu_round_cap_segments(radius) as f32)
+                .ceil()
+                .max(1.0) as usize;
+            (segments, segments)
+        }
+    };
+    Some(GpuNativeStrokeBend {
+        first_quad,
+        second_quad,
+        outer_start,
+        outer_end,
+        miter,
+        turn_angle,
+        join_segments,
+        triangle_count: 4 + join_triangles,
+    })
+}
+
+#[cfg(feature = "gpu-wgpu")]
+fn gpu_append_native_bend_stroke(
+    points: &[crate::Vector],
+    bend: GpuNativeStrokeBend,
+    clip: Rect,
+    target_bounds: Rect,
+    color: crate::gpu::GpuColor,
+    output: &mut Vec<crate::gpu::GpuTriangle>,
+) -> Result<(), crate::gpu::GpuRenderError> {
+    for quad in [bend.first_quad, bend.second_quad] {
+        let [a, b, c, d] = quad;
+        let mesh = [[a, b, c], [c, b, d]];
+        gpu_append_clipped_mesh_triangles(&mesh, clip, color, output)?;
+    }
+    let corner = points[1];
+    match bend.join_segments {
+        1 if bend.triangle_count == 5 => {
+            if bend.miter.x == corner.x && bend.miter.y == corner.y {
+                gpu_append_native_stroke_triangle(
+                    [corner, bend.outer_start, bend.outer_end],
+                    clip,
+                    target_bounds,
+                    color,
+                    output,
+                )?;
+            } else {
+                gpu_append_native_stroke_triangle(
+                    [corner, bend.outer_start, bend.miter],
+                    clip,
+                    target_bounds,
+                    color,
+                    output,
+                )?;
+                gpu_append_native_stroke_triangle(
+                    [corner, bend.miter, bend.outer_end],
+                    clip,
+                    target_bounds,
+                    color,
+                    output,
+                )?;
+            }
+        }
+        _ => {
+            let first_angle = (bend.outer_start.y - corner.y)
+                .atan2(bend.outer_start.x - corner.x);
+            for step in 0..bend.join_segments {
+                let angle0 = first_angle
+                    + bend.turn_angle * step as f32 / bend.join_segments as f32;
+                let angle1 = first_angle
+                    + bend.turn_angle * (step + 1) as f32 / bend.join_segments as f32;
+                let point0 = crate::Vector::new(
+                    corner.x + bend.outer_start.x.mul_add(0.0, 0.0)
+                        + (bend.outer_start.x - corner.x) * angle0.cos()
+                        - (bend.outer_start.y - corner.y) * angle0.sin(),
+                    corner.y
+                        + (bend.outer_start.x - corner.x) * angle0.sin()
+                        + (bend.outer_start.y - corner.y) * angle0.cos(),
+                );
+                let point1 = crate::Vector::new(
+                    corner.x
+                        + (bend.outer_end.x - corner.x) * angle1.cos()
+                        - (bend.outer_end.y - corner.y) * angle1.sin(),
+                    corner.y
+                        + (bend.outer_end.x - corner.x) * angle1.sin()
+                        + (bend.outer_end.y - corner.y) * angle1.cos(),
+                );
+                gpu_append_native_stroke_triangle(
+                    [corner, point0, point1],
+                    clip,
+                    target_bounds,
+                    color,
+                    output,
+                )?;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Returns whether a finite contour has no measurable extent.
