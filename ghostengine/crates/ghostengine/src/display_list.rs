@@ -2118,6 +2118,199 @@ impl DisplayList {
         Ok((crate::gpu::GpuColor::from(clear_color), rectangles))
     }
 
+    #[cfg(feature = "gpu-wgpu")]
+    pub(crate) fn gpu_triangles(
+        &self,
+        width: u32,
+        height: u32,
+    ) -> Result<(crate::gpu::GpuColor, Vec<crate::gpu::GpuTriangle>), crate::gpu::GpuRenderError>
+    {
+        let target_bounds = Rect::new(0, 0, width, height);
+        let mut clear_color = Color::TRANSPARENT;
+        let mut triangles = Vec::new();
+
+        for command in &self.commands {
+            match command {
+                Command::Clear(color) => {
+                    clear_color = *color;
+                    triangles.clear();
+                }
+                Command::Line {
+                    start,
+                    end,
+                    color,
+                    antialias: false,
+                    clip,
+                } if start.x == end.x || start.y == end.y => {
+                    let rect = if start.y == end.y {
+                        if start.y < 0 || start.y as u32 >= height {
+                            continue;
+                        }
+                        let left = start.x.min(end.x).max(0);
+                        let right = start.x.max(end.x).min(
+                            width.saturating_sub(1).min(i32::MAX as u32) as i32,
+                        );
+                        if left > right {
+                            continue;
+                        }
+                        Rect::new(
+                            left as u32,
+                            start.y as u32,
+                            (i64::from(right) - i64::from(left) + 1) as u32,
+                            1,
+                        )
+                    } else {
+                        if start.x < 0 || start.x as u32 >= width {
+                            continue;
+                        }
+                        let top = start.y.min(end.y).max(0);
+                        let bottom = start.y.max(end.y).min(
+                            height.saturating_sub(1).min(i32::MAX as u32) as i32,
+                        );
+                        if top > bottom {
+                            continue;
+                        }
+                        Rect::new(
+                            start.x as u32,
+                            top as u32,
+                            1,
+                            (i64::from(bottom) - i64::from(top) + 1) as u32,
+                        )
+                    };
+                    let Some(effective_clip) = clip.intersection(target_bounds) else {
+                        continue;
+                    };
+                    if let Some(clipped) = rect.intersection(effective_clip) {
+                        gpu_append_rect_triangles(
+                            crate::gpu::GpuRect::new(
+                                clipped.x as f32,
+                                clipped.y as f32,
+                                clipped.width as f32,
+                                clipped.height as f32,
+                            ),
+                            crate::gpu::GpuColor::from(*color),
+                            &mut triangles,
+                        )?;
+                    }
+                }
+                Command::Line { .. } => {
+                    return Err(crate::gpu::GpuRenderError::UnsupportedDisplayListCommand);
+                }
+                Command::FillPath {
+                    geometry,
+                    color,
+                    fill_rule,
+                    clip,
+                } => {
+                    let Some(effective_clip) = clip.intersection(target_bounds) else {
+                        continue;
+                    };
+                    let gpu_color = crate::gpu::GpuColor::from(*color);
+                    if matches!(
+                        fill_rule,
+                        PathFillRule::EvenOddAntialiased | PathFillRule::NonZeroAntialiased
+                    ) {
+                        let mut coverage = Vec::new();
+                        gpu_append_antialiased_path(
+                            geometry,
+                            *fill_rule,
+                            effective_clip,
+                            *color,
+                            width,
+                            height,
+                            &mut coverage,
+                        )?;
+                        for rectangle in coverage {
+                            gpu_append_rect_triangles(
+                                rectangle.rect,
+                                rectangle.color,
+                                &mut triangles,
+                            )?;
+                        }
+                    } else if let Some(rect) = gpu_axis_aligned_quad(geometry) {
+                        let left = rect.x.max(effective_clip.x as f32);
+                        let top = rect.y.max(effective_clip.y as f32);
+                        let right = (rect.x + rect.width)
+                            .min(effective_clip.x.saturating_add(effective_clip.width) as f32);
+                        let bottom = (rect.y + rect.height)
+                            .min(effective_clip.y.saturating_add(effective_clip.height) as f32);
+                        if right > left && bottom > top {
+                            gpu_append_rect_triangles(
+                                crate::gpu::GpuRect::new(left, top, right - left, bottom - top),
+                                gpu_color,
+                                &mut triangles,
+                            )?;
+                        }
+                    } else if effective_clip == target_bounds {
+                        let rule = match fill_rule {
+                            PathFillRule::EvenOdd => crate::gpu_tessellation::FillRule::EvenOdd,
+                            PathFillRule::NonZero => crate::gpu_tessellation::FillRule::NonZero,
+                            PathFillRule::EvenOddAntialiased
+                            | PathFillRule::NonZeroAntialiased => unreachable!(),
+                        };
+                        let mesh = crate::gpu_tessellation::tessellate(geometry, rule);
+                        triangles.try_reserve(mesh.len()).map_err(|_| {
+                            crate::gpu::GpuRenderError::AllocationFailed {
+                                requested_bytes: triangles
+                                    .len()
+                                    .saturating_add(mesh.len())
+                                    .saturating_mul(core::mem::size_of::<
+                                        crate::gpu::GpuTriangle,
+                                    >()),
+                            }
+                        })?;
+                        triangles.extend(mesh.into_iter().map(|points| {
+                            crate::gpu::GpuTriangle::new(points, gpu_color)
+                        }));
+                    } else {
+                        let mut spans = Vec::new();
+                        gpu_append_path_scanlines(
+                            geometry,
+                            *fill_rule,
+                            effective_clip,
+                            *color,
+                            &mut spans,
+                        )?;
+                        for rectangle in spans {
+                            gpu_append_rect_triangles(
+                                rectangle.rect,
+                                rectangle.color,
+                                &mut triangles,
+                            )?;
+                        }
+                    }
+                }
+                Command::FillRects {
+                    rectangles: batch,
+                    color,
+                    clip,
+                } => {
+                    let Some(effective_clip) = clip.intersection(target_bounds) else {
+                        continue;
+                    };
+                    let gpu_color = crate::gpu::GpuColor::from(*color);
+                    for rect in batch {
+                        if let Some(clipped) = rect.intersection(effective_clip) {
+                            gpu_append_rect_triangles(
+                                crate::gpu::GpuRect::new(
+                                    clipped.x as f32,
+                                    clipped.y as f32,
+                                    clipped.width as f32,
+                                    clipped.height as f32,
+                                ),
+                                gpu_color,
+                                &mut triangles,
+                            )?;
+                        }
+                    }
+                }
+                _ => return Err(crate::gpu::GpuRenderError::UnsupportedDisplayListCommand),
+            }
+        }
+
+        Ok((crate::gpu::GpuColor::from(clear_color), triangles))
+    }
+
     fn active_clip(&self) -> Option<Rect> {
         match self.clips.last().copied() {
             Some(clip) if clip.width == 0 || clip.height == 0 => None,
@@ -2125,6 +2318,40 @@ impl DisplayList {
             None => Some(Rect::new(0, 0, u32::MAX, u32::MAX)),
         }
     }
+}
+
+#[cfg(feature = "gpu-wgpu")]
+fn gpu_append_rect_triangles(
+    rect: crate::gpu::GpuRect,
+    color: crate::gpu::GpuColor,
+    output: &mut Vec<crate::gpu::GpuTriangle>,
+) -> Result<(), crate::gpu::GpuRenderError> {
+    let left = rect.x;
+    let top = rect.y;
+    let right = rect.x + rect.width;
+    let bottom = rect.y + rect.height;
+    let top_left = crate::Vector::new(left, top);
+    let top_right = crate::Vector::new(right, top);
+    let bottom_right = crate::Vector::new(right, bottom);
+    let bottom_left = crate::Vector::new(left, bottom);
+
+    output.try_reserve(2).map_err(|_| {
+        crate::gpu::GpuRenderError::AllocationFailed {
+            requested_bytes: output
+                .len()
+                .saturating_add(2)
+                .saturating_mul(core::mem::size_of::<crate::gpu::GpuTriangle>()),
+        }
+    })?;
+    output.push(crate::gpu::GpuTriangle::new(
+        [top_left, top_right, bottom_right],
+        color,
+    ));
+    output.push(crate::gpu::GpuTriangle::new(
+        [top_left, bottom_right, bottom_left],
+        color,
+    ));
+    Ok(())
 }
 
 /// Converts a flattened vector fill into pixel-row spans for the initial GPU
