@@ -1977,15 +1977,18 @@ impl DisplayList {
                         (0, points.saturating_mul(2), 0, 0)
                     }
                     Command::StrokePath { geometry, style, .. } => {
-                        let points = geometry.subpaths.iter().fold(0_usize, |total, path| {
-                            total.saturating_add(path.points.len())
-                        });
+                        // Native straight strokes emit a bounded mesh per
+                        // drawable contour. Complex paths remain on the
+                        // rectangle-coverage fallback and may grow separately.
+                        let contours = geometry.subpaths.iter().filter(|path| {
+                            path.points.len() >= 2 && !gpu_stroke_subpath_is_degenerate(&path.points)
+                        }).count();
                         let cap_triangles = if style.cap == StrokeCap::Round {
                             GPU_ROUND_CAP_SEGMENTS * 2 + 2
                         } else {
                             2
                         };
-                        (0, points.saturating_mul(cap_triangles), 0, 0)
+                        (0, contours.saturating_mul(cap_triangles), 0, 0)
                     }
                     Command::DrawTexture { .. } | Command::DrawTextureRegion { .. } => {
                         (0, 0, 1, 0)
