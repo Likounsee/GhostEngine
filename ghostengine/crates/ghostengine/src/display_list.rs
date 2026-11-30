@@ -2232,8 +2232,13 @@ impl DisplayList {
                     }
                     gpu_append_texture_draw(
                         texture,
-                        Rect::new(0, 0, texture.width(), texture.height()),
-                        *destination,
+                        [0.0, 0.0, texture.width() as f32, texture.height() as f32],
+                        crate::gpu::GpuRect::new(
+                            destination.x as f32,
+                            destination.y as f32,
+                            destination.width as f32,
+                            destination.height as f32,
+                        ),
                         *filter,
                         *clip,
                         target_bounds,
@@ -2248,7 +2253,18 @@ impl DisplayList {
                     clip,
                 } => {
                     gpu_append_texture_draw(
-                        texture, *source, *destination, *filter, *clip, target_bounds, textures,
+                        texture,
+                        [source.x as f32, source.y as f32, source.width as f32, source.height as f32],
+                        crate::gpu::GpuRect::new(
+                            destination.x as f32,
+                            destination.y as f32,
+                            destination.width as f32,
+                            destination.height as f32,
+                        ),
+                        *filter,
+                        *clip,
+                        target_bounds,
+                        textures,
                     )?;
                 }
                 Command::DrawNineSliceTexture {
@@ -2285,18 +2301,8 @@ impl DisplayList {
                     {
                         gpu_append_texture_draw(
                             texture,
-                            Rect::new(
-                                source_x.round() as u32,
-                                source_y.round() as u32,
-                                source_width.round() as u32,
-                                source_height.round() as u32,
-                            ),
-                            Rect::new(
-                                patch_destination.x.round() as u32,
-                                patch_destination.y.round() as u32,
-                                patch_destination.width.round() as u32,
-                                patch_destination.height.round() as u32,
-                            ),
+                            [source_x, source_y, source_width, source_height],
+                            patch_destination,
                             *filter,
                             *clip,
                             target_bounds,
@@ -3487,41 +3493,59 @@ fn gpu_append_line_pixels(
 #[cfg(feature = "gpu-wgpu")]
 fn gpu_append_texture_draw(
     texture: &Arc<Texture>,
-    source: Rect,
-    destination: Rect,
+    source: [f32; 4],
+    destination: crate::gpu::GpuRect,
     filter: TextureFilter,
     clip: Rect,
     target_bounds: Rect,
     output: &mut Vec<crate::gpu::GpuTextureDraw>,
 ) -> Result<(), crate::gpu::GpuRenderError> {
+    if !destination.is_valid() {
+        return Err(crate::gpu::GpuRenderError::InvalidRectangle);
+    }
     let Some(effective_clip) = clip.intersection(target_bounds) else {
         return Ok(());
     };
-    let Some(visible_destination) = destination.intersection(effective_clip) else {
+    let clip_left = effective_clip.x as f32;
+    let clip_top = effective_clip.y as f32;
+    let clip_right = effective_clip.x.saturating_add(effective_clip.width) as f32;
+    let clip_bottom = effective_clip.y.saturating_add(effective_clip.height) as f32;
+    let left = destination.x.max(clip_left);
+    let top = destination.y.max(clip_top);
+    let right = (destination.x + destination.width).min(clip_right);
+    let bottom = (destination.y + destination.height).min(clip_bottom);
+    if right <= left || bottom <= top {
         return Ok(());
-    };
-    if destination.width == 0 || destination.height == 0 {
+    }
+    let [source_x, source_y, source_width, source_height] = source;
+    if ![source_x, source_y, source_width, source_height]
+        .into_iter()
+        .all(f32::is_finite)
+        || source_x < 0.0
+        || source_y < 0.0
+        || source_width <= 0.0
+        || source_height <= 0.0
+        || source_x + source_width > texture.width() as f32
+        || source_y + source_height > texture.height() as f32
+    {
         return Err(crate::gpu::GpuRenderError::InvalidRectangle);
     }
-    let scale_x = source.width as f32 / destination.width as f32;
-    let scale_y = source.height as f32 / destination.height as f32;
-    let source_x = source.x as f32 + (visible_destination.x - destination.x) as f32 * scale_x;
-    let source_y = source.y as f32 + (visible_destination.y - destination.y) as f32 * scale_y;
-    let source_width = visible_destination.width as f32 * scale_x;
-    let source_height = visible_destination.height as f32 * scale_y;
+    let scale_x = source_width / destination.width;
+    let scale_y = source_height / destination.height;
+    let clipped_source = [
+        source_x + (left - destination.x) * scale_x,
+        source_y + (top - destination.y) * scale_y,
+        (right - left) * scale_x,
+        (bottom - top) * scale_y,
+    ];
     output.try_reserve(1).map_err(|_| crate::gpu::GpuRenderError::AllocationFailed {
         requested_bytes: output.len().saturating_add(1)
             .saturating_mul(core::mem::size_of::<crate::gpu::GpuTextureDraw>()),
     })?;
     output.push(crate::gpu::GpuTextureDraw {
         texture: Arc::clone(texture),
-        source: [source_x, source_y, source_width, source_height],
-        destination: crate::gpu::GpuRect::new(
-            visible_destination.x as f32,
-            visible_destination.y as f32,
-            visible_destination.width as f32,
-            visible_destination.height as f32,
-        ),
+        source: clipped_source,
+        destination: crate::gpu::GpuRect::new(left, top, right - left, bottom - top),
         filter,
     });
     Ok(())
