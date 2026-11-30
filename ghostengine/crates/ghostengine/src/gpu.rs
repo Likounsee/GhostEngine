@@ -1621,7 +1621,7 @@ struct VertexOutput {
             }
         })?;
         for (lookup_id, lookup) in &self.gradient_required_lookups {
-            if self.gradient_lookup_cache.contains_key(&lookup_id) {
+            if self.gradient_lookup_cache.contains_key(lookup_id) {
                 continue;
             }
             let offset_bytes = self.gradient_lookup_used_bytes;
