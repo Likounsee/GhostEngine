@@ -371,6 +371,9 @@ pub struct GpuOffscreenTarget<'a> {
     triangle_vertex_staging: Vec<u8>,
     // Retain translated display-list geometry across frames.
     display_list_triangles: Vec<GpuTriangle>,
+    // Reuse direct-path tessellation and triangle staging across calls.
+    path_triangles: Vec<GpuTriangle>,
+    path_tessellation_scratch: crate::gpu_tessellation::TessellationScratch,
     tessellation_scratch: crate::gpu_tessellation::TessellationScratch,
     _uniform_buffer: wgpu::Buffer,
     bind_group: wgpu::BindGroup,
@@ -664,6 +667,8 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             triangle_vertex_capacity,
             triangle_vertex_staging: Vec::new(),
             display_list_triangles: Vec::new(),
+            path_triangles: Vec::new(),
+            path_tessellation_scratch: crate::gpu_tessellation::TessellationScratch::default(),
             tessellation_scratch: crate::gpu_tessellation::TessellationScratch::default(),
             _uniform_buffer: uniform_buffer,
             bind_group,
@@ -720,20 +725,26 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             GpuPathFillRule::EvenOdd => crate::gpu_tessellation::FillRule::EvenOdd,
             GpuPathFillRule::NonZero => crate::gpu_tessellation::FillRule::NonZero,
         };
-        let mesh = crate::gpu_tessellation::tessellate(geometry, rule);
-        let mut triangles = Vec::new();
-        triangles
-            .try_reserve_exact(mesh.len())
-            .map_err(|_| GpuRenderError::AllocationFailed {
-                requested_bytes: mesh
-                    .len()
-                    .saturating_mul(core::mem::size_of::<GpuTriangle>()),
-            })?;
-        triangles.extend(
-            mesh.into_iter()
-                .map(|points| GpuTriangle::new(points, color)),
-        );
-        self.render_triangles(&triangles, clear_color)
+        let mesh = self.path_tessellation_scratch.tessellate(geometry, rule);
+        let mut triangles = core::mem::take(&mut self.path_triangles);
+        triangles.clear();
+        let result = (|| {
+            triangles
+                .try_reserve_exact(mesh.len())
+                .map_err(|_| GpuRenderError::AllocationFailed {
+                    requested_bytes: mesh
+                        .len()
+                        .saturating_mul(core::mem::size_of::<GpuTriangle>()),
+                })?;
+            triangles.extend(
+                mesh.iter()
+                    .copied()
+                    .map(|points| GpuTriangle::new(points, color)),
+            );
+            self.render_triangles(&triangles, clear_color)
+        })();
+        self.path_triangles = triangles;
+        result
     }
 
     /// Clears the target and draws a batch of solid triangles in one GPU pass.
