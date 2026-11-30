@@ -107,6 +107,8 @@ pub(crate) struct TessellationScratch {
     y_events: Vec<f64>,
     active: Vec<(f64, usize, i32)>,
     spans: Vec<(usize, usize)>,
+    // Edge indices sorted by minimum X to prune disjoint intersection pairs.
+    x_order: Vec<usize>,
     mesh: Vec<[Vector; 3]>,
 }
 
@@ -133,6 +135,7 @@ impl TessellationScratch {
                     .capacity()
                     .saturating_mul(core::mem::size_of::<(usize, usize)>()),
             )
+            .saturating_add(self.x_order.capacity().saturating_mul(core::mem::size_of::<usize>()))
             .saturating_add(
                 self.mesh
                     .capacity()
@@ -156,6 +159,7 @@ impl TessellationScratch {
         self.y_events.clear();
         self.active.clear();
         self.spans.clear();
+        self.x_order.clear();
         self.mesh.clear();
 
         for contour in geometry
@@ -181,10 +185,25 @@ impl TessellationScratch {
             return &self.mesh;
         }
 
-        // Add crossing events so edges cannot swap order inside a trapezoid slab.
-        for first in 0..self.edges.len() {
-            for second in (first + 1)..self.edges.len() {
-                if let Some(y) = intersection_y(self.edges[first], self.edges[second]) {
+        // Add crossing events so edges cannot swap order inside a trapezoid
+        // slab. Sorting indices by minimum X lets each scan stop once later
+        // edges cannot overlap the current edge's horizontal bounds.
+        // Keep the edge array itself in contour order for stable winding.
+        self.x_order.extend(0..self.edges.len());
+        self.x_order.sort_unstable_by(|left, right| {
+            let a = self.edges[*left];
+            let b = self.edges[*right];
+            a.x0.min(a.x1).total_cmp(&b.x0.min(b.x1))
+        });
+        for order_index in 0..self.x_order.len() {
+            let first = self.edges[self.x_order[order_index]];
+            let first_max_x = first.x0.max(first.x1);
+            for later_index in self.x_order.iter().copied().skip(order_index + 1) {
+                let second = self.edges[later_index];
+                if second.x0.min(second.x1) >= first_max_x {
+                    break;
+                }
+                if let Some(y) = intersection_y(first, second) {
                     self.y_events.push(y);
                 }
             }
