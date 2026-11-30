@@ -1997,9 +1997,10 @@ impl DisplayList {
                         geometry,
                         style,
                         color,
-                        antialias: false,
+                        antialias,
                         ..
-                    } if !geometry.subpaths.iter().any(|path| path.closed)
+                    } if (!*antialias || gpu_multisampling)
+                        && !geometry.subpaths.iter().any(|path| path.closed)
                         && style.width.is_finite()
                         && style.width > 0.0
                         && (style.join != crate::StrokeJoin::Miter
@@ -2649,7 +2650,7 @@ impl DisplayList {
                         geometry,
                         *style,
                         *color,
-                        *antialias,
+                        *antialias && !gpu_multisampling,
                         effective_clip,
                         width,
                         height,
