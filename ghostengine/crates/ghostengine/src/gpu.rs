@@ -611,6 +611,26 @@ fn create_multisample_attachment(
     Some((texture, view))
 }
 
+fn texture_upload_layout(
+    width: u32,
+    height: u32,
+) -> Result<(u64, u32, usize), GpuRenderError> {
+    let bytes_per_row = width.checked_mul(4).ok_or(GpuRenderError::AllocationFailed {
+        requested_bytes: usize::MAX,
+    })?;
+    let byte_size = u64::from(bytes_per_row)
+        .checked_mul(u64::from(height))
+        .ok_or(GpuRenderError::AllocationFailed {
+            requested_bytes: usize::MAX,
+        })?;
+    let staging_bytes = usize::try_from(byte_size).map_err(|_| {
+        GpuRenderError::AllocationFailed {
+            requested_bytes: usize::MAX,
+        }
+    })?;
+    Ok((byte_size, bytes_per_row, staging_bytes))
+}
+
 fn validate_target_dimensions(width: u32, height: u32, limit: u32) -> Result<(), GpuRenderError> {
     if width == 0 || height == 0 {
         return Err(GpuRenderError::InvalidDimensions { width, height });
@@ -2062,12 +2082,17 @@ struct VertexOutput {
             touch_texture_lru(&mut self.texture_cache_lru, texture_id);
             return Ok(texture_id);
         }
-        let byte_size = u64::from(texture.width())
-            .checked_mul(u64::from(texture.height()))
-            .and_then(|pixels| pixels.checked_mul(4))
-            .ok_or(GpuRenderError::AllocationFailed {
-                requested_bytes: usize::MAX,
-            })?;
+        let (byte_size, bytes_per_row, requested_bytes) =
+            texture_upload_layout(texture.width(), texture.height())?;
+
+        // Reserve CPU upload memory before evicting any resident GPU resource.
+        // An allocation failure must not turn a recoverable cache miss into a
+        // cache-wide loss of previously uploaded textures.
+        self.texture_upload_staging.clear();
+        self.texture_upload_staging
+            .try_reserve(requested_bytes)
+            .map_err(|_| GpuRenderError::AllocationFailed { requested_bytes })?;
+
         while self.texture_cache_bytes.saturating_add(byte_size)
             > self.texture_cache_budget_bytes
         {
@@ -2096,18 +2121,8 @@ struct VertexOutput {
                 usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
                 view_formats: &[],
             });
-            let requested_bytes = usize::try_from(byte_size).map_err(|_| {
-                GpuRenderError::AllocationFailed {
-                    requested_bytes: usize::MAX,
-                }
-            })?;
             // Keep the staging allocation across cache misses. Loading a scene
-            // with many textures should not allocate a fresh RGBA vector for
-            // every upload once the largest texture has warmed this buffer.
-            self.texture_upload_staging.clear();
-            self.texture_upload_staging
-                .try_reserve(requested_bytes)
-                .map_err(|_| GpuRenderError::AllocationFailed { requested_bytes })?;
+            // with many textures reuses this buffer after its first large upload.
             for pixel in texture.pixels() {
                 self.texture_upload_staging
                     .extend_from_slice(&[pixel.r, pixel.g, pixel.b, pixel.a]);
@@ -2122,7 +2137,7 @@ struct VertexOutput {
                 &self.texture_upload_staging,
                 wgpu::TexelCopyBufferLayout {
                     offset: 0,
-                    bytes_per_row: Some(texture.width() * 4),
+                    bytes_per_row: Some(bytes_per_row),
                     rows_per_image: Some(texture.height()),
                 },
                 wgpu::Extent3d {
@@ -2925,6 +2940,14 @@ mod tests {
         gpu_device_limits, select_msaa_sample_count, validate_display_list_batches,
         viewport_uniform_bytes, GpuColor, GpuDisplayListBatch, GpuRect,
     };
+
+    #[test]
+    fn texture_upload_layout_checks_row_pitch_and_staging_size() {
+        use super::texture_upload_layout;
+
+        assert_eq!(texture_upload_layout(16, 8).unwrap(), (512, 64, 512));
+        assert!(texture_upload_layout(u32::MAX, 1).is_err());
+    }
 
     #[test]
     fn multisampling_selects_the_highest_resolvable_supported_sample_count() {
