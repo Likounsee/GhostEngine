@@ -4494,6 +4494,70 @@ mod tests {
 
     #[cfg(feature = "gpu-wgpu")]
     #[test]
+    fn gpu_triangle_translation_tessellates_paths_and_preserves_command_order() {
+        let mut path = Path::new();
+        path.move_to(crate::Vector::new(1.0, 1.0))
+            .line_to(crate::Vector::new(7.0, 1.0))
+            .line_to(crate::Vector::new(7.0, 3.0))
+            .line_to(crate::Vector::new(3.0, 3.0))
+            .line_to(crate::Vector::new(3.0, 7.0))
+            .line_to(crate::Vector::new(1.0, 7.0))
+            .close();
+
+        let mut list = DisplayList::new();
+        list.fill_rect(Rect::new(0, 0, 1, 1), Color::RED);
+        list.fill_path(path, Transform2D::IDENTITY, Color::BLUE, 0.25)
+            .unwrap();
+        list.fill_rect(Rect::new(7, 7, 1, 1), Color::GREEN);
+
+        let (clear, triangles) = list.gpu_triangles(8, 8).unwrap();
+        assert_eq!(clear, crate::gpu::GpuColor::from(Color::TRANSPARENT));
+        assert!(triangles.len() > 4);
+        assert_eq!(triangles[0].color, crate::gpu::GpuColor::from(Color::RED));
+        assert_eq!(triangles[1].color, crate::gpu::GpuColor::from(Color::RED));
+        assert!(triangles[2..triangles.len() - 2]
+            .iter()
+            .all(|triangle| triangle.color == crate::gpu::GpuColor::from(Color::BLUE)));
+        assert_eq!(
+            triangles[triangles.len() - 2].color,
+            crate::gpu::GpuColor::from(Color::GREEN)
+        );
+        assert_eq!(
+            triangles[triangles.len() - 1].color,
+            crate::gpu::GpuColor::from(Color::GREEN)
+        );
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
+    fn gpu_triangle_translation_honors_clear_and_clips_paths() {
+        let mut path = Path::new();
+        path.move_to(crate::Vector::new(0.0, 0.0))
+            .line_to(crate::Vector::new(8.0, 0.0))
+            .line_to(crate::Vector::new(8.0, 8.0))
+            .line_to(crate::Vector::new(0.0, 8.0))
+            .close();
+
+        let mut list = DisplayList::new();
+        list.fill_rect(Rect::new(0, 0, 8, 8), Color::RED);
+        list.clear_color(Color::GREEN);
+        list.push_clip(Rect::new(2, 3, 3, 2));
+        list.fill_path(path, Transform2D::IDENTITY, Color::BLUE, 0.25)
+            .unwrap();
+
+        let (clear, triangles) = list.gpu_triangles(8, 8).unwrap();
+        assert_eq!(clear, crate::gpu::GpuColor::from(Color::GREEN));
+        assert!(!triangles.is_empty());
+        assert!(triangles.iter().all(|triangle| {
+            triangle.color == crate::gpu::GpuColor::from(Color::BLUE)
+                && triangle.points.iter().all(|point| {
+                    (2.0..=5.0).contains(&point.x) && (3.0..=5.0).contains(&point.y)
+                })
+        }));
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
     fn gpu_translation_clips_rectangle_batches_and_honors_late_clear() {
         let mut list = DisplayList::new();
         list.clear_color(Color::BLUE);
