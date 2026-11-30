@@ -6434,8 +6434,14 @@ mod tests {
     #[test]
     fn gradient_lookup_tables_keep_expected_sizes() {
         let gradient = test_gradient();
-        assert_eq!(gradient.lookup.as_ref().map(|table| table.len()), Some(4096));
-        assert_eq!(gradient.radial_lookup.as_ref().map(|table| table.len()), Some(65_536));
+        assert_eq!(
+            gradient.lookup.as_ref().map(|table| table.len()),
+            Some(4096)
+        );
+        assert_eq!(
+            gradient.radial_lookup.as_ref().map(|table| table.len()),
+            Some(65_536)
+        );
     }
 
     #[test]
