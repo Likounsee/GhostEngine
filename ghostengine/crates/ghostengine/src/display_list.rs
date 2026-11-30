@@ -3818,9 +3818,9 @@ mod tests {
     use super::DisplayList;
     #[cfg(feature = "gpu-wgpu")]
     use crate::rasterizer::Gradient;
-    use crate::{Color, Framebuffer, Point, Rect, StrokeStyle, Transform2D};
     #[cfg(feature = "gpu-wgpu")]
     use crate::Path;
+    use crate::{Color, Framebuffer, Point, Rect, StrokeStyle, Transform2D};
 
     #[test]
     fn fallible_rect_and_texture_recording_preserves_order_and_rejects_invalid_regions() {
