@@ -1128,11 +1128,76 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
     ///
     /// The first call can clear the target; subsequent calls can pass None to
     /// preserve prior layers. GPU uploads are cached for this target.
-    #[rustfmt::skip]
     pub fn render_texture_region(
         &mut self,
         texture: &crate::Texture,
         source: crate::Rect,
+        destination: GpuRect,
+        filter: crate::texture::TextureFilter,
+        clear_color: Option<GpuColor>,
+    ) -> Result<(), GpuRenderError> {
+        self.render_texture_region_f32(
+            texture,
+            source.x as f32,
+            source.y as f32,
+            source.width as f32,
+            source.height as f32,
+            destination,
+            filter,
+            clear_color,
+        )
+    }
+
+    /// Draws a texture region while restricting writes to an axis-aligned clip.
+    /// Source coordinates are cropped proportionally, so clipping does not
+    /// stretch the remaining part of the sprite.
+    pub fn render_texture_region_clipped(
+        &mut self,
+        texture: &crate::Texture,
+        source: crate::Rect,
+        destination: GpuRect,
+        clip: GpuRect,
+        filter: crate::texture::TextureFilter,
+        clear_color: Option<GpuColor>,
+    ) -> Result<(), GpuRenderError> {
+        if !destination.is_valid() || !clip.is_valid() {
+            return Err(GpuRenderError::InvalidRectangle);
+        }
+        let left = destination.x.max(clip.x);
+        let top = destination.y.max(clip.y);
+        let right = (destination.x + destination.width).min(clip.x + clip.width);
+        let bottom = (destination.y + destination.height).min(clip.y + clip.height);
+        if right <= left || bottom <= top {
+            if let Some(color) = clear_color {
+                return self.clear(color);
+            }
+            return Ok(());
+        }
+        let scale_x = source.width as f32 / destination.width;
+        let scale_y = source.height as f32 / destination.height;
+        let source_x = source.x as f32 + (left - destination.x) * scale_x;
+        let source_y = source.y as f32 + (top - destination.y) * scale_y;
+        let source_width = (right - left) * scale_x;
+        let source_height = (bottom - top) * scale_y;
+        self.render_texture_region_f32(
+            texture,
+            source_x,
+            source_y,
+            source_width,
+            source_height,
+            GpuRect::new(left, top, right - left, bottom - top),
+            filter,
+            clear_color,
+        )
+    }
+
+    fn render_texture_region_f32(
+        &mut self,
+        texture: &crate::Texture,
+        source_x: f32,
+        source_y: f32,
+        source_width: f32,
+        source_height: f32,
         destination: GpuRect,
         filter: crate::texture::TextureFilter,
         clear_color: Option<GpuColor>,
@@ -1143,12 +1208,17 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
         if clear_color.is_some_and(|color| !color.is_valid()) {
             return Err(GpuRenderError::InvalidColor);
         }
-        let source_right = source.x.checked_add(source.width);
-        let source_bottom = source.y.checked_add(source.height);
-        if source.width == 0
-            || source.height == 0
-            || source_right.is_none_or(|right| right > texture.width())
-            || source_bottom.is_none_or(|bottom| bottom > texture.height())
+        let source_right = source_x + source_width;
+        let source_bottom = source_y + source_height;
+        if ![source_x, source_y, source_width, source_height, source_right, source_bottom]
+            .into_iter()
+            .all(f32::is_finite)
+            || source_x < 0.0
+            || source_y < 0.0
+            || source_width <= 0.0
+            || source_height <= 0.0
+            || source_right > texture.width() as f32
+            || source_bottom > texture.height() as f32
         {
             return Err(GpuRenderError::InvalidRectangle);
         }
@@ -1267,10 +1337,10 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
         // Sample texel centers so bilinear filtering cannot bleed adjacent atlas entries.
         let texture_width = texture.width() as f32;
         let texture_height = texture.height() as f32;
-        let u0 = (source.x as f32 + 0.5) / texture_width;
-        let v0 = (source.y as f32 + 0.5) / texture_height;
-        let u1 = (source_right.expect("validated source") as f32 - 0.5) / texture_width;
-        let v1 = (source_bottom.expect("validated source") as f32 - 0.5) / texture_height;
+        let u0 = (source_x + 0.5).min(source_right - 0.5) / texture_width;
+        let v0 = (source_y + 0.5).min(source_bottom - 0.5) / texture_height;
+        let u1 = (source_right - 0.5).max(source_x + 0.5) / texture_width;
+        let v1 = (source_bottom - 0.5).max(source_y + 0.5) / texture_height;
         let x0 = destination.x;
         let y0 = destination.y;
         let x1 = destination.x + destination.width;
@@ -1432,6 +1502,41 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
             filter,
             clear_color,
         )
+    }
+
+    /// Clears the target without drawing geometry.
+    pub fn clear(&mut self, color: GpuColor) -> Result<(), GpuRenderError> {
+        if !color.is_valid() {
+            return Err(GpuRenderError::InvalidColor);
+        }
+        let mut encoder = self.context._device.create_command_encoder(
+            &wgpu::CommandEncoderDescriptor {
+                label: Some("GhostEngine target clear encoder"),
+            },
+        );
+        {
+            let _pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("GhostEngine target clear pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &self.view,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color {
+                            r: f64::from(color.red),
+                            g: f64::from(color.green),
+                            b: f64::from(color.blue),
+                            a: f64::from(color.alpha),
+                        }),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+            });
+        }
+        self.context._queue.submit(Some(encoder.finish()));
+        Ok(())
     }
 
     /// Clears the target and draws tessellated path triangles on the GPU.
