@@ -262,6 +262,13 @@ impl GpuRectInstance {
     }
 }
 
+/// One ordered run in a translated display-list batch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum GpuDisplayListBatch {
+    Rectangles { start: usize, count: usize },
+    Triangles { start: usize, count: usize },
+}
+
 /// Errors returned while creating or using a GPU render target.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GpuRenderError {
@@ -373,6 +380,8 @@ pub struct GpuOffscreenTarget<'a> {
     display_list_triangles: Vec<GpuTriangle>,
     // Reuse the compact rectangle batch and path-coverage scratch across frames.
     display_list_rectangles: Vec<GpuRectInstance>,
+    // Ordered ranges let rectangles and tessellated paths share one render pass.
+    display_list_batches: Vec<GpuDisplayListBatch>,
     display_list_antialias_scratch: crate::display_list::GpuAntialiasScratch,
     // Reuse direct-path tessellation and triangle staging across calls.
     path_triangles: Vec<GpuTriangle>,
@@ -673,6 +682,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             triangle_vertex_staging: Vec::new(),
             display_list_triangles: Vec::new(),
             display_list_rectangles: Vec::new(),
+            display_list_batches: Vec::new(),
             display_list_antialias_scratch: crate::display_list::GpuAntialiasScratch::default(),
             path_triangles: Vec::new(),
             path_tessellation_scratch: crate::gpu_tessellation::TessellationScratch::default(),
@@ -688,45 +698,271 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         })
     }
 
-    /// Renders a supported display list using the most compact available GPU batch.
+    /// Renders supported display-list primitives in their original order.
     ///
-    /// Rectangle-compatible commands use the instanced rectangle pipeline first.
-    /// Each rectangle needs one 32-byte instance instead of six 24-byte triangle
-    /// vertices, while preserving command order for alpha blending. Commands
-    /// that need general triangle geometry fall back to the triangle pipeline.
-    /// Unsupported commands are still reported rather than silently dropped.
+    /// Rectangle-compatible runs stay instanced; complex paths use triangle
+    /// geometry. Both buffers are uploaded before one render pass, where the
+    /// pipeline switches only at run boundaries.
     pub fn render_display_list(
         &mut self,
         display_list: &crate::DisplayList,
     ) -> Result<(), GpuRenderError> {
         let mut rectangles = core::mem::take(&mut self.display_list_rectangles);
-        let rectangle_result = display_list.gpu_rect_instances_into(
+        let mut triangles = core::mem::take(&mut self.display_list_triangles);
+        let mut batches = core::mem::take(&mut self.display_list_batches);
+        let translation = display_list.gpu_mixed_batches_into(
             self.width,
             self.height,
             &mut rectangles,
+            &mut triangles,
+            &mut batches,
+            &mut self.tessellation_scratch,
             &mut self.display_list_antialias_scratch,
         );
-        let result = match rectangle_result {
-            Ok(clear_color) => self.render_rects(&rectangles, clear_color),
-            Err(GpuRenderError::UnsupportedDisplayListCommand) => {
-                rectangles.clear();
-                let mut triangles = core::mem::take(&mut self.display_list_triangles);
-                let triangle_result = display_list
-                    .gpu_triangles_into_with_scratch(
-                        self.width,
-                        self.height,
-                        &mut triangles,
-                        &mut self.tessellation_scratch,
-                        &mut self.antialias_scratch,
-                    )
-                    .and_then(|clear_color| self.render_triangles(&triangles, clear_color));
-                self.display_list_triangles = triangles;
-                triangle_result
-            }
-            Err(error) => Err(error),
-        };
+        let result = translation.and_then(|clear_color| {
+            self.render_mixed_batches(&rectangles, &triangles, &batches, clear_color)
+        });
         self.display_list_rectangles = rectangles;
+        self.display_list_triangles = triangles;
+        self.display_list_batches = batches;
         result
+    }
+
+    fn render_mixed_batches(
+        &mut self,
+        rectangles: &[GpuRectInstance],
+        triangles: &[GpuTriangle],
+        batches: &[GpuDisplayListBatch],
+        clear_color: GpuColor,
+    ) -> Result<(), GpuRenderError> {
+        if !clear_color.is_valid() {
+            return Err(GpuRenderError::InvalidColor);
+        }
+        for instance in rectangles {
+            if !instance.rect.is_valid() {
+                return Err(GpuRenderError::InvalidRectangle);
+            }
+            if !instance.color.is_valid() {
+                return Err(GpuRenderError::InvalidColor);
+            }
+        }
+        for triangle in triangles {
+            if !triangle.is_valid() {
+                return Err(GpuRenderError::InvalidTriangle);
+            }
+        }
+
+        const RECT_STRIDE: u64 = 32;
+        const TRIANGLE_VERTEX_STRIDE: u64 = 24;
+        let max_buffer_size = self.context._device.limits().max_buffer_size;
+        let rectangle_bytes = u64::try_from(rectangles.len())
+            .ok()
+            .and_then(|count| count.checked_mul(RECT_STRIDE))
+            .ok_or(GpuRenderError::BatchTooLarge {
+                requested_bytes: u64::MAX,
+                limit_bytes: max_buffer_size,
+            })?;
+        let triangle_vertices = u64::try_from(triangles.len())
+            .ok()
+            .and_then(|count| count.checked_mul(3))
+            .ok_or(GpuRenderError::BatchTooLarge {
+                requested_bytes: u64::MAX,
+                limit_bytes: max_buffer_size,
+            })?;
+        let triangle_bytes = triangle_vertices
+            .checked_mul(TRIANGLE_VERTEX_STRIDE)
+            .ok_or(GpuRenderError::BatchTooLarge {
+                requested_bytes: u64::MAX,
+                limit_bytes: max_buffer_size,
+            })?;
+        if rectangle_bytes > max_buffer_size || triangle_bytes > max_buffer_size {
+            return Err(GpuRenderError::BatchTooLarge {
+                requested_bytes: rectangle_bytes.max(triangle_bytes),
+                limit_bytes: max_buffer_size,
+            });
+        }
+        let rectangle_count = u32::try_from(rectangles.len()).map_err(|_| {
+            GpuRenderError::BatchTooLarge {
+                requested_bytes: rectangle_bytes,
+                limit_bytes: max_buffer_size,
+            }
+        })?;
+        let triangle_vertex_count = u32::try_from(triangle_vertices).map_err(|_| {
+            GpuRenderError::BatchTooLarge {
+                requested_bytes: triangle_bytes,
+                limit_bytes: max_buffer_size,
+            }
+        })?;
+
+        if rectangle_count > 0 {
+            let capacity = usize::try_from(rectangle_bytes).map_err(|_| {
+                GpuRenderError::BatchTooLarge {
+                    requested_bytes: rectangle_bytes,
+                    limit_bytes: max_buffer_size.min(usize::MAX as u64),
+                }
+            })?;
+            self.vertex_staging.clear();
+            self.vertex_staging.try_reserve(capacity).map_err(|_| {
+                GpuRenderError::AllocationFailed { requested_bytes: capacity }
+            })?;
+            for instance in rectangles {
+                for value in [
+                    instance.rect.x,
+                    instance.rect.y,
+                    instance.rect.width,
+                    instance.rect.height,
+                    instance.color.red,
+                    instance.color.green,
+                    instance.color.blue,
+                    instance.color.alpha,
+                ] {
+                    self.vertex_staging.extend_from_slice(&value.to_ne_bytes());
+                }
+            }
+            if rectangle_bytes > self.vertex_capacity {
+                let new_capacity = rectangle_bytes
+                    .checked_next_power_of_two()
+                    .unwrap_or(rectangle_bytes)
+                    .min(max_buffer_size);
+                self.vertex_buffer = self.context._device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("GhostEngine expanded mixed rectangle buffer"),
+                    size: new_capacity,
+                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+                self.vertex_capacity = new_capacity;
+            }
+            self.context._queue.write_buffer(
+                &self.vertex_buffer,
+                0,
+                &self.vertex_staging,
+            );
+        }
+
+        if triangle_vertex_count > 0 {
+            let capacity = usize::try_from(triangle_bytes).map_err(|_| {
+                GpuRenderError::BatchTooLarge {
+                    requested_bytes: triangle_bytes,
+                    limit_bytes: max_buffer_size.min(usize::MAX as u64),
+                }
+            })?;
+            self.triangle_vertex_staging.clear();
+            self.triangle_vertex_staging.try_reserve(capacity).map_err(|_| {
+                GpuRenderError::AllocationFailed { requested_bytes: capacity }
+            })?;
+            for triangle in triangles {
+                for point in triangle.points {
+                    for value in [
+                        point.x,
+                        point.y,
+                        triangle.color.red,
+                        triangle.color.green,
+                        triangle.color.blue,
+                        triangle.color.alpha,
+                    ] {
+                        self.triangle_vertex_staging.extend_from_slice(&value.to_ne_bytes());
+                    }
+                }
+            }
+            if triangle_bytes > self.triangle_vertex_capacity {
+                let new_capacity = triangle_bytes
+                    .checked_next_power_of_two()
+                    .unwrap_or(triangle_bytes)
+                    .min(max_buffer_size);
+                self.triangle_vertex_buffer =
+                    self.context._device.create_buffer(&wgpu::BufferDescriptor {
+                        label: Some("GhostEngine expanded mixed triangle buffer"),
+                        size: new_capacity,
+                        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                        mapped_at_creation: false,
+                    });
+                self.triangle_vertex_capacity = new_capacity;
+            }
+            self.context._queue.write_buffer(
+                &self.triangle_vertex_buffer,
+                0,
+                &self.triangle_vertex_staging,
+            );
+        }
+
+        let mut encoder = self.context._device.create_command_encoder(
+            &wgpu::CommandEncoderDescriptor {
+                label: Some("GhostEngine mixed 2D display-list encoder"),
+            },
+        );
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("GhostEngine ordered mixed 2D display-list pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &self.view,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color {
+                            r: f64::from(clear_color.red),
+                            g: f64::from(clear_color.green),
+                            b: f64::from(clear_color.blue),
+                            a: f64::from(clear_color.alpha),
+                        }),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+            });
+            pass.set_bind_group(0, &self.bind_group, &[]);
+            for batch in batches {
+                match *batch {
+                    GpuDisplayListBatch::Rectangles { start, count } => {
+                        let start = u32::try_from(start).map_err(|_| {
+                            GpuRenderError::BatchTooLarge {
+                                requested_bytes: rectangle_bytes,
+                                limit_bytes: max_buffer_size,
+                            }
+                        })?;
+                        let end = u32::try_from(start as usize + count).map_err(|_| {
+                            GpuRenderError::BatchTooLarge {
+                                requested_bytes: rectangle_bytes,
+                                limit_bytes: max_buffer_size,
+                            }
+                        })?;
+                        pass.set_pipeline(&self.pipeline);
+                        pass.set_vertex_buffer(0, self.vertex_buffer.slice(..));
+                        pass.draw(0..6, start..end);
+                    }
+                    GpuDisplayListBatch::Triangles { start, count } => {
+                        let first = start.checked_mul(3).ok_or(
+                            GpuRenderError::BatchTooLarge {
+                                requested_bytes: triangle_bytes,
+                                limit_bytes: max_buffer_size,
+                            },
+                        )?;
+                        let end = start.checked_add(count).and_then(|value| value.checked_mul(3))
+                            .ok_or(GpuRenderError::BatchTooLarge {
+                                requested_bytes: triangle_bytes,
+                                limit_bytes: max_buffer_size,
+                            })?;
+                        let first = u32::try_from(first).map_err(|_| {
+                            GpuRenderError::BatchTooLarge {
+                                requested_bytes: triangle_bytes,
+                                limit_bytes: max_buffer_size,
+                            }
+                        })?;
+                        let end = u32::try_from(end).map_err(|_| {
+                            GpuRenderError::BatchTooLarge {
+                                requested_bytes: triangle_bytes,
+                                limit_bytes: max_buffer_size,
+                            }
+                        })?;
+                        pass.set_pipeline(&self.triangle_pipeline);
+                        pass.set_vertex_buffer(0, self.triangle_vertex_buffer.slice(..));
+                        pass.draw(first..end, 0..1);
+                    }
+                }
+            }
+        }
+        self.context._queue.submit(Some(encoder.finish()));
+        Ok(())
     }
 
     /// Clears the target and draws tessellated path triangles on the GPU.
