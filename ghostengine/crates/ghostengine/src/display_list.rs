@@ -2031,30 +2031,37 @@ impl DisplayList {
                     fill_rule,
                     clip,
                 } if matches!(fill_rule, PathFillRule::EvenOdd | PathFillRule::NonZero) => {
-                    let Some(rect) = gpu_axis_aligned_quad(geometry) else {
-                        return Err(crate::gpu::GpuRenderError::UnsupportedDisplayListCommand);
-                    };
                     let Some(effective_clip) = clip.intersection(target_bounds) else {
                         continue;
                     };
-                    let left = rect.x.max(effective_clip.x as f32);
-                    let top = rect.y.max(effective_clip.y as f32);
-                    let right = (rect.x + rect.width)
-                        .min(effective_clip.x.saturating_add(effective_clip.width) as f32);
-                    let bottom = (rect.y + rect.height)
-                        .min(effective_clip.y.saturating_add(effective_clip.height) as f32);
-                    if right > left && bottom > top {
-                        rectangles.try_reserve(1).map_err(|_| {
-                            crate::gpu::GpuRenderError::AllocationFailed {
-                                requested_bytes: rectangles.len().saturating_add(1).saturating_mul(
-                                    core::mem::size_of::<crate::gpu::GpuRectInstance>(),
-                                ),
-                            }
-                        })?;
-                        rectangles.push(crate::gpu::GpuRectInstance::new(
-                            crate::gpu::GpuRect::new(left, top, right - left, bottom - top),
-                            crate::gpu::GpuColor::from(*color),
-                        ));
+                    if let Some(rect) = gpu_axis_aligned_quad(geometry) {
+                        let left = rect.x.max(effective_clip.x as f32);
+                        let top = rect.y.max(effective_clip.y as f32);
+                        let right = (rect.x + rect.width)
+                            .min(effective_clip.x.saturating_add(effective_clip.width) as f32);
+                        let bottom = (rect.y + rect.height)
+                            .min(effective_clip.y.saturating_add(effective_clip.height) as f32);
+                        if right > left && bottom > top {
+                            rectangles.try_reserve(1).map_err(|_| {
+                                crate::gpu::GpuRenderError::AllocationFailed {
+                                    requested_bytes: rectangles.len().saturating_add(1).saturating_mul(
+                                        core::mem::size_of::<crate::gpu::GpuRectInstance>(),
+                                    ),
+                                }
+                            })?;
+                            rectangles.push(crate::gpu::GpuRectInstance::new(
+                                crate::gpu::GpuRect::new(left, top, right - left, bottom - top),
+                                crate::gpu::GpuColor::from(*color),
+                            ));
+                        }
+                    } else {
+                        gpu_append_path_scanlines(
+                            geometry,
+                            *fill_rule,
+                            effective_clip,
+                            *color,
+                            &mut rectangles,
+                        )?;
                     }
                 }
                 Command::FillRects {
@@ -2101,6 +2108,145 @@ impl DisplayList {
             None => Some(Rect::new(0, 0, u32::MAX, u32::MAX)),
         }
     }
+}
+
+
+/// Converts a flattened vector fill into pixel-row spans for the initial GPU
+/// path backend. Curves are already flattened by DisplayList recording; this
+/// scan conversion handles concavity, multiple contours, and both fill rules.
+#[cfg(feature = "gpu-wgpu")]
+fn gpu_append_path_scanlines(
+    geometry: &FlattenedPath,
+    fill_rule: PathFillRule,
+    clip: Rect,
+    color: Color,
+    output: &mut Vec<crate::gpu::GpuRectInstance>,
+) -> Result<(), crate::gpu::GpuRenderError> {
+    let edge_capacity = geometry
+        .subpaths
+        .iter()
+        .filter(|subpath| subpath.closed && subpath.points.len() >= 3)
+        .try_fold(0_usize, |total, subpath| total.checked_add(subpath.points.len()))
+        .ok_or(crate::gpu::GpuRenderError::AllocationFailed {
+            requested_bytes: usize::MAX,
+        })?;
+    let mut edges = Vec::new();
+    edges.try_reserve_exact(edge_capacity).map_err(|_| {
+        crate::gpu::GpuRenderError::AllocationFailed {
+            requested_bytes: edge_capacity.saturating_mul(core::mem::size_of::<(f64, f64, f64, i32)>()),
+        }
+    })?;
+
+    let mut min_y = f32::INFINITY;
+    let mut max_y = f32::NEG_INFINITY;
+    for subpath in geometry.subpaths.iter().filter(|subpath| subpath.closed && subpath.points.len() >= 3) {
+        for index in 0..subpath.points.len() {
+            let a = subpath.points[index];
+            let b = subpath.points[(index + 1) % subpath.points.len()];
+            if !a.x.is_finite() || !a.y.is_finite() || !b.x.is_finite() || !b.y.is_finite() {
+                return Err(crate::gpu::GpuRenderError::UnsupportedDisplayListCommand);
+            }
+            min_y = min_y.min(a.y).min(b.y);
+            max_y = max_y.max(a.y).max(b.y);
+            if a.y == b.y {
+                continue;
+            }
+            let (lower, upper) = if a.y < b.y { (a, b) } else { (b, a) };
+            let slope = (f64::from(upper.x) - f64::from(lower.x))
+                / (f64::from(upper.y) - f64::from(lower.y));
+            edges.push((
+                f64::from(lower.y),
+                f64::from(upper.y),
+                f64::from(lower.x),
+                slope,
+                if a.y < b.y { 1 } else { -1 },
+            ));
+        }
+    }
+    if edges.is_empty() {
+        return Ok(());
+    }
+
+    let clip_bottom = clip.y.saturating_add(clip.height);
+    let clip_right = clip.x.saturating_add(clip.width);
+    let first_y = (min_y.floor().max(clip.y as f32).min(clip_bottom as f32)) as u32;
+    let last_y = (max_y.ceil().max(clip.y as f32).min(clip_bottom as f32)) as u32;
+    let mut intersections = Vec::new();
+    intersections.try_reserve_exact(edges.len()).map_err(|_| {
+        crate::gpu::GpuRenderError::AllocationFailed {
+            requested_bytes: edges.len().saturating_mul(core::mem::size_of::<(f64, i32)>()),
+        }
+    })?;
+    let gpu_color = crate::gpu::GpuColor::from(color);
+
+    for y in first_y..last_y {
+        let sample_y = f64::from(y) + 0.5;
+        intersections.clear();
+        for &(edge_min_y, edge_max_y, min_x, slope, winding) in &edges {
+            if edge_min_y <= sample_y && sample_y < edge_max_y {
+                intersections.push((min_x + (sample_y - edge_min_y) * slope, winding));
+            }
+        }
+        intersections.sort_unstable_by(|left, right| left.0.total_cmp(&right.0));
+
+        let mut spans = Vec::new();
+        // Keep per-row span storage bounded by the number of edge crossings.
+        spans.try_reserve_exact(intersections.len() / 2 + 1).map_err(|_| {
+            crate::gpu::GpuRenderError::AllocationFailed {
+                requested_bytes: intersections.len().saturating_mul(core::mem::size_of::<(f64, f64)>()),
+            }
+        })?;
+        match fill_rule {
+            PathFillRule::EvenOdd => {
+                for pair in intersections.chunks_exact(2) {
+                    spans.push((pair[0].0, pair[1].0));
+                }
+            }
+            PathFillRule::NonZero => {
+                let mut winding = 0_i32;
+                let mut span_start = None;
+                let mut index = 0;
+                while index < intersections.len() {
+                    let x = intersections[index].0;
+                    let previous = winding;
+                    while index < intersections.len() && intersections[index].0 == x {
+                        winding += intersections[index].1;
+                        index += 1;
+                    }
+                    if previous == 0 && winding != 0 {
+                        span_start = Some(x);
+                    } else if previous != 0 && winding == 0 {
+                        if let Some(start) = span_start.take() {
+                            spans.push((start, x));
+                        }
+                    }
+                }
+            }
+            PathFillRule::EvenOddAntialiased | PathFillRule::NonZeroAntialiased => {
+                return Err(crate::gpu::GpuRenderError::UnsupportedDisplayListCommand);
+            }
+        }
+
+        for (left, right) in spans {
+            let left = ((left - 0.5).ceil().max(f64::from(clip.x))) as u32;
+            let right = ((right - 0.5).ceil().max(f64::from(clip.x))) as u32;
+            let left = left.min(clip_right);
+            let right = right.min(clip_right);
+            if left < right {
+                output.try_reserve(1).map_err(|_| {
+                    crate::gpu::GpuRenderError::AllocationFailed {
+                        requested_bytes: output.len().saturating_add(1)
+                            .saturating_mul(core::mem::size_of::<crate::gpu::GpuRectInstance>()),
+                    }
+                })?;
+                output.push(crate::gpu::GpuRectInstance::new(
+                    crate::gpu::GpuRect::new(left as f32, y as f32, (right - left) as f32, 1.0),
+                    gpu_color,
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 
 fn gpu_axis_aligned_quad(geometry: &FlattenedPath) -> Option<crate::gpu::GpuRect> {
