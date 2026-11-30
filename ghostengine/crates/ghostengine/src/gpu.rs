@@ -300,6 +300,14 @@ pub(crate) struct GpuGradientDraw {
     pub(crate) lookup: Arc<[crate::Color]>,
 }
 
+
+/// GPU-resident gradient lookup data. Keeping the Arc alive prevents pointer-key
+/// reuse while the corresponding packed table remains cached on the device.
+struct GpuGradientLookupCacheEntry {
+    colors: Arc<[crate::Color]>,
+    offset_bytes: u64,
+}
+
 /// One ordered run in a translated display-list batch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum GpuDisplayListBatch {
@@ -592,6 +600,8 @@ pub struct GpuOffscreenTarget<'a> {
     gradient_vertex_capacity: u64,
     gradient_vertex_staging: Vec<u8>,
     gradient_lookup_staging: Vec<u8>,
+    gradient_lookup_cache: HashMap<usize, GpuGradientLookupCacheEntry>,
+    gradient_lookup_used_bytes: u64,
     texture_bind_group_layout: wgpu::BindGroupLayout,
     texture_vertex_buffer: wgpu::Buffer,
     texture_vertex_capacity: u64,
@@ -1195,6 +1205,8 @@ struct VertexOutput {
             gradient_vertex_capacity: 92,
             gradient_vertex_staging: Vec::new(),
             gradient_lookup_staging: Vec::new(),
+            gradient_lookup_cache: HashMap::new(),
+            gradient_lookup_used_bytes: 0,
             texture_bind_group_layout,
             texture_vertex_buffer,
             texture_vertex_capacity: 9 * 96,
@@ -1470,10 +1482,12 @@ struct VertexOutput {
         }
         self.gradient_vertex_staging.clear();
         self.gradient_lookup_staging.clear();
-        let mut lookup_offsets = HashMap::<usize, u32>::new();
-        lookup_offsets.try_reserve(gradients.len()).map_err(|_| {
+        let mut required_lookups = HashMap::<usize, Arc<[crate::Color]>>::new();
+        required_lookups.try_reserve(gradients.len()).map_err(|_| {
             GpuRenderError::AllocationFailed {
-                requested_bytes: gradients.len().saturating_mul(core::mem::size_of::<(usize, u32)>()),
+                requested_bytes: gradients
+                    .len()
+                    .saturating_mul(core::mem::size_of::<(usize, Arc<[crate::Color]>)>()),
             }
         })?;
         let vertex_capacity = usize::try_from(gradient_vertex_bytes).map_err(|_| {
@@ -1494,40 +1508,136 @@ struct VertexOutput {
                 return Err(GpuRenderError::InvalidRectangle);
             }
             let lookup_id = Arc::as_ptr(&draw.lookup) as *const crate::Color as usize;
-            let lookup_offset = if let Some(offset) = lookup_offsets.get(&lookup_id) {
-                *offset
-            } else {
-                let offset = u32::try_from(self.gradient_lookup_staging.len() / GRADIENT_LOOKUP_ENTRY_STRIDE)
-                    .map_err(|_| GpuRenderError::BatchTooLarge {
-                        requested_bytes: self.gradient_lookup_staging.len() as u64,
-                        limit_bytes: max_storage_bytes,
-                    })?;
-                let added_bytes = draw.lookup.len().checked_mul(GRADIENT_LOOKUP_ENTRY_STRIDE)
+            required_lookups.entry(lookup_id).or_insert_with(|| draw.lookup.clone());
+        }
+
+        // Retain uploaded LUTs across frames. The bounded append-only atlas avoids
+        // per-frame transfers; when its budget is exhausted it is rebuilt from the
+        // tables referenced by the current frame. Cached Arcs prevent pointer reuse.
+        const GRADIENT_LOOKUP_CACHE_BUDGET: u64 = 16 * 1024 * 1024;
+        let mut missing_lookup_bytes = 0_u64;
+        for (lookup_id, lookup) in &required_lookups {
+            if !self.gradient_lookup_cache.contains_key(lookup_id) {
+                let bytes = u64::try_from(lookup.len())
+                    .ok()
+                    .and_then(|length| length.checked_mul(GRADIENT_LOOKUP_ENTRY_STRIDE as u64))
                     .ok_or(GpuRenderError::BatchTooLarge {
                         requested_bytes: u64::MAX,
                         limit_bytes: max_storage_bytes,
                     })?;
-                let requested = self.gradient_lookup_staging.len().checked_add(added_bytes)
-                    .ok_or(GpuRenderError::BatchTooLarge {
+                missing_lookup_bytes = missing_lookup_bytes.checked_add(bytes).ok_or(
+                    GpuRenderError::BatchTooLarge {
                         requested_bytes: u64::MAX,
                         limit_bytes: max_storage_bytes,
+                    },
+                )?;
+            }
+        }
+        let cache_budget = max_storage_bytes.min(GRADIENT_LOOKUP_CACHE_BUDGET);
+        if self.gradient_lookup_used_bytes.saturating_add(missing_lookup_bytes) > cache_budget {
+            self.gradient_lookup_cache.clear();
+            self.gradient_lookup_used_bytes = 0;
+            missing_lookup_bytes = required_lookups.values().try_fold(0_u64, |total, lookup| {
+                let bytes = u64::try_from(lookup.len())
+                    .ok()
+                    .and_then(|length| length.checked_mul(GRADIENT_LOOKUP_ENTRY_STRIDE as u64))
+                    .ok_or(GpuRenderError::BatchTooLarge {
+                        requested_bytes: u64::MAX,
+                        limit_bytes: cache_budget,
                     })?;
-                if requested as u64 > max_storage_bytes {
-                    return Err(GpuRenderError::BatchTooLarge {
-                        requested_bytes: requested as u64,
-                        limit_bytes: max_storage_bytes,
-                    });
+                total.checked_add(bytes).ok_or(GpuRenderError::BatchTooLarge {
+                    requested_bytes: u64::MAX,
+                    limit_bytes: cache_budget,
+                })
+            })?;
+        }
+        let required_lookup_bytes = self
+            .gradient_lookup_used_bytes
+            .checked_add(missing_lookup_bytes)
+            .ok_or(GpuRenderError::BatchTooLarge {
+                requested_bytes: u64::MAX,
+                limit_bytes: max_storage_bytes,
+            })?;
+        if required_lookup_bytes > max_storage_bytes || required_lookup_bytes > cache_budget {
+            return Err(GpuRenderError::BatchTooLarge {
+                requested_bytes: required_lookup_bytes,
+                limit_bytes: max_storage_bytes.min(cache_budget),
+            });
+        }
+
+        let old_lookup_bytes = self.gradient_lookup_used_bytes;
+        let grow_lookup_buffer = required_lookup_bytes > self.gradient_lookup_capacity;
+        if grow_lookup_buffer {
+            let old_len = usize::try_from(old_lookup_bytes).map_err(|_| {
+                GpuRenderError::BatchTooLarge {
+                    requested_bytes: old_lookup_bytes,
+                    limit_bytes: max_storage_bytes.min(usize::MAX as u64),
                 }
-                self.gradient_lookup_staging.try_reserve(added_bytes).map_err(|_| {
-                    GpuRenderError::AllocationFailed { requested_bytes: requested }
+            })?;
+            self.gradient_lookup_staging.try_reserve(old_len).map_err(|_| {
+                GpuRenderError::AllocationFailed { requested_bytes: old_len }
+            })?;
+            self.gradient_lookup_staging.resize(old_len, 0);
+            for entry in self.gradient_lookup_cache.values() {
+                let start = usize::try_from(entry.offset_bytes).map_err(|_| {
+                    GpuRenderError::BatchTooLarge {
+                        requested_bytes: entry.offset_bytes,
+                        limit_bytes: max_storage_bytes.min(usize::MAX as u64),
+                    }
                 })?;
-                for color in draw.lookup.iter().copied() {
+                for (index, color) in entry.colors.iter().copied().enumerate() {
+                    let offset = start + index * GRADIENT_LOOKUP_ENTRY_STRIDE;
                     let packed = u32::from_le_bytes([color.r, color.g, color.b, color.a]);
-                    self.gradient_lookup_staging.extend_from_slice(&packed.to_le_bytes());
+                    self.gradient_lookup_staging[offset..offset + 4]
+                        .copy_from_slice(&packed.to_le_bytes());
                 }
-                lookup_offsets.insert(lookup_id, offset);
-                offset
-            };
+            }
+        }
+
+        let new_lookup_bytes = usize::try_from(missing_lookup_bytes).map_err(|_| {
+            GpuRenderError::BatchTooLarge {
+                requested_bytes: missing_lookup_bytes,
+                limit_bytes: max_storage_bytes.min(usize::MAX as u64),
+            }
+        })?;
+        self.gradient_lookup_staging.try_reserve(new_lookup_bytes).map_err(|_| {
+            GpuRenderError::AllocationFailed {
+                requested_bytes: self.gradient_lookup_staging.len().saturating_add(new_lookup_bytes),
+            }
+        })?;
+        for (lookup_id, lookup) in required_lookups {
+            if self.gradient_lookup_cache.contains_key(&lookup_id) {
+                continue;
+            }
+            let offset_bytes = self.gradient_lookup_used_bytes;
+            for color in lookup.iter().copied() {
+                let packed = u32::from_le_bytes([color.r, color.g, color.b, color.a]);
+                self.gradient_lookup_staging.extend_from_slice(&packed.to_le_bytes());
+            }
+            self.gradient_lookup_used_bytes += (lookup.len() * GRADIENT_LOOKUP_ENTRY_STRIDE) as u64;
+            self.gradient_lookup_cache.insert(
+                lookup_id,
+                GpuGradientLookupCacheEntry {
+                    colors: lookup,
+                    offset_bytes,
+                },
+            );
+        }
+
+        for draw in gradients {
+            let lookup_id = Arc::as_ptr(&draw.lookup) as *const crate::Color as usize;
+            let lookup_offset = self
+                .gradient_lookup_cache
+                .get(&lookup_id)
+                .expect("all current gradient lookup tables were cached")
+                .offset_bytes
+                / GRADIENT_LOOKUP_ENTRY_STRIDE as u64;
+            let lookup_offset = u32::try_from(lookup_offset).map_err(|_| {
+                GpuRenderError::BatchTooLarge {
+                    requested_bytes: lookup_offset,
+                    limit_bytes: u64::from(u32::MAX),
+                }
+            })?;
             let inverse = draw.inverse_transform;
             for value in [
                 draw.destination.x, draw.destination.y, draw.destination.width, draw.destination.height,
@@ -1567,32 +1677,34 @@ struct VertexOutput {
         if gradient_vertex_bytes > 0 {
             self.context._queue.write_buffer(&self.gradient_vertex_buffer, 0, &self.gradient_vertex_staging);
         }
+        if grow_lookup_buffer {
+            let new_capacity = required_lookup_bytes
+                .checked_next_power_of_two()
+                .unwrap_or(required_lookup_bytes)
+                .min(max_storage_bytes);
+            self.gradient_lookup_buffer = self.context._device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("GhostEngine expanded gradient lookup storage"),
+                size: new_capacity,
+                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            self.gradient_lookup_bind_group = self.context._device.create_bind_group(
+                &wgpu::BindGroupDescriptor {
+                    label: Some("GhostEngine expanded gradient lookup bind group"),
+                    layout: &self.gradient_lookup_bind_group_layout,
+                    entries: &[wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: self.gradient_lookup_buffer.as_entire_binding(),
+                    }],
+                },
+            );
+            self.gradient_lookup_capacity = new_capacity;
+        }
         if !self.gradient_lookup_staging.is_empty() {
-            let lookup_bytes = self.gradient_lookup_staging.len() as u64;
-            if lookup_bytes > self.gradient_lookup_capacity {
-                let new_capacity = lookup_bytes.checked_next_power_of_two()
-                    .unwrap_or(lookup_bytes).min(max_storage_bytes);
-                self.gradient_lookup_buffer = self.context._device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("GhostEngine expanded gradient lookup storage"),
-                    size: new_capacity,
-                    usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                });
-                self.gradient_lookup_bind_group = self.context._device.create_bind_group(
-                    &wgpu::BindGroupDescriptor {
-                        label: Some("GhostEngine expanded gradient lookup bind group"),
-                        layout: &self.gradient_lookup_bind_group_layout,
-                        entries: &[wgpu::BindGroupEntry {
-                            binding: 0,
-                            resource: self.gradient_lookup_buffer.as_entire_binding(),
-                        }],
-                    },
-                );
-                self.gradient_lookup_capacity = new_capacity;
-            }
+            let write_offset = if grow_lookup_buffer { 0 } else { old_lookup_bytes };
             self.context._queue.write_buffer(
                 &self.gradient_lookup_buffer,
-                0,
+                write_offset,
                 &self.gradient_lookup_staging,
             );
         }
