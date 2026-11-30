@@ -281,12 +281,32 @@ pub(crate) struct GpuTextureDraw {
     pub(crate) filter: crate::texture::TextureFilter,
 }
 
+/// Gradient equations evaluated by the fragment shader.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum GpuGradientKind {
+    Linear,
+    Radial,
+    Conic,
+}
+
+/// A transformed gradient quad with a shared immutable color lookup table.
+pub(crate) struct GpuGradientDraw {
+    pub(crate) destination: GpuRect,
+    pub(crate) inverse_transform: crate::Transform2D,
+    pub(crate) local_rect: [f32; 4],
+    /// Linear: start.xy/end.xy; radial: center.xy/radius; conic: center.xy/angle.
+    pub(crate) params: [f32; 4],
+    pub(crate) kind: GpuGradientKind,
+    pub(crate) lookup: Arc<[crate::Color]>,
+}
+
 /// One ordered run in a translated display-list batch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum GpuDisplayListBatch {
     Rectangles { start: usize, count: usize },
     Triangles { start: usize, count: usize },
     Textures { start: usize, count: usize },
+    Gradients { start: usize, count: usize },
 }
 
 #[cfg(feature = "gpu-wgpu")]
@@ -470,11 +490,13 @@ fn validate_display_list_batches(
     rectangles_len: usize,
     triangles_len: usize,
     textures_len: usize,
+    gradients_len: usize,
     batches: &[GpuDisplayListBatch],
 ) -> Result<(), GpuRenderError> {
     let mut next_rectangle = 0_usize;
     let mut next_triangle = 0_usize;
     let mut next_texture = 0_usize;
+    let mut next_gradient = 0_usize;
 
     for batch in batches {
         match *batch {
@@ -505,12 +527,22 @@ fn validate_display_list_batches(
                     .filter(|end| *end <= textures_len)
                     .ok_or(GpuRenderError::InvalidBatchRange)?;
             }
+            GpuDisplayListBatch::Gradients { start, count } => {
+                if count == 0 || start != next_gradient {
+                    return Err(GpuRenderError::InvalidBatchRange);
+                }
+                next_gradient = start
+                    .checked_add(count)
+                    .filter(|end| *end <= gradients_len)
+                    .ok_or(GpuRenderError::InvalidBatchRange)?;
+            }
         }
     }
 
     if next_rectangle != rectangles_len
         || next_triangle != triangles_len
         || next_texture != textures_len
+        || next_gradient != gradients_len
     {
         return Err(GpuRenderError::InvalidBatchRange);
     }
@@ -551,6 +583,15 @@ pub struct GpuOffscreenTarget<'a> {
     pipeline: wgpu::RenderPipeline,
     triangle_pipeline: wgpu::RenderPipeline,
     texture_pipeline: wgpu::RenderPipeline,
+    gradient_pipeline: wgpu::RenderPipeline,
+    gradient_lookup_bind_group_layout: wgpu::BindGroupLayout,
+    gradient_lookup_buffer: wgpu::Buffer,
+    gradient_lookup_bind_group: wgpu::BindGroup,
+    gradient_lookup_capacity: u64,
+    gradient_vertex_buffer: wgpu::Buffer,
+    gradient_vertex_capacity: u64,
+    gradient_vertex_staging: Vec<u8>,
+    gradient_lookup_staging: Vec<u8>,
     texture_bind_group_layout: wgpu::BindGroupLayout,
     texture_vertex_buffer: wgpu::Buffer,
     texture_vertex_capacity: u64,
@@ -568,6 +609,7 @@ pub struct GpuOffscreenTarget<'a> {
     // Retain translated display-list geometry across frames.
     display_list_triangles: Vec<GpuTriangle>,
     display_list_textures: Vec<GpuTextureDraw>,
+    display_list_gradients: Vec<GpuGradientDraw>,
     // Reuse the compact rectangle batch and path-coverage scratch across frames.
     display_list_rectangles: Vec<GpuRectInstance>,
     // Ordered ranges let rectangles and tessellated paths share one render pass.
@@ -947,6 +989,173 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
                 cache: None,
             },
         );
+        // Native gradient pipeline: the fragment shader evaluates the gradient
+        // equation and samples a shared 4096-entry color table on the GPU.
+        let gradient_lookup_bind_group_layout = context._device.create_bind_group_layout(
+            &wgpu::BindGroupLayoutDescriptor {
+                label: Some("GhostEngine gradient lookup storage layout"),
+                entries: &[wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Storage { read_only: true },
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                }],
+            },
+        );
+        let gradient_lookup_capacity = 4096 * 16;
+        let gradient_lookup_buffer = context._device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("GhostEngine gradient lookup colors"),
+            size: gradient_lookup_capacity,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let gradient_lookup_bind_group = context._device.create_bind_group(
+            &wgpu::BindGroupDescriptor {
+                label: Some("GhostEngine gradient lookup bind group"),
+                layout: &gradient_lookup_bind_group_layout,
+                entries: &[wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: gradient_lookup_buffer.as_entire_binding(),
+                }],
+            },
+        );
+        let gradient_shader = context._device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("GhostEngine native linear radial and conic gradient WGSL"),
+            source: wgpu::ShaderSource::Wgsl(r#"
+struct Params { viewport: vec2<f32>, _padding: vec2<f32>, };
+@group(0) @binding(0) var<uniform> params: Params;
+@group(1) @binding(0) var<storage, read> gradient_colors: array<vec4<f32>>;
+
+struct VertexInput {
+    @location(0) rect: vec4<f32>,
+    @location(1) inverse_a: vec4<f32>,
+    @location(2) inverse_b: vec4<f32>,
+    @location(3) local_rect: vec4<f32>,
+    @location(4) gradient_params: vec4<f32>,
+    @location(5) metadata: vec2<u32>,
+};
+struct VertexOutput {
+    @builtin(position) position: vec4<f32>,
+    @location(0) local_position: vec2<f32>,
+    @location(1) local_rect: vec4<f32>,
+    @location(2) gradient_params: vec4<f32>,
+    @location(3) @interpolate(flat) metadata: vec2<u32>,
+};
+@vertex fn vs_main(
+    @builtin(vertex_index) vertex_index: u32,
+    input: VertexInput
+) -> VertexOutput {
+    let corners = array<vec2<f32>, 6>(
+        vec2<f32>(0.0, 0.0), vec2<f32>(1.0, 0.0), vec2<f32>(0.0, 1.0),
+        vec2<f32>(0.0, 1.0), vec2<f32>(1.0, 0.0), vec2<f32>(1.0, 1.0)
+    );
+    let pixel = input.rect.xy + corners[vertex_index] * input.rect.zw;
+    let clip = vec2<f32>(
+        (pixel.x / params.viewport.x) * 2.0 - 1.0,
+        1.0 - (pixel.y / params.viewport.y) * 2.0
+    );
+    let local = vec2<f32>(
+        input.inverse_a.x * pixel.x + input.inverse_a.y * pixel.y + input.inverse_a.z,
+        input.inverse_a.w * pixel.x + input.inverse_b.x * pixel.y + input.inverse_b.y
+    );
+    var output: VertexOutput;
+    output.position = vec4<f32>(clip, 0.0, 1.0);
+    output.local_position = local;
+    output.local_rect = input.local_rect;
+    output.gradient_params = input.gradient_params;
+    output.metadata = input.metadata;
+    return output;
+}
+@fragment fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
+    let local = input.local_position;
+    let bounds = input.local_rect;
+    if (local.x < bounds.x || local.y < bounds.y ||
+        local.x >= bounds.x + bounds.z || local.y >= bounds.y + bounds.w) {
+        discard;
+    }
+    var position = 0.0;
+    if (input.metadata.y == 0u) {
+        let direction = input.gradient_params.zw - input.gradient_params.xy;
+        let length_squared = dot(direction, direction);
+        if (length_squared > 1.1920929e-7) {
+            position = clamp(dot(local - input.gradient_params.xy, direction) / length_squared, 0.0, 1.0);
+        }
+    } else if (input.metadata.y == 1u) {
+        let delta = local - input.gradient_params.xy;
+        let radius = input.gradient_params.z;
+        position = clamp(sqrt(dot(delta, delta)) / radius, 0.0, 1.0);
+    } else {
+        let delta = local - input.gradient_params.xy;
+        let angle = atan2(delta.y, delta.x);
+        let tau = 6.283185307179586;
+        position = fract((angle - input.gradient_params.z) / tau);
+    }
+    let index = min(u32(position * 4095.0 + 0.5), 4095u);
+    return gradient_colors[input.metadata.x + index];
+}
+"#.into()),
+        });
+        let gradient_pipeline_layout = context._device.create_pipeline_layout(
+            &wgpu::PipelineLayoutDescriptor {
+                label: Some("GhostEngine native gradient pipeline layout"),
+                bind_group_layouts: &[&bind_group_layout, &gradient_lookup_bind_group_layout],
+                push_constant_ranges: &[],
+            },
+        );
+        let gradient_attributes = wgpu::vertex_attr_array![
+            0 => Float32x4, 1 => Float32x4, 2 => Float32x4,
+            3 => Float32x4, 4 => Float32x4, 5 => Uint32x2
+        ];
+        let gradient_pipeline = context._device.create_render_pipeline(
+            &wgpu::RenderPipelineDescriptor {
+                label: Some("GhostEngine native gradient pipeline"),
+                layout: Some(&gradient_pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &gradient_shader,
+                    entry_point: Some("vs_main"),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    buffers: &[wgpu::VertexBufferLayout {
+                        array_stride: 88,
+                        step_mode: wgpu::VertexStepMode::Instance,
+                        attributes: &gradient_attributes,
+                    }],
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &gradient_shader,
+                    entry_point: Some("fs_main"),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: wgpu::TextureFormat::Rgba8Unorm,
+                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    strip_index_format: None,
+                    front_face: wgpu::FrontFace::Ccw,
+                    cull_mode: None,
+                    unclipped_depth: false,
+                    polygon_mode: wgpu::PolygonMode::Fill,
+                    conservative: false,
+                },
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                multiview: None,
+                cache: None,
+            },
+        );
+        let gradient_vertex_buffer = context._device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("GhostEngine gradient instances"),
+            size: 88,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+
         let texture_vertex_buffer = context._device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("GhostEngine textured quad vertices"),
             size: 9 * 96,
@@ -970,6 +1179,15 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
             pipeline,
             triangle_pipeline,
             texture_pipeline,
+            gradient_pipeline,
+            gradient_lookup_bind_group_layout,
+            gradient_lookup_buffer,
+            gradient_lookup_bind_group,
+            gradient_lookup_capacity,
+            gradient_vertex_buffer,
+            gradient_vertex_capacity: 88,
+            gradient_vertex_staging: Vec::new(),
+            gradient_lookup_staging: Vec::new(),
             texture_bind_group_layout,
             texture_vertex_buffer,
             texture_vertex_capacity: 9 * 96,
@@ -985,6 +1203,7 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
             triangle_vertex_staging: Vec::new(),
             display_list_triangles: Vec::new(),
             display_list_textures: Vec::new(),
+            display_list_gradients: Vec::new(),
             display_list_rectangles: Vec::new(),
             display_list_batches: Vec::new(),
             display_list_antialias_scratch: crate::display_list::GpuAntialiasScratch::default(),
@@ -1013,6 +1232,7 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
         let mut rectangles = core::mem::take(&mut self.display_list_rectangles);
         let mut triangles = core::mem::take(&mut self.display_list_triangles);
         let mut textures = core::mem::take(&mut self.display_list_textures);
+        let mut gradients = core::mem::take(&mut self.display_list_gradients);
         let mut batches = core::mem::take(&mut self.display_list_batches);
         let translation = display_list.gpu_mixed_batches_into(
             self.width,
@@ -1020,16 +1240,18 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
             &mut rectangles,
             &mut triangles,
             &mut textures,
+            &mut gradients,
             &mut batches,
             &mut self.tessellation_scratch,
             &mut self.display_list_antialias_scratch,
         );
         let result = translation.and_then(|clear_color| {
-            self.render_mixed_batches(&rectangles, &triangles, &textures, &batches, clear_color)
+            self.render_mixed_batches(&rectangles, &triangles, &textures, &gradients, &batches, clear_color)
         });
         self.display_list_rectangles = rectangles;
         self.display_list_triangles = triangles;
         self.display_list_textures = textures;
+        self.display_list_gradients = gradients;
         self.display_list_batches = batches;
         result
     }
@@ -1040,13 +1262,14 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
         rectangles: &[GpuRectInstance],
         triangles: &[GpuTriangle],
         textures: &[GpuTextureDraw],
+        gradients: &[GpuGradientDraw],
         batches: &[GpuDisplayListBatch],
         clear_color: GpuColor,
     ) -> Result<(), GpuRenderError> {
         if !clear_color.is_valid() {
             return Err(GpuRenderError::InvalidColor);
         }
-        validate_display_list_batches(rectangles.len(), triangles.len(), textures.len(), batches)?;
+        validate_display_list_batches(rectangles.len(), triangles.len(), textures.len(), gradients.len(), batches)?;
         for instance in rectangles {
             if !instance.rect.is_valid() {
                 return Err(GpuRenderError::InvalidRectangle);
@@ -1221,6 +1444,148 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
                 limit_bytes: max_buffer_size,
             }
         })?;
+        const GRADIENT_INSTANCE_STRIDE: u64 = 88;
+        const GRADIENT_LOOKUP_ENTRY_STRIDE: usize = 16;
+        const GRADIENT_LOOKUP_SIZE: usize = 4096;
+        let gradient_vertex_bytes = u64::try_from(gradients.len())
+            .ok()
+            .and_then(|count| count.checked_mul(GRADIENT_INSTANCE_STRIDE))
+            .ok_or(GpuRenderError::BatchTooLarge {
+                requested_bytes: u64::MAX,
+                limit_bytes: max_buffer_size,
+            })?;
+        let max_storage_bytes = u64::from(self.context._device.limits().max_storage_buffer_binding_size)
+            .min(max_buffer_size);
+        if gradient_vertex_bytes > max_buffer_size {
+            return Err(GpuRenderError::BatchTooLarge {
+                requested_bytes: gradient_vertex_bytes,
+                limit_bytes: max_buffer_size,
+            });
+        }
+        self.gradient_vertex_staging.clear();
+        self.gradient_lookup_staging.clear();
+        let mut lookup_offsets = HashMap::<usize, u32>::new();
+        lookup_offsets.try_reserve(gradients.len()).map_err(|_| {
+            GpuRenderError::AllocationFailed {
+                requested_bytes: gradients.len().saturating_mul(core::mem::size_of::<(usize, u32)>()),
+            }
+        })?;
+        let vertex_capacity = usize::try_from(gradient_vertex_bytes).map_err(|_| {
+            GpuRenderError::BatchTooLarge {
+                requested_bytes: gradient_vertex_bytes,
+                limit_bytes: max_buffer_size.min(usize::MAX as u64),
+            }
+        })?;
+        self.gradient_vertex_staging.try_reserve(vertex_capacity).map_err(|_| {
+            GpuRenderError::AllocationFailed { requested_bytes: vertex_capacity }
+        })?;
+        for draw in gradients {
+            if !draw.destination.is_valid()
+                || !draw.inverse_transform.is_finite()
+                || !draw.local_rect.iter().chain(draw.params.iter()).all(|value| value.is_finite())
+                || draw.lookup.len() != GRADIENT_LOOKUP_SIZE
+            {
+                return Err(GpuRenderError::InvalidRectangle);
+            }
+            let lookup_id = Arc::as_ptr(&draw.lookup) as *const crate::Color as usize;
+            let lookup_offset = if let Some(offset) = lookup_offsets.get(&lookup_id) {
+                *offset
+            } else {
+                let offset = u32::try_from(self.gradient_lookup_staging.len() / GRADIENT_LOOKUP_ENTRY_STRIDE)
+                    .map_err(|_| GpuRenderError::BatchTooLarge {
+                        requested_bytes: self.gradient_lookup_staging.len() as u64,
+                        limit_bytes: max_storage_bytes,
+                    })?;
+                let added_bytes = draw.lookup.len().checked_mul(GRADIENT_LOOKUP_ENTRY_STRIDE)
+                    .ok_or(GpuRenderError::BatchTooLarge {
+                        requested_bytes: u64::MAX,
+                        limit_bytes: max_storage_bytes,
+                    })?;
+                let requested = self.gradient_lookup_staging.len().checked_add(added_bytes)
+                    .ok_or(GpuRenderError::BatchTooLarge {
+                        requested_bytes: u64::MAX,
+                        limit_bytes: max_storage_bytes,
+                    })?;
+                if requested as u64 > max_storage_bytes {
+                    return Err(GpuRenderError::BatchTooLarge {
+                        requested_bytes: requested as u64,
+                        limit_bytes: max_storage_bytes,
+                    });
+                }
+                self.gradient_lookup_staging.try_reserve(added_bytes).map_err(|_| {
+                    GpuRenderError::AllocationFailed { requested_bytes: requested }
+                })?;
+                for color in draw.lookup.iter().copied() {
+                    let color = GpuColor::from(color);
+                    for channel in [color.red, color.green, color.blue, color.alpha] {
+                        self.gradient_lookup_staging.extend_from_slice(&channel.to_ne_bytes());
+                    }
+                }
+                lookup_offsets.insert(lookup_id, offset);
+                offset
+            };
+            let inverse = draw.inverse_transform;
+            for value in [
+                draw.destination.x, draw.destination.y, draw.destination.width, draw.destination.height,
+                inverse.m11, inverse.m12, inverse.tx, inverse.m21,
+                inverse.m22, inverse.ty, 0.0, 0.0,
+                draw.local_rect[0], draw.local_rect[1], draw.local_rect[2], draw.local_rect[3],
+                draw.params[0], draw.params[1], draw.params[2], draw.params[3],
+            ] {
+                self.gradient_vertex_staging.extend_from_slice(&value.to_ne_bytes());
+            }
+            self.gradient_vertex_staging.extend_from_slice(&lookup_offset.to_ne_bytes());
+            let kind = match draw.kind {
+                GpuGradientKind::Linear => 0_u32,
+                GpuGradientKind::Radial => 1_u32,
+                GpuGradientKind::Conic => 2_u32,
+            };
+            self.gradient_vertex_staging.extend_from_slice(&kind.to_ne_bytes());
+        }
+        if gradient_vertex_bytes > self.gradient_vertex_capacity {
+            let new_capacity = gradient_vertex_bytes.checked_next_power_of_two()
+                .unwrap_or(gradient_vertex_bytes).min(max_buffer_size);
+            self.gradient_vertex_buffer = self.context._device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("GhostEngine expanded gradient instance buffer"),
+                size: new_capacity,
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            self.gradient_vertex_capacity = new_capacity;
+        }
+        if gradient_vertex_bytes > 0 {
+            self.context._queue.write_buffer(&self.gradient_vertex_buffer, 0, &self.gradient_vertex_staging);
+        }
+        if !self.gradient_lookup_staging.is_empty() {
+            let lookup_bytes = self.gradient_lookup_staging.len() as u64;
+            if lookup_bytes > self.gradient_lookup_capacity {
+                let new_capacity = lookup_bytes.checked_next_power_of_two()
+                    .unwrap_or(lookup_bytes).min(max_storage_bytes);
+                self.gradient_lookup_buffer = self.context._device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("GhostEngine expanded gradient lookup storage"),
+                    size: new_capacity,
+                    usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+                self.gradient_lookup_bind_group = self.context._device.create_bind_group(
+                    &wgpu::BindGroupDescriptor {
+                        label: Some("GhostEngine expanded gradient lookup bind group"),
+                        layout: &self.gradient_lookup_bind_group_layout,
+                        entries: &[wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: self.gradient_lookup_buffer.as_entire_binding(),
+                        }],
+                    },
+                );
+                self.gradient_lookup_capacity = new_capacity;
+            }
+            self.context._queue.write_buffer(
+                &self.gradient_lookup_buffer,
+                0,
+                &self.gradient_lookup_staging,
+            );
+        }
+
         let original_texture_budget = self.texture_cache_budget_bytes;
         self.texture_budget_ids.clear();
         self.texture_budget_ids.try_reserve(textures.len()).map_err(|_| {
@@ -1385,6 +1750,14 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
                         pass.set_pipeline(&self.triangle_pipeline);
                         pass.set_vertex_buffer(0, self.triangle_vertex_buffer.slice(..));
                         pass.draw(first..end, 0..1);
+                    }
+                    GpuDisplayListBatch::Gradients { start, count } => {
+                        let first = u32::try_from(start).expect("gradient ranges validated");
+                        let end = u32::try_from(start + count).expect("gradient ranges validated");
+                        pass.set_pipeline(&self.gradient_pipeline);
+                        pass.set_bind_group(1, &self.gradient_lookup_bind_group, &[]);
+                        pass.set_vertex_buffer(0, self.gradient_vertex_buffer.slice(..));
+                        pass.draw(0..6, first..end);
                     }
                 }
             }
