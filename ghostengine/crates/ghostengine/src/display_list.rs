@@ -6828,26 +6828,28 @@ mod tests {
         )
         .unwrap();
         assert!(triangles.is_empty());
-        assert!(!rectangles.is_empty());
-        assert!(rectangles.iter().all(|instance| {
-            instance.rect.x >= 1.0
-                && instance.rect.y >= 1.0
-                && instance.rect.x + instance.rect.width <= 7.0
-                && instance.rect.y + instance.rect.height <= 7.0
-                && instance.rect.width >= 1.0
-                && instance.rect.height >= 1.0
-        }));
-        assert!(rectangles.iter().any(|instance| {
-            instance.rect.x == 1.0
-                && instance.rect.y == 1.0
-                && instance.color.red > 0.0
-                && instance.color.blue > 0.0
+        assert!(rectangles.is_empty(), "smooth gradients should no longer be expanded into CPU-colored rectangles");
+        assert_eq!(gradients.len(), 3);
+        assert!(gradients.iter().all(|draw| {
+            draw.destination.x >= 1.0
+                && draw.destination.y >= 1.0
+                && draw.destination.x + draw.destination.width <= 7.0
+                && draw.destination.y + draw.destination.height <= 7.0
+                && draw.lookup.len() == 4096
         }));
         assert_eq!(
+            gradients.iter().map(|draw| draw.kind).collect::<Vec<_>>(),
+            [
+                crate::gpu::GpuGradientKind::Linear,
+                crate::gpu::GpuGradientKind::Radial,
+                crate::gpu::GpuGradientKind::Conic,
+            ]
+        );
+        assert_eq!(
             batches,
-            [crate::gpu::GpuDisplayListBatch::Rectangles {
+            [crate::gpu::GpuDisplayListBatch::Gradients {
                 start: 0,
-                count: rectangles.len(),
+                count: gradients.len(),
             }]
         );
     }
