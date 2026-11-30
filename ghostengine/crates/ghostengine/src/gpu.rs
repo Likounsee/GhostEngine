@@ -563,6 +563,7 @@ fn validate_display_list_batches(
 }
 
 const GPU_MSAA_SAMPLE_COUNT: u32 = 4;
+const GPU_MSAA_FALLBACK_SAMPLE_COUNT: u32 = 2;
 
 fn gpu_device_limits(adapter_limits: &wgpu::Limits) -> wgpu::Limits {
     wgpu::Limits::downlevel_defaults()
@@ -571,10 +572,13 @@ fn gpu_device_limits(adapter_limits: &wgpu::Limits) -> wgpu::Limits {
 }
 
 fn select_msaa_sample_count(flags: wgpu::TextureFormatFeatureFlags) -> u32 {
-    let required = wgpu::TextureFormatFeatureFlags::MULTISAMPLE_X4
-        | wgpu::TextureFormatFeatureFlags::MULTISAMPLE_RESOLVE;
-    if flags.contains(required) {
+    use wgpu::TextureFormatFeatureFlags as Flags;
+
+    let resolve = Flags::MULTISAMPLE_RESOLVE;
+    if flags.contains(Flags::MULTISAMPLE_X4 | resolve) {
         GPU_MSAA_SAMPLE_COUNT
+    } else if flags.contains(Flags::MULTISAMPLE_X2 | resolve) {
+        GPU_MSAA_FALLBACK_SAMPLE_COUNT
     } else {
         1
     }
@@ -2760,11 +2764,11 @@ struct VertexOutput {
         (self.width, self.height)
     }
 
-    /// Returns the active rasterization sample count (4 when supported, otherwise 1).
+    /// Returns the active rasterization sample count (4x, 2x, or 1x).
     ///
-    /// Four-sample multisampling is selected only when the adapter advertises
-    /// support for the target format. All existing rendering APIs share the
-    /// same attachment and automatically resolve into the regular target.
+    /// Four samples are preferred; two samples are used when that is the
+    /// highest supported count. The format must also advertise resolve support.
+    /// All rendering APIs share the attachment and resolve into the regular target.
     #[must_use]
     pub const fn antialiasing_sample_count(&self) -> u32 {
         self.sample_count
@@ -2923,12 +2927,16 @@ mod tests {
     };
 
     #[test]
-    fn multisampling_requires_both_four_samples_and_resolve_support() {
+    fn multisampling_selects_the_highest_resolvable_supported_sample_count() {
         use wgpu::TextureFormatFeatureFlags as Flags;
 
-        assert_eq!(select_msaa_sample_count(Flags::MULTISAMPLE_X4 | Flags::MULTISAMPLE_RESOLVE), 4);
+        let resolve = Flags::MULTISAMPLE_RESOLVE;
+        assert_eq!(select_msaa_sample_count(Flags::MULTISAMPLE_X4 | resolve), 4);
+        assert_eq!(select_msaa_sample_count(Flags::MULTISAMPLE_X2 | resolve), 2);
+        assert_eq!(select_msaa_sample_count(Flags::MULTISAMPLE_X4 | Flags::MULTISAMPLE_X2 | resolve), 4);
         assert_eq!(select_msaa_sample_count(Flags::MULTISAMPLE_X4), 1);
-        assert_eq!(select_msaa_sample_count(Flags::MULTISAMPLE_RESOLVE), 1);
+        assert_eq!(select_msaa_sample_count(Flags::MULTISAMPLE_X2), 1);
+        assert_eq!(select_msaa_sample_count(resolve), 1);
         assert_eq!(select_msaa_sample_count(Flags::empty()), 1);
     }
 
