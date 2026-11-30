@@ -3025,32 +3025,42 @@ fn gpu_append_native_stroke(
         || style.width <= 0.0
         || (style.join == crate::StrokeJoin::Miter
             && (!style.miter_limit.is_finite() || style.miter_limit < 1.0))
-        || geometry
-            .subpaths
-            .iter()
-            .any(|subpath| subpath.closed || subpath.points.len() < 2)
+        || geometry.subpaths.iter().any(|subpath| subpath.closed)
     {
         return Ok(false);
     }
 
     let radius = style.width * 0.5;
     let mut triangle_count = 0_usize;
+    let mut drawable_subpaths = 0_usize;
     // Validate and count before mutating the output, keeping fallback atomic.
+    // Empty and zero-length butt-capped contours have no visible geometry.
     for subpath in &geometry.subpaths {
+        if subpath.points.len() < 2 || gpu_stroke_subpath_is_degenerate(&subpath.points) {
+            continue;
+        }
         if gpu_collinear_stroke_endpoints(&subpath.points).is_none() {
             return Ok(false);
         }
+        drawable_subpaths = drawable_subpaths.checked_add(1).ok_or(
+            crate::gpu::GpuRenderError::AllocationFailed {
+                requested_bytes: usize::MAX,
+            },
+        )?;
         triangle_count = triangle_count.checked_add(2).ok_or(
             crate::gpu::GpuRenderError::AllocationFailed {
                 requested_bytes: usize::MAX,
             },
         )?;
     }
+    if drawable_subpaths == 0 {
+        return Ok(true);
+    }
 
     let maximum_output = if effective_clip == target_bounds {
         triangle_count
     } else {
-        geometry.subpaths.len().checked_mul(10).ok_or(
+        drawable_subpaths.checked_mul(10).ok_or(
             crate::gpu::GpuRenderError::AllocationFailed {
                 requested_bytes: usize::MAX,
             },
@@ -3067,8 +3077,11 @@ fn gpu_append_native_stroke(
 
     let gpu_color = crate::gpu::GpuColor::from(color);
     for subpath in &geometry.subpaths {
+        if subpath.points.len() < 2 || gpu_stroke_subpath_is_degenerate(&subpath.points) {
+            continue;
+        }
         let Some((start, end)) = gpu_collinear_stroke_endpoints(&subpath.points) else {
-            unreachable!("all subpaths were validated before appending");
+            unreachable!("all drawable subpaths were validated before appending");
         };
         let dx = end.x - start.x;
         let dy = end.y - start.y;
@@ -3088,6 +3101,23 @@ fn gpu_append_native_stroke(
         }
     }
     Ok(true)
+}
+
+/// Returns whether a finite contour has no measurable extent.
+#[cfg(feature = "gpu-wgpu")]
+fn gpu_stroke_subpath_is_degenerate(points: &[crate::Vector]) -> bool {
+    let Some(first) = points.first().copied() else {
+        return true;
+    };
+    if !first.x.is_finite() || !first.y.is_finite() {
+        return false;
+    }
+    points.iter().all(|point| {
+        point.x.is_finite()
+            && point.y.is_finite()
+            && point.x == first.x
+            && point.y == first.y
+    })
 }
 
 /// Returns the extreme endpoints of a connected collinear polyline.
