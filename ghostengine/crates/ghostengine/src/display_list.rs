@@ -4242,6 +4242,44 @@ mod tests {
 
     #[cfg(feature = "gpu-wgpu")]
     #[test]
+    fn gpu_translation_supports_non_zero_antialiased_holes() {
+        let mut path = Path::new();
+        path.move_to(crate::Vector::new(0.25, 0.25))
+            .line_to(crate::Vector::new(7.75, 0.25))
+            .line_to(crate::Vector::new(7.75, 7.75))
+            .line_to(crate::Vector::new(0.25, 7.75))
+            .close();
+        // Reverse winding creates a hole under the non-zero fill rule.
+        path.move_to(crate::Vector::new(2.0, 2.0))
+            .line_to(crate::Vector::new(2.0, 6.0))
+            .line_to(crate::Vector::new(6.0, 6.0))
+            .line_to(crate::Vector::new(6.0, 2.0))
+            .close();
+
+        let mut list = DisplayList::new();
+        list.fill_path_non_zero_aa(
+            path,
+            Transform2D::IDENTITY,
+            Color::rgba(30, 180, 90, 220),
+            0.2,
+        )
+        .unwrap();
+
+        let (_, rectangles) = list.gpu_rect_instances(8, 8).unwrap();
+        assert!(!rectangles.is_empty());
+        assert!(rectangles
+            .iter()
+            .any(|rectangle| rectangle.color.alpha > 0.0 && rectangle.color.alpha < 1.0));
+        assert!(!rectangles.iter().any(|rectangle| {
+            rectangle.rect.x <= 3.0
+                && rectangle.rect.x + rectangle.rect.width > 3.0
+                && rectangle.rect.y <= 3.0
+                && rectangle.rect.y + rectangle.rect.height > 3.0
+        }));
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
     fn gpu_translation_scan_converts_concave_vector_paths() {
         let mut path = Path::new();
         path.move_to(crate::Vector::new(1.0, 1.0))
