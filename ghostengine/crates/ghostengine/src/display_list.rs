@@ -8019,6 +8019,40 @@ mod tests {
                 crate::gpu::GpuDisplayListBatch::Rectangles { start: 2, count: 1 },
             ]
         );
+        let retained_capacities = (
+            rectangles.capacity(),
+            triangles.capacity(),
+            textures.capacity(),
+            gradients.capacity(),
+            batches.capacity(),
+        );
+        assert!(retained_capacities.0 >= rectangles.len());
+        assert!(retained_capacities.1 >= triangles.len());
+        assert!(retained_capacities.4 >= batches.len());
+
+        // Replaying the same list reuses all pre-sized mixed-stream buffers.
+        list.gpu_mixed_batches_into(
+            16,
+            16,
+            &mut rectangles,
+            &mut triangles,
+            &mut textures,
+            &mut gradients,
+            &mut batches,
+            &mut tessellation_scratch,
+            &mut antialias_scratch,
+        )
+        .unwrap();
+        assert_eq!(
+            (
+                rectangles.capacity(),
+                triangles.capacity(),
+                textures.capacity(),
+                gradients.capacity(),
+                batches.capacity(),
+            ),
+            retained_capacities
+        );
     }
 
     #[cfg(feature = "gpu-wgpu")]
