@@ -25,7 +25,7 @@ Build a graphics engine that is:
 
 ## No existing graphics API
 
-GhostEngine will **not use Vulkan, DirectX, OpenGL, WebGPU, or an existing graphics engine** as its rendering foundation.
+GhostEngine owns its rendering algorithms and command/resource model. Its optional hardware backend currently uses **WGPU** as the platform/driver interface; WGPU is not a replacement rendering engine. The CPU renderer remains available without the GPU feature and is the deterministic reference/fallback.
 
 We will implement our own:
 
@@ -39,7 +39,7 @@ We will implement our own:
 
 The operating system still has to display the final image. In V1, applications call the single `DesktopHost` facade; it delegates window creation, event handling and CPU-framebuffer presentation to Winit and Softbuffer. Those libraries select the native Windows, Linux (X11/Wayland) or macOS implementation for the compilation target. This is presentation plumbing, not a rendering engine: the image itself is produced by GhostEngine.
 
-GPU acceleration is **not required** for the initial engine. Any future GPU work must follow a separately designed GhostEngine-owned architecture; it must not make an external graphics API a mandatory dependency. Hardware access and driver compatibility are difficult platform-specific problems and will be approached only after the software renderer is mature.
+GPU acceleration is an active, optional 2D development track. The current backend supports off-screen rendering, ordered display-list batches, rectangles, triangles, sampled textures, GPU gradient evaluation, path tessellation and selected native stroke meshes, with CPU-generated fallbacks for unsupported cases. It is not yet a complete or production-validated GPU renderer. The CPU path remains supported; enabling `gpu-wgpu` is optional. See [the GPU acceleration status](docs/GPU_ACCELERATION.md) for implemented coverage, limitations and validation gates.
 
 ## Performance and efficiency
 
@@ -131,13 +131,13 @@ The final crate boundaries will be chosen as implementation solidifies. The init
 | `text` | Text layout, glyph cache and font integration |
 | `image` | Image resources and decoding/encoding adapters |
 | `platform` | Minimal Windows, Linux and macOS presentation adapters |
-| `gpu` | Reserved for a possible future, independently designed hardware path |
+| `gpu` | Optional WGPU-backed 2D off-screen renderer, resource caches and GPU display-list execution |
 
 ## Development priorities
 
 1. **Finish GhostEngine 2D V1:** complete and harden rendering, paths, strokes, gradients, images, text, UI, composition, input, presentation and platform integration.
 2. **Validate 2D V1:** confirm Windows/Linux/macOS host behavior, cross-platform CI, examples, API documentation and reproducible CPU performance baselines.
-3. **Hardware acceleration:** after 2D V1 acceptance criteria pass, design and implement a GhostEngine-owned GPU path, keeping CPU rendering as a supported fallback and correctness reference.
+3. **Hardware acceleration:** continue the active optional 2D GPU backend, close feature-coverage and correctness gaps, validate on real devices and measure end-to-end performance. Keep CPU rendering as a supported fallback and correctness reference.
 4. **3D rendering:** only after the GPU foundation works on real devices; reuse its resource and command architecture.
 5. **Application integration:** Archia Browser, PeaceEmu, Office suite and ArchiaOS as their platform foundations become ready.
 
