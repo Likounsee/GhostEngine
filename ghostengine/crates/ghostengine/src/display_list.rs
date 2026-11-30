@@ -3000,6 +3000,7 @@ impl DisplayList {
 /// existing coverage rasterizer. Straight strokes also support rectangular
 /// clipping by clipping their GPU triangles before batching.
 #[cfg(feature = "gpu-wgpu")]
+#[allow(clippy::too_many_arguments)]
 fn gpu_append_native_stroke(
     geometry: &FlattenedPath,
     style: StrokeStyle,
@@ -3343,6 +3344,7 @@ fn gpu_append_stroke_path(
 }
 
 #[cfg(feature = "gpu-wgpu")]
+#[allow(clippy::too_many_arguments)]
 fn gpu_append_gradient_draw(
     rect: Rect,
     transform: Transform2D,
@@ -3432,6 +3434,7 @@ fn gpu_append_gradient_draw(
 }
 
 #[cfg(feature = "gpu-wgpu")]
+#[allow(clippy::too_many_arguments)]
 fn gpu_flush_gradient_run(
     output: &mut Vec<crate::gpu::GpuRectInstance>,
     active_runs: &[(u32, u32, Color, usize)],
@@ -3491,6 +3494,7 @@ fn gpu_flush_gradient_run(
 }
 
 #[cfg(feature = "gpu-wgpu")]
+#[allow(clippy::too_many_arguments)]
 fn gpu_append_gradient_pixels(
     rect: Rect,
     transform: Transform2D,
@@ -3656,6 +3660,55 @@ fn gpu_append_line_pixels(
         return Ok(());
     }
 
+    // Axis-aligned lines produce a contiguous run of fully covered pixels.
+    // Represent that run as one rectangle instead of one instance per pixel.
+    // This is exact for both the aliased and antialiased line paths.
+    if start.x == end.x || start.y == end.y {
+        let target = Rect::new(0, 0, width, height);
+        let Some(effective_clip) = clip.intersection(target) else {
+            return Ok(());
+        };
+        let left = i64::from(effective_clip.x);
+        let top = i64::from(effective_clip.y);
+        let right = left + i64::from(effective_clip.width);
+        let bottom = top + i64::from(effective_clip.height);
+        let (x, y, rect_width, rect_height) = if start.y == end.y {
+            let y = i64::from(start.y);
+            let first = i64::from(start.x).min(i64::from(end.x)).max(left);
+            let last = i64::from(start.x).max(i64::from(end.x)).min(right - 1);
+            if y < top || y >= bottom || first > last {
+                return Ok(());
+            }
+            (first, y, last - first + 1, 1)
+        } else {
+            let x = i64::from(start.x);
+            let first = i64::from(start.y).min(i64::from(end.y)).max(top);
+            let last = i64::from(start.y).max(i64::from(end.y)).min(bottom - 1);
+            if x < left || x >= right || first > last {
+                return Ok(());
+            }
+            (x, first, 1, last - first + 1)
+        };
+        output.try_reserve(1).map_err(|_| {
+            crate::gpu::GpuRenderError::AllocationFailed {
+                requested_bytes: output
+                    .len()
+                    .saturating_add(1)
+                    .saturating_mul(core::mem::size_of::<crate::gpu::GpuRectInstance>()),
+            }
+        })?;
+        output.push(crate::gpu::GpuRectInstance::new(
+            crate::gpu::GpuRect::new(
+                x as f32,
+                y as f32,
+                rect_width as f32,
+                rect_height as f32,
+            ),
+            crate::gpu::GpuColor::from(color),
+        ));
+        return Ok(());
+    }
+
     // Reserve the complete clipped line in one operation. The pixel emitter
     // below is then allocation-free, avoiding one capacity check per pixel.
     let reserve_count = if antialias {
@@ -3686,9 +3739,9 @@ fn gpu_append_line_pixels(
             return Ok(());
         };
         usize::try_from(
-            (i64::from(x1) - i64::from(x0))
+            (x1 - x0)
                 .abs()
-                .saturating_add((i64::from(y1) - i64::from(y0)).abs())
+                .saturating_add((y1 - y0).abs())
                 .saturating_add(1),
         )
         .unwrap_or(usize::MAX)
