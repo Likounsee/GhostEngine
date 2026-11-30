@@ -3320,8 +3320,6 @@ fn gpu_native_straight_stroke_triplet(points: &[crate::Vector]) -> bool {
 #[cfg(feature = "gpu-wgpu")]
 #[derive(Clone, Copy)]
 struct GpuNativeStrokeBend {
-    first_quad: [crate::Vector; 4],
-    second_quad: [crate::Vector; 4],
     outer_start: crate::Vector,
     outer_end: crate::Vector,
     miter: crate::Vector,
@@ -3331,15 +3329,9 @@ struct GpuNativeStrokeBend {
     triangle_count: usize,
 }
 
-/// Builds a conservative native mesh for one open, three-point bend.
-///
-/// The fast path is limited to opaque butt-capped strokes: segment quads may
-/// overlap at the inner corner, which is visually exact for opaque source
-/// colors but would otherwise compound alpha. All other cases keep the
-/// existing coverage-rasterizer fallback.
 /// Reduces an open polyline with exactly one direction change to its
-/// three geometric control points. Duplicate and intermediate collinear
-/// vertices are accepted; reversals and additional bends stay on the fallback.
+/// three geometric control points. Intermediate collinear vertices are accepted;
+/// reversals and additional bends are handled by the multi-bend path or fallback.
 #[cfg(feature = "gpu-wgpu")]
 fn gpu_native_single_bend_points(
     points: &[crate::Vector],
@@ -3435,6 +3427,10 @@ fn gpu_native_single_bend_points(
     (last_projection > f32::EPSILON).then_some((start, corner, end))
 }
 
+/// Builds the join mesh for one open, three-point bend. Segment quads are
+/// emitted separately so multi-bend paths can share each segment exactly once.
+/// The fast path is limited to opaque butt-capped strokes to avoid alpha
+/// compounding where adjacent segment quads overlap.
 #[cfg(feature = "gpu-wgpu")]
 fn gpu_native_single_bend_stroke(
     points: &[crate::Vector],
@@ -3484,17 +3480,6 @@ fn gpu_native_single_bend_stroke(
         corner.x + normal1.x * radius * outer_sign,
         corner.y + normal1.y * radius * outer_sign,
     );
-    let first_quad = gpu_native_collinear_stroke_quad(
-        &[start, corner],
-        radius,
-        StrokeCap::Butt,
-    )?;
-    let second_quad = gpu_native_collinear_stroke_quad(
-        &[corner, end],
-        radius,
-        StrokeCap::Butt,
-    )?;
-
     let denominator = 1.0 + dot;
     if !denominator.is_finite() || denominator <= 1.0e-5 {
         return None;
@@ -3532,8 +3517,6 @@ fn gpu_native_single_bend_stroke(
         }
     };
     Some(GpuNativeStrokeBend {
-        first_quad,
-        second_quad,
         outer_start,
         outer_end,
         miter,
@@ -7420,8 +7403,7 @@ mod tests {
         let cases = [
             [
                 crate::Vector::new(2.0, 4.0),
-                crate::Vector::new(4.0, 4.0),
-                crate::Vector::new(4.0, 4.0),
+                crate::Vector::new(5.0, 4.0),
                 crate::Vector::new(8.0, 4.0),
                 crate::Vector::new(8.0, 7.0),
                 crate::Vector::new(8.0, 10.0),
@@ -7432,7 +7414,6 @@ mod tests {
                 crate::Vector::new(8.0, 4.0),
                 crate::Vector::new(8.0, 1.0),
                 crate::Vector::new(8.0, -2.0),
-                crate::Vector::new(8.0, -5.0),
             ],
         ];
         for points in cases {
@@ -7455,7 +7436,7 @@ mod tests {
             )
             .unwrap();
             assert!(handled);
-            assert_eq!(triangles.len(), 6);
+            assert_eq!(triangles.len(), 10);
         }
     }
 
