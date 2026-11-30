@@ -2931,9 +2931,18 @@ mod tests {
         use wgpu::TextureFormatFeatureFlags as Flags;
 
         let resolve = Flags::MULTISAMPLE_RESOLVE;
-        assert_eq!(select_msaa_sample_count(Flags::MULTISAMPLE_X4 | resolve), 4);
-        assert_eq!(select_msaa_sample_count(Flags::MULTISAMPLE_X2 | resolve), 2);
-        assert_eq!(select_msaa_sample_count(Flags::MULTISAMPLE_X4 | Flags::MULTISAMPLE_X2 | resolve), 4);
+        assert_eq!(
+            select_msaa_sample_count(Flags::MULTISAMPLE_X4 | resolve),
+            4
+        );
+        assert_eq!(
+            select_msaa_sample_count(Flags::MULTISAMPLE_X2 | resolve),
+            2
+        );
+        assert_eq!(
+            select_msaa_sample_count(Flags::MULTISAMPLE_X4 | Flags::MULTISAMPLE_X2 | resolve),
+            4
+        );
         assert_eq!(select_msaa_sample_count(Flags::MULTISAMPLE_X4), 1);
         assert_eq!(select_msaa_sample_count(Flags::MULTISAMPLE_X2), 1);
         assert_eq!(select_msaa_sample_count(resolve), 1);
@@ -2947,19 +2956,37 @@ mod tests {
             max_texture_dimension_2d: 16_384,
             max_texture_dimension_3d: 2_048,
             min_uniform_buffer_offset_alignment: 512,
-            min_storage_buffer_offset_alignment: 256,
+            min_storage_buffer_offset_alignment: 512,
             ..wgpu::Limits::downlevel_defaults()
         };
         let requested = gpu_device_limits(&adapter);
         let conservative = wgpu::Limits::downlevel_defaults();
 
-        assert_eq!(requested.max_texture_dimension_1d, adapter.max_texture_dimension_1d);
-        assert_eq!(requested.max_texture_dimension_2d, adapter.max_texture_dimension_2d);
-        assert_eq!(requested.max_texture_dimension_3d, adapter.max_texture_dimension_3d);
-        assert_eq!(requested.min_uniform_buffer_offset_alignment, adapter.min_uniform_buffer_offset_alignment);
-        assert_eq!(requested.min_storage_buffer_offset_alignment, adapter.min_storage_buffer_offset_alignment);
+        assert_eq!(
+            requested.max_texture_dimension_1d,
+            adapter.max_texture_dimension_1d
+        );
+        assert_eq!(
+            requested.max_texture_dimension_2d,
+            adapter.max_texture_dimension_2d
+        );
+        assert_eq!(
+            requested.max_texture_dimension_3d,
+            adapter.max_texture_dimension_3d
+        );
+        assert_eq!(
+            requested.min_uniform_buffer_offset_alignment,
+            adapter.min_uniform_buffer_offset_alignment
+        );
+        assert_eq!(
+            requested.min_storage_buffer_offset_alignment,
+            adapter.min_storage_buffer_offset_alignment
+        );
         assert_eq!(requested.max_buffer_size, conservative.max_buffer_size);
-        assert_eq!(requested.max_storage_buffer_binding_size, conservative.max_storage_buffer_binding_size);
+        assert_eq!(
+            requested.max_storage_buffer_binding_size,
+            conservative.max_storage_buffer_binding_size
+        );
     }
 
     #[test]
