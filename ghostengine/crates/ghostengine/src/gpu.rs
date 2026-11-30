@@ -1277,6 +1277,7 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
     }
 
     #[rustfmt::skip]
+    #[rustfmt::skip]
     fn ensure_texture_cached(&mut self, texture: &crate::Texture) -> Result<u64, GpuRenderError> {
         let texture_id = texture.gpu_cache_id();
         if self.texture_cache.contains_key(&texture_id) {
@@ -1318,10 +1319,11 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
                 usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
                 view_formats: &[],
             });
-            let requested_bytes = (texture.width() as usize)
-                .checked_mul(texture.height() as usize)
-                .and_then(|count| count.checked_mul(4))
-                .ok_or(GpuRenderError::AllocationFailed { requested_bytes: usize::MAX })?;
+            let requested_bytes = usize::try_from(byte_size).map_err(|_| {
+                GpuRenderError::AllocationFailed {
+                    requested_bytes: usize::MAX,
+                }
+            })?;
             let mut pixels = Vec::new();
             pixels.try_reserve_exact(requested_bytes).map_err(|_| {
                 GpuRenderError::AllocationFailed { requested_bytes }
@@ -1656,6 +1658,7 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
     /// Least-recently-used entries are evicted immediately when the new budget
     /// is lower than the current cache footprint. A single texture larger than
     /// the budget may remain cached until another texture is uploaded.
+    #[rustfmt::skip]
     pub fn set_texture_cache_budget_bytes(&mut self, budget_bytes: u64) {
         self.texture_cache_budget_bytes = budget_bytes;
         while self.texture_cache_bytes > budget_bytes {
