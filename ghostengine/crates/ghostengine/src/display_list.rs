@@ -1946,12 +1946,14 @@ impl DisplayList {
         height: u32,
         rectangles: &mut Vec<crate::gpu::GpuRectInstance>,
         triangles: &mut Vec<crate::gpu::GpuTriangle>,
+        textures: &mut Vec<crate::gpu::GpuTextureDraw>,
         batches: &mut Vec<crate::gpu::GpuDisplayListBatch>,
         tessellation_scratch: &mut crate::gpu_tessellation::TessellationScratch,
         antialias_scratch: &mut GpuAntialiasScratch,
     ) -> Result<crate::gpu::GpuColor, crate::gpu::GpuRenderError> {
         rectangles.clear();
         triangles.clear();
+        textures.clear();
         batches.clear();
         let target_bounds = Rect::new(0, 0, width, height);
         let mut clear_color = Color::TRANSPARENT;
@@ -1959,11 +1961,13 @@ impl DisplayList {
         for command in &self.commands {
             let rectangle_start = rectangles.len();
             let triangle_start = triangles.len();
+            let texture_start = textures.len();
             match command {
                 Command::Clear(color) => {
                     clear_color = *color;
                     rectangles.clear();
                     triangles.clear();
+                    textures.clear();
                     batches.clear();
                 }
                 Command::Line {
@@ -2216,6 +2220,90 @@ impl DisplayList {
                         }
                     }
                 }
+                Command::DrawTexture {
+                    texture,
+                    destination,
+                    transform,
+                    filter,
+                    clip,
+                } => {
+                    if *transform != Transform2D::IDENTITY {
+                        return Err(crate::gpu::GpuRenderError::UnsupportedDisplayListCommand);
+                    }
+                    gpu_append_texture_draw(
+                        texture,
+                        Rect::new(0, 0, texture.width(), texture.height()),
+                        *destination,
+                        *filter,
+                        *clip,
+                        target_bounds,
+                        textures,
+                    )?;
+                }
+                Command::DrawTextureRegion {
+                    texture,
+                    source,
+                    destination,
+                    filter,
+                    clip,
+                } => {
+                    gpu_append_texture_draw(
+                        texture, *source, *destination, *filter, *clip, target_bounds, textures,
+                    )?;
+                }
+                Command::DrawNineSliceTexture {
+                    texture,
+                    source,
+                    destination,
+                    margins,
+                    filter,
+                    clip,
+                } => {
+                    if source.width == 0
+                        || source.height == 0
+                        || destination.width == 0
+                        || destination.height == 0
+                        || source.x.checked_add(source.width).is_none_or(|right| right > texture.width())
+                        || source.y.checked_add(source.height).is_none_or(|bottom| bottom > texture.height())
+                        || margins.left.checked_add(margins.right).is_none_or(|sum| sum > source.width)
+                        || margins.top.checked_add(margins.bottom).is_none_or(|sum| sum > source.height)
+                    {
+                        return Err(crate::gpu::GpuRenderError::InvalidRectangle);
+                    }
+                    let (patches, patch_count) = crate::gpu::build_nine_slice_regions(
+                        *source,
+                        crate::gpu::GpuRect::new(
+                            destination.x as f32,
+                            destination.y as f32,
+                            destination.width as f32,
+                            destination.height as f32,
+                        ),
+                        *margins,
+                    );
+                    for (source_x, source_y, source_width, source_height, patch_destination)
+                        in patches[..patch_count].iter().copied()
+                    {
+                        gpu_append_texture_draw(
+                            texture,
+                            Rect::new(
+                                source_x.round() as u32,
+                                source_y.round() as u32,
+                                source_width.round() as u32,
+                                source_height.round() as u32,
+                            ),
+                            Rect::new(
+                                patch_destination.x.round() as u32,
+                                patch_destination.y.round() as u32,
+                                patch_destination.width.round() as u32,
+                                patch_destination.height.round() as u32,
+                            ),
+                            *filter,
+                            *clip,
+                            target_bounds,
+                            textures,
+                        )?;
+                    }
+                }
                 Command::LinearGradient {
                     rect,
                     start,
@@ -2347,6 +2435,13 @@ impl DisplayList {
                 crate::gpu::GpuDisplayListBatch::Triangles {
                     start: triangle_start,
                     count: triangles.len().saturating_sub(triangle_start),
+                },
+            )?;
+            gpu_record_display_list_batch(
+                batches,
+                crate::gpu::GpuDisplayListBatch::Textures {
+                    start: texture_start,
+                    count: textures.len().saturating_sub(texture_start),
                 },
             )?;
         }
@@ -3390,6 +3485,49 @@ fn gpu_append_line_pixels(
 }
 
 #[cfg(feature = "gpu-wgpu")]
+fn gpu_append_texture_draw(
+    texture: &Arc<Texture>,
+    source: Rect,
+    destination: Rect,
+    filter: TextureFilter,
+    clip: Rect,
+    target_bounds: Rect,
+    output: &mut Vec<crate::gpu::GpuTextureDraw>,
+) -> Result<(), crate::gpu::GpuRenderError> {
+    let Some(effective_clip) = clip.intersection(target_bounds) else {
+        return Ok(());
+    };
+    let Some(visible_destination) = destination.intersection(effective_clip) else {
+        return Ok(());
+    };
+    if destination.width == 0 || destination.height == 0 {
+        return Err(crate::gpu::GpuRenderError::InvalidRectangle);
+    }
+    let scale_x = source.width as f32 / destination.width as f32;
+    let scale_y = source.height as f32 / destination.height as f32;
+    let source_x = source.x as f32 + (visible_destination.x - destination.x) as f32 * scale_x;
+    let source_y = source.y as f32 + (visible_destination.y - destination.y) as f32 * scale_y;
+    let source_width = visible_destination.width as f32 * scale_x;
+    let source_height = visible_destination.height as f32 * scale_y;
+    output.try_reserve(1).map_err(|_| crate::gpu::GpuRenderError::AllocationFailed {
+        requested_bytes: output.len().saturating_add(1)
+            .saturating_mul(core::mem::size_of::<crate::gpu::GpuTextureDraw>()),
+    })?;
+    output.push(crate::gpu::GpuTextureDraw {
+        texture: Arc::clone(texture),
+        source: [source_x, source_y, source_width, source_height],
+        destination: crate::gpu::GpuRect::new(
+            visible_destination.x as f32,
+            visible_destination.y as f32,
+            visible_destination.width as f32,
+            visible_destination.height as f32,
+        ),
+        filter,
+    });
+    Ok(())
+}
+
+#[cfg(feature = "gpu-wgpu")]
 fn gpu_record_display_list_batch(
     batches: &mut Vec<crate::gpu::GpuDisplayListBatch>,
     batch: crate::gpu::GpuDisplayListBatch,
@@ -3418,6 +3556,20 @@ fn gpu_record_display_list_batch(
             (
                 crate::gpu::GpuDisplayListBatch::Triangles { start, count },
                 crate::gpu::GpuDisplayListBatch::Triangles {
+                    start: next_start,
+                    count: next_count,
+                },
+            ) if start.saturating_add(*count) == next_start => {
+                *count = count.checked_add(next_count).ok_or(
+                    crate::gpu::GpuRenderError::AllocationFailed {
+                        requested_bytes: usize::MAX,
+                    },
+                )?;
+                return Ok(());
+            }
+            (
+                crate::gpu::GpuDisplayListBatch::Textures { start, count },
+                crate::gpu::GpuDisplayListBatch::Textures {
                     start: next_start,
                     count: next_count,
                 },
@@ -6288,6 +6440,7 @@ mod tests {
         list.stroke_rect(Rect::new(1, 1, 5, 5), Color::GREEN);
         let mut rectangles = Vec::new();
         let mut triangles = Vec::new();
+        let mut textures = Vec::new();
         let mut batches = Vec::new();
         let mut tessellation_scratch = crate::gpu_tessellation::TessellationScratch::default();
         let mut antialias_scratch = super::GpuAntialiasScratch::default();
@@ -6296,6 +6449,7 @@ mod tests {
             8,
             &mut rectangles,
             &mut triangles,
+            &mut textures,
             &mut batches,
             &mut tessellation_scratch,
             &mut antialias_scratch,
@@ -6639,6 +6793,7 @@ mod tests {
                 16,
                 &mut rectangles,
                 &mut triangles,
+                &mut textures,
                 &mut batches,
                 &mut tessellation_scratch,
                 &mut antialias_scratch,
