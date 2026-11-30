@@ -6446,8 +6446,8 @@ mod tests {
         let original_radial = original.radial_lookup.as_ref().unwrap();
         let cloned_radial = cloned.radial_lookup.as_ref().unwrap();
 
-        assert!(Arc::ptr_eq(original_linear, cloned_linear));
-        assert!(Arc::ptr_eq(original_radial, cloned_radial));
+        assert!(std::sync::Arc::ptr_eq(original_linear, cloned_linear));
+        assert!(std::sync::Arc::ptr_eq(original_radial, cloned_radial));
     }
 
     #[test]
