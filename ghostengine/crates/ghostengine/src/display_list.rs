@@ -4821,6 +4821,54 @@ mod tests {
 
     #[cfg(feature = "gpu-wgpu")]
     #[test]
+    fn gpu_rectangle_translation_reuses_batch_and_antialias_workspace_between_frames() {
+        let mut path = Path::new();
+        path.move_to(crate::Vector::new(1.25, 1.25))
+            .line_to(crate::Vector::new(9.25, 1.25))
+            .line_to(crate::Vector::new(9.25, 8.25))
+            .line_to(crate::Vector::new(1.25, 8.25))
+            .close();
+
+        let mut list = DisplayList::new();
+        list.fill_rect(Rect::new(0, 0, 2, 2), Color::RED);
+        list.fill_path_aa(
+            path,
+            Transform2D::IDENTITY,
+            Color::rgba(40, 120, 220, 200),
+            0.2,
+        )
+        .unwrap();
+
+        let mut rectangles = Vec::new();
+        let mut scratch = super::GpuAntialiasScratch::default();
+        let first_clear = list
+            .gpu_rect_instances_into(12, 12, &mut rectangles, &mut scratch)
+            .unwrap();
+        assert!(rectangles.len() > 1);
+
+        let first_frame = rectangles.clone();
+        let rectangle_capacity = rectangles.capacity();
+        let coverage_capacity = scratch.coverage.as_ref().unwrap().pixel_capacity();
+        let active_capacity = scratch.active_runs.capacity();
+        let next_capacity = scratch.next_runs.capacity();
+
+        let second_clear = list
+            .gpu_rect_instances_into(12, 12, &mut rectangles, &mut scratch)
+            .unwrap();
+
+        assert_eq!(second_clear, first_clear);
+        assert_eq!(rectangles, first_frame);
+        assert_eq!(rectangles.capacity(), rectangle_capacity);
+        assert_eq!(
+            scratch.coverage.as_ref().unwrap().pixel_capacity(),
+            coverage_capacity
+        );
+        assert_eq!(scratch.active_runs.capacity(), active_capacity);
+        assert_eq!(scratch.next_runs.capacity(), next_capacity);
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
     fn gpu_triangle_translation_reuses_antialias_workspace_between_frames() {
         let mut path = Path::new();
         path.move_to(crate::Vector::new(1.25, 1.25))
