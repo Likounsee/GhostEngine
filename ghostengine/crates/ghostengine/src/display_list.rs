@@ -3114,10 +3114,7 @@ fn gpu_stroke_subpath_is_degenerate(points: &[crate::Vector]) -> bool {
     })
 }
 
-/// Returns the extreme endpoints of a connected collinear polyline.
-///
-/// Projecting every point onto the first non-degenerate segment handles
-/// intermediate points, reversals and duplicate vertices without allocating.
+/// Builds finite native GPU quad vertices for a collinear stroke.
 #[cfg(feature = "gpu-wgpu")]
 fn gpu_native_collinear_stroke_quad(
     points: &[crate::Vector],
@@ -3156,6 +3153,10 @@ fn gpu_native_collinear_stroke_quad(
         .then_some(quad)
 }
 
+/// Returns the extreme endpoints of a connected collinear polyline.
+///
+/// Projecting every point onto the first non-degenerate segment handles
+/// intermediate points, reversals and duplicate vertices without allocating.
 #[cfg(feature = "gpu-wgpu")]
 fn gpu_collinear_stroke_endpoints(
     points: &[crate::Vector],
