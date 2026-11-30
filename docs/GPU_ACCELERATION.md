@@ -1,0 +1,75 @@
+# GPU acceleration — implementation status
+
+This document separates source-code implementation from runtime validation. A percentage is intentionally not reported: feature presence, correctness, hardware compatibility and measured speed are different things, and no representative end-to-end GPU benchmark currently supports a global completion percentage.
+
+## Current implementation
+
+Source of truth: `ghostengine/crates/ghostengine/src/gpu.rs` and `display_list.rs`, behind the optional `gpu-wgpu` Cargo feature.
+
+| Area | Present in source | Important boundary |
+|---|---|---|
+| Adapter/device initialization | Yes | Adapter metadata and power preference; no demonstrated device-loss recovery lifecycle |
+| Off-screen render target | Yes | Not a complete native window/surface presentation path |
+| Rectangle primitives | Yes | Instanced GPU path |
+| Triangle geometry | Yes | GPU vertex path |
+| Ordered display lists | Yes | Rectangles, triangles, textures and gradients retain command order and share a render pass |
+| Textures | Yes | Cached GPU copies, nearest/bilinear sampling, regions, clipping and nine-slice |
+| Gradients | Yes | Linear, radial and conic shader evaluation through cached lookup tables; unsupported/hard-stop cases retain CPU fallback |
+| Path fills | Partial | Tessellated GPU geometry; supported AA fills can use MSAA; unsupported cases retain CPU coverage fallback |
+| Strokes | Partial | Native meshes for several collinear, bent and closed contour cases; complex/unsupported cases retain CPU coverage fallback |
+| Antialiasing | Partial | Capability-gated MSAA (4x, 2x or 1x) and native mesh paths; semantics of explicit non-AA commands on a globally multisampled target still need review |
+| Resource reuse | Yes | Persistent vertex/staging storage, texture cache, gradient LUT cache and bounded growth |
+| CPU fallback | Yes | CPU renderer remains available; selected GPU translation fallbacks still prepare CPU coverage/rectangles before upload |
+| Native GPU presentation | Not established | Current target is off-screen; a complete swapchain/surface lifecycle is not evidenced by this backend |
+| Device-loss recovery | Not established | Resource recreation and recovery behavior need implementation/validation |
+| GPU-vs-CPU image equivalence | Incomplete | Source-level tests exist, but broad rendered-pixel parity on physical devices is not established |
+| Physical GPU benchmarks | Not established | No repeatable physical Windows/Linux/macOS end-to-end benchmark evidence recorded here |
+
+## What “GPU accelerated” means today
+
+The backend executes a meaningful subset of 2D rendering on the GPU. It does **not** mean every GhostEngine operation runs natively on the GPU, nor does it prove that a given workload is faster than the CPU renderer.
+
+In particular:
+- CPU translation still walks display-list commands and prepares vertex/staging data.
+- Some antialiasing and complex stroke cases still use CPU coverage generation, then submit generated rectangles or geometry to the GPU.
+- Texture and gradient resources can require uploads; cache misses and cache rebuilds have a CPU and transfer cost.
+- The current renderer targets off-screen textures. Application-level native presentation and end-to-end frame pacing are separate work.
+- MSAA capability selection is implemented, but the interaction between a globally multisampled target and commands that explicitly request no antialiasing needs a defined contract and regression coverage.
+
+## Remaining work, in priority order
+
+### P0 — correctness and lifecycle
+- [ ] Define the antialiasing contract for per-command AA versus target-wide MSAA; preserve explicit non-AA behavior.
+- [ ] Add pixel-reference tests comparing GPU output with CPU output for each supported primitive, texture mode, gradient, fill rule, clip and supported stroke topology.
+- [ ] Exercise alpha compositing and overlapping geometry, especially native stroke meshes where overdraw can change translucent results.
+- [ ] Implement device-loss detection/recovery or explicitly return a stable terminal backend error and document recreation requirements.
+- [ ] Validate resize, zero-sized/minimized targets, target recreation and resource cache invalidation.
+
+### P1 — coverage
+- [ ] Inventory every display-list command and classify it as native GPU, CPU-prepared/GPU-executed, CPU fallback, or unsupported.
+- [ ] Expand native stroke/fill geometry only where overlap, winding, clipping and alpha behavior can be proven correct.
+- [ ] Keep unsupported features on the existing CPU fallback; never silently drop commands.
+- [ ] Establish whether native window/surface presentation belongs in this backend or in a separate host integration layer.
+
+### P1 — performance
+- [ ] Measure CPU translation and staging serialization separately from queue uploads and GPU execution.
+- [ ] Measure cache hit/miss behavior and upload volume for textures and gradient lookup tables.
+- [ ] Profile draw-call count, pipeline switches, buffer growth and command submission.
+- [ ] Optimize only measured bottlenecks and retain pixel-equivalence tests.
+- [ ] Compare CPU and GPU end-to-end frame time on the same scenes, resolution, device, driver, build profile and synchronization policy.
+
+### P2 — platform validation
+- [ ] Run exact-HEAD GPU feature CI on Windows, Linux and macOS where the CI runner supports the required backend; record skipped/unavailable adapters honestly.
+- [ ] Validate at least one integrated and one discrete GPU on real hardware.
+- [ ] Record adapter, vendor/device IDs, driver, OS, backend, resolution, sample count, feature flags and benchmark methodology.
+- [ ] Test low-power/high-performance adapter selection and software/fallback adapter behavior.
+
+## Validation policy
+
+- Unit tests and source inspection establish implementation details, not GPU runtime correctness.
+- A successful CPU-only CI run does not validate the optional GPU feature.
+- A successful GPU compile does not prove that an adapter can create the target or render correctly.
+- A single GPU passing does not establish cross-vendor compatibility.
+- Do not publish a global completion percentage or claim universal speedups until the coverage matrix, exact-HEAD tests and representative hardware benchmarks support it.
+
+The CPU renderer remains a first-class implementation and correctness reference throughout this work.
