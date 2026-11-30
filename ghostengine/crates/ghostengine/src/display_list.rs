@@ -4501,6 +4501,14 @@ fn gpu_append_stroke_path(
                         ),
                         crate::gpu::GpuColor::from(pixel),
                     ));
+                    next_runs.try_reserve(1).map_err(|_| {
+                        crate::gpu::GpuRenderError::AllocationFailed {
+                            requested_bytes: next_runs
+                                .len()
+                                .saturating_add(1)
+                                .saturating_mul(core::mem::size_of::<ActiveRun>()),
+                        }
+                    })?;
                     next_runs.push((run_start, run_width, run_alpha, output_index));
                 }
             }
@@ -5914,14 +5922,6 @@ fn gpu_append_antialiased_path(
                             color.r, color.g, color.b, run_alpha,
                         )),
                     ));
-                    next_runs.try_reserve(1).map_err(|_| {
-                        crate::gpu::GpuRenderError::AllocationFailed {
-                            requested_bytes: next_runs
-                                .len()
-                                .saturating_add(1)
-                                .saturating_mul(core::mem::size_of::<ActiveRun>()),
-                        }
-                    })?;
                     next_runs.push((run_start, run_width, run_alpha, output_index));
                 }
             }
