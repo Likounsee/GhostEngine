@@ -2509,6 +2509,28 @@ impl DisplayList {
                         ));
                     }
                 }
+                Command::StrokePath {
+                    geometry,
+                    style,
+                    color,
+                    antialias,
+                    clip,
+                } => {
+                    let Some(effective_clip) = clip.intersection(target_bounds) else {
+                        continue;
+                    };
+                    gpu_append_stroke_path(
+                        geometry,
+                        *style,
+                        *color,
+                        *antialias,
+                        effective_clip,
+                        width,
+                        height,
+                        rectangles,
+                        antialias_scratch,
+                    )?;
+                }
                 _ => return Err(crate::gpu::GpuRenderError::UnsupportedDisplayListCommand),
             }
         }
@@ -2771,6 +2793,146 @@ impl DisplayList {
             None => Some(Rect::new(0, 0, u32::MAX, u32::MAX)),
         }
     }
+}
+
+#[cfg(feature = "gpu-wgpu")]
+#[allow(clippy::too_many_arguments)]
+fn gpu_append_stroke_path(
+    geometry: &FlattenedPath,
+    style: StrokeStyle,
+    color: Color,
+    antialias: bool,
+    clip: Rect,
+    width: u32,
+    height: u32,
+    output: &mut Vec<crate::gpu::GpuRectInstance>,
+    scratch: &mut GpuAntialiasScratch,
+) -> Result<(), crate::gpu::GpuRenderError> {
+    if color.a == 0 || width == 0 || height == 0 || clip.width == 0 || clip.height == 0 {
+        return Ok(());
+    }
+    if !style.width.is_finite() || style.width <= 0.0 {
+        return Err(crate::gpu::GpuRenderError::UnsupportedDisplayListCommand);
+    }
+
+    let mut min_x = f32::INFINITY;
+    let mut min_y = f32::INFINITY;
+    let mut max_x = f32::NEG_INFINITY;
+    let mut max_y = f32::NEG_INFINITY;
+    for subpath in &geometry.subpaths {
+        for point in &subpath.points {
+            if !point.x.is_finite() || !point.y.is_finite() {
+                return Err(crate::gpu::GpuRenderError::UnsupportedDisplayListCommand);
+            }
+            min_x = min_x.min(point.x);
+            min_y = min_y.min(point.y);
+            max_x = max_x.max(point.x);
+            max_y = max_y.max(point.y);
+        }
+    }
+    if !min_x.is_finite() {
+        return Ok(());
+    }
+
+    // Stroke joins may extend beyond the path bounds; reserve a conservative
+    // half-width plus one pixel for antialias coverage before clipping.
+    let margin = (style.width * 0.5).ceil() + 1.0;
+    let clip_right = clip.x.saturating_add(clip.width).min(width);
+    let clip_bottom = clip.y.saturating_add(clip.height).min(height);
+    let left = (min_x - margin).floor().max(clip.x as f32).min(clip_right as f32) as u32;
+    let top = (min_y - margin).floor().max(clip.y as f32).min(clip_bottom as f32) as u32;
+    let right = (max_x + margin).ceil().max(clip.x as f32).min(clip_right as f32) as u32;
+    let bottom = (max_y + margin).ceil().max(clip.y as f32).min(clip_bottom as f32) as u32;
+    if left >= right || top >= bottom {
+        return Ok(());
+    }
+
+    geometry
+        .try_transformed_into(
+            Transform2D::translation(-(left as f32), -(top as f32)),
+            &mut scratch.transformed_geometry,
+        )
+        .map_err(|_| crate::gpu::GpuRenderError::UnsupportedDisplayListCommand)?;
+    let local_clip = Rect::new(0, 0, right - left, bottom - top);
+    let requested_bytes = (local_clip.width as usize)
+        .checked_mul(local_clip.height as usize)
+        .and_then(|pixels| pixels.checked_mul(core::mem::size_of::<Color>()))
+        .ok_or(crate::gpu::GpuRenderError::AllocationFailed { requested_bytes: usize::MAX })?;
+    let coverage = match scratch.coverage.as_mut() {
+        Some(coverage) => {
+            coverage
+                .resize_and_clear(local_clip.width, local_clip.height, Color::TRANSPARENT)
+                .map_err(|_| crate::gpu::GpuRenderError::AllocationFailed { requested_bytes })?;
+            coverage
+        }
+        None => {
+            scratch.coverage = Some(
+                Framebuffer::new(local_clip.width, local_clip.height, Color::TRANSPARENT)
+                    .map_err(|_| crate::gpu::GpuRenderError::AllocationFailed { requested_bytes })?,
+            );
+            scratch.coverage.as_mut().ok_or(
+                crate::gpu::GpuRenderError::AllocationFailed { requested_bytes },
+            )?
+        }
+    };
+    let stroke_result = if antialias {
+        stroke_prepared_path_aa_clipped_with_scratch(
+            coverage,
+            &scratch.transformed_geometry,
+            style,
+            color,
+            local_clip,
+            &mut scratch.stroke,
+        )
+    } else {
+        stroke_prepared_path_clipped_with_scratch(
+            coverage,
+            &scratch.transformed_geometry,
+            style,
+            color,
+            local_clip,
+            &mut scratch.stroke,
+        )
+    };
+    stroke_result.map_err(|_| crate::gpu::GpuRenderError::UnsupportedDisplayListCommand)?;
+
+    // Coalesce equal adjacent pixels into horizontal GPU rectangles. Stroke
+    // coverage and joins are generated by the shared CPU rasterizer; compositing
+    // remains on the GPU and avoids a full-frame readback.
+    let row_width = local_clip.width as usize;
+    for (row_index, row) in coverage.pixels().chunks_exact(row_width).enumerate() {
+        let mut x = 0_usize;
+        while x < row.len() {
+            let pixel = row[x];
+            if pixel.a == 0 {
+                x += 1;
+                continue;
+            }
+            let start = x;
+            x += 1;
+            while x < row.len() && row[x] == pixel {
+                x += 1;
+            }
+            output.try_reserve(1).map_err(|_| {
+                crate::gpu::GpuRenderError::AllocationFailed {
+                    requested_bytes: output
+                        .len()
+                        .saturating_add(1)
+                        .saturating_mul(core::mem::size_of::<crate::gpu::GpuRectInstance>()),
+                }
+            })?;
+            output.push(crate::gpu::GpuRectInstance::new(
+                crate::gpu::GpuRect::new(
+                    (left + start as u32) as f32,
+                    (top + row_index as u32) as f32,
+                    (x - start) as f32,
+                    1.0,
+                ),
+                crate::gpu::GpuColor::from(pixel),
+            ));
+        }
+    }
+    Ok(())
 }
 
 #[cfg(feature = "gpu-wgpu")]
@@ -3631,6 +3793,7 @@ pub(crate) struct GpuAntialiasScratch {
     active_spans: Vec<(u32, u32, usize)>,
     next_spans: Vec<(u32, u32, usize)>,
     coverage_rectangles: Vec<crate::gpu::GpuRectInstance>,
+    stroke: StrokeScratch,
 }
 
 #[cfg(feature = "gpu-wgpu")]
