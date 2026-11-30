@@ -2057,9 +2057,13 @@ impl DisplayList {
                         if right > left && bottom > top {
                             rectangles.try_reserve(1).map_err(|_| {
                                 crate::gpu::GpuRenderError::AllocationFailed {
-                                    requested_bytes: rectangles.len().saturating_add(1).saturating_mul(
-                                        core::mem::size_of::<crate::gpu::GpuRectInstance>(),
-                                    ),
+                                    requested_bytes: rectangles
+                                        .len()
+                                        .saturating_add(1)
+                                        .saturating_mul(core::mem::size_of::<
+                                            crate::gpu::GpuRectInstance,
+                                        >(
+                                        )),
                                 }
                             })?;
                             rectangles.push(crate::gpu::GpuRectInstance::new(
@@ -2302,12 +2306,7 @@ fn gpu_append_path_scanlines(
                 })?;
                 let output_index = output.len();
                 output.push(crate::gpu::GpuRectInstance::new(
-                    crate::gpu::GpuRect::new(
-                        left as f32,
-                        y as f32,
-                        (right - left) as f32,
-                        1.0,
-                    ),
+                    crate::gpu::GpuRect::new(left as f32, y as f32, (right - left) as f32, 1.0),
                     gpu_color,
                 ));
                 next_spans.try_reserve(1).map_err(|_| {
@@ -2594,28 +2593,22 @@ fn gpu_append_antialiased_path(
     let requested_bytes = (local_clip.width as usize)
         .saturating_mul(local_clip.height as usize)
         .saturating_mul(core::mem::size_of::<Color>());
-    let mut coverage =
-        Framebuffer::new(local_clip.width, local_clip.height, Color::TRANSPARENT).map_err(|_| {
-            crate::gpu::GpuRenderError::AllocationFailed { requested_bytes }
-        })?;
+    let mut coverage = Framebuffer::new(local_clip.width, local_clip.height, Color::TRANSPARENT)
+        .map_err(|_| crate::gpu::GpuRenderError::AllocationFailed { requested_bytes })?;
 
     let result = match fill_rule {
-        PathFillRule::EvenOddAntialiased => {
-            fill_flattened_path_even_odd_aa_clipped(
-                &mut coverage,
-                &local_geometry,
-                color,
-                local_clip,
-            )
-        }
-        PathFillRule::NonZeroAntialiased => {
-            fill_flattened_path_non_zero_aa_clipped(
-                &mut coverage,
-                &local_geometry,
-                color,
-                local_clip,
-            )
-        }
+        PathFillRule::EvenOddAntialiased => fill_flattened_path_even_odd_aa_clipped(
+            &mut coverage,
+            &local_geometry,
+            color,
+            local_clip,
+        ),
+        PathFillRule::NonZeroAntialiased => fill_flattened_path_non_zero_aa_clipped(
+            &mut coverage,
+            &local_geometry,
+            color,
+            local_clip,
+        )
         PathFillRule::EvenOdd | PathFillRule::NonZero => {
             return Err(crate::gpu::GpuRenderError::UnsupportedDisplayListCommand);
         }
@@ -2644,9 +2637,7 @@ fn gpu_append_antialiased_path(
 
             if run_alpha != 0 {
                 let run_width = x - run_start;
-                while active_index < active_runs.len()
-                    && active_runs[active_index].0 < run_start
-                {
+                while active_index < active_runs.len() && active_runs[active_index].0 < run_start {
                     active_index += 1;
                 }
                 let matching_output = active_runs.get(active_index).and_then(
@@ -2669,10 +2660,13 @@ fn gpu_append_antialiased_path(
                 } else {
                     output.try_reserve(1).map_err(|_| {
                         crate::gpu::GpuRenderError::AllocationFailed {
-                            requested_bytes: output
-                                .len()
-                                .saturating_add(1)
-                                .saturating_mul(core::mem::size_of::<crate::gpu::GpuRectInstance>()),
+                            requested_bytes:
+                                output
+                                    .len()
+                                    .saturating_add(1)
+                                    .saturating_mul(
+                                        core::mem::size_of::<crate::gpu::GpuRectInstance>(),
+                                    ),
                         }
                     })?;
                     let output_index = output.len();
@@ -2683,7 +2677,9 @@ fn gpu_append_antialiased_path(
                             run_width as f32,
                             1.0,
                         ),
-                        crate::gpu::GpuColor::from(Color::rgba(color.r, color.g, color.b, run_alpha)),
+                        crate::gpu::GpuColor::from(Color::rgba(
+                            color.r, color.g, color.b, run_alpha,
+                        )),
                     ));
                     next_runs.try_reserve(1).map_err(|_| {
                         crate::gpu::GpuRenderError::AllocationFailed {
@@ -4356,7 +4352,9 @@ mod tests {
         assert!(rectangles
             .iter()
             .any(|rectangle| rectangle.color.alpha == 200.0 / 255.0));
-        assert!(rectangles.iter().any(|rectangle| rectangle.rect.height > 1.0));
+        assert!(rectangles
+            .iter()
+            .any(|rectangle| rectangle.rect.height > 1.0));
         assert!(rectangles
             .iter()
             .all(|rectangle| rectangle.color.red == 40.0 / 255.0
