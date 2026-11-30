@@ -2125,9 +2125,21 @@ impl DisplayList {
         height: u32,
     ) -> Result<(crate::gpu::GpuColor, Vec<crate::gpu::GpuTriangle>), crate::gpu::GpuRenderError>
     {
+        let mut triangles = Vec::new();
+        let clear_color = self.gpu_triangles_into(width, height, &mut triangles)?;
+        Ok((clear_color, triangles))
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    pub(crate) fn gpu_triangles_into(
+        &self,
+        width: u32,
+        height: u32,
+        triangles: &mut Vec<crate::gpu::GpuTriangle>,
+    ) -> Result<crate::gpu::GpuColor, crate::gpu::GpuRenderError> {
         let target_bounds = Rect::new(0, 0, width, height);
         let mut clear_color = Color::TRANSPARENT;
-        let mut triangles = Vec::new();
+        triangles.clear();
 
         for command in &self.commands {
             match command {
@@ -2301,7 +2313,7 @@ impl DisplayList {
             }
         }
 
-        Ok((crate::gpu::GpuColor::from(clear_color), triangles))
+        Ok(crate::gpu::GpuColor::from(clear_color))
     }
 
     fn active_clip(&self) -> Option<Rect> {
