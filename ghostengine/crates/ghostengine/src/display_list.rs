@@ -2902,6 +2902,7 @@ fn rounded_rect_path(rect: Rect, radius: u32) -> Path {
 #[derive(Default)]
 pub(crate) struct GpuAntialiasScratch {
     coverage: Option<Framebuffer>,
+    transformed_geometry: FlattenedPath,
     active_runs: Vec<(usize, usize, u8, usize)>,
     next_runs: Vec<(usize, usize, u8, usize)>,
     coverage_rectangles: Vec<crate::gpu::GpuRectInstance>,
@@ -2959,9 +2960,13 @@ fn gpu_append_antialiased_path(
         return Ok(());
     }
 
-    let local_geometry = geometry
-        .try_transformed(Transform2D::translation(-(left as f32), -(top as f32)))
+    geometry
+        .try_transformed_into(
+            Transform2D::translation(-(left as f32), -(top as f32)),
+            &mut scratch.transformed_geometry,
+        )
         .map_err(|_| crate::gpu::GpuRenderError::UnsupportedDisplayListCommand)?;
+    let local_geometry = &scratch.transformed_geometry;
     let local_clip = Rect::new(0, 0, right - left, bottom - top);
     let requested_bytes = (local_clip.width as usize)
         .saturating_mul(local_clip.height as usize)
@@ -2989,7 +2994,7 @@ fn gpu_append_antialiased_path(
     let result = match fill_rule {
         PathFillRule::EvenOddAntialiased => fill_flattened_path_even_odd_aa_clipped(
             &mut coverage,
-            &local_geometry,
+            local_geometry,
             color,
             local_clip,
         ),
@@ -4849,6 +4854,7 @@ mod tests {
         let first_frame = rectangles.clone();
         let rectangle_capacity = rectangles.capacity();
         let coverage_capacity = scratch.coverage.as_ref().unwrap().pixel_capacity();
+        let transformed_geometry_capacity = scratch.transformed_geometry.allocated_bytes();
         let active_capacity = scratch.active_runs.capacity();
         let next_capacity = scratch.next_runs.capacity();
 
@@ -4862,6 +4868,10 @@ mod tests {
         assert_eq!(
             scratch.coverage.as_ref().unwrap().pixel_capacity(),
             coverage_capacity
+        );
+        assert_eq!(
+            scratch.transformed_geometry.allocated_bytes(),
+            transformed_geometry_capacity
         );
         assert_eq!(scratch.active_runs.capacity(), active_capacity);
         assert_eq!(scratch.next_runs.capacity(), next_capacity);
