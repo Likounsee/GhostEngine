@@ -122,11 +122,11 @@ impl TessellationScratch {
                     .capacity()
                     .saturating_mul(core::mem::size_of::<f64>()),
             )
-            .saturating_add(
-                self.active
-                    .capacity()
-                    .saturating_mul(core::mem::size_of::<(f64, usize, i32)>()),
-            )
+            .saturating_add(self.active.capacity().saturating_mul(core::mem::size_of::<(
+                f64,
+                usize,
+                i32,
+            )>()))
             .saturating_add(
                 self.spans
                     .capacity()
