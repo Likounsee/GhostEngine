@@ -4304,6 +4304,7 @@ mod tests {
         assert!(rectangles
             .iter()
             .any(|rectangle| rectangle.color.alpha == 200.0 / 255.0));
+        assert!(rectangles.iter().any(|rectangle| rectangle.rect.height > 1.0));
         assert!(rectangles
             .iter()
             .all(|rectangle| rectangle.color.red == 40.0 / 255.0
