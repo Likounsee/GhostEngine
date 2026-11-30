@@ -611,6 +611,33 @@ fn create_multisample_attachment(
     Some((texture, view))
 }
 
+fn next_gpu_buffer_capacity(
+    current: u64,
+    required: u64,
+    limit: u64,
+) -> Result<u64, GpuRenderError> {
+    if required <= current {
+        return Ok(current);
+    }
+    if required > limit {
+        return Err(GpuRenderError::BatchTooLarge {
+            requested_bytes: required,
+            limit_bytes: limit,
+        });
+    }
+    let capacity = required
+        .checked_next_power_of_two()
+        .unwrap_or(required)
+        .min(limit);
+    if capacity < required {
+        return Err(GpuRenderError::BatchTooLarge {
+            requested_bytes: required,
+            limit_bytes: limit,
+        });
+    }
+    Ok(capacity)
+}
+
 fn texture_upload_layout(
     width: u32,
     height: u32,
@@ -1486,10 +1513,8 @@ struct VertexOutput {
                 }
             }
             if rectangle_bytes > self.vertex_capacity {
-                let new_capacity = rectangle_bytes
-                    .checked_next_power_of_two()
-                    .unwrap_or(rectangle_bytes)
-                    .min(max_buffer_size);
+                let new_capacity =
+                    next_gpu_buffer_capacity(self.vertex_capacity, rectangle_bytes, max_buffer_size)?;
                 self.vertex_buffer = self.context._device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some("GhostEngine expanded mixed rectangle buffer"),
                     size: new_capacity,
@@ -1531,10 +1556,11 @@ struct VertexOutput {
                 }
             }
             if triangle_bytes > self.triangle_vertex_capacity {
-                let new_capacity = triangle_bytes
-                    .checked_next_power_of_two()
-                    .unwrap_or(triangle_bytes)
-                    .min(max_buffer_size);
+                let new_capacity = next_gpu_buffer_capacity(
+                    self.triangle_vertex_capacity,
+                    triangle_bytes,
+                    max_buffer_size,
+                )?;
                 self.triangle_vertex_buffer =
                     self.context._device.create_buffer(&wgpu::BufferDescriptor {
                         label: Some("GhostEngine expanded mixed triangle buffer"),
@@ -1782,8 +1808,11 @@ struct VertexOutput {
             self.gradient_vertex_staging.extend_from_slice(&lookup_size.to_ne_bytes());
         }
         if gradient_vertex_bytes > self.gradient_vertex_capacity {
-            let new_capacity = gradient_vertex_bytes.checked_next_power_of_two()
-                .unwrap_or(gradient_vertex_bytes).min(max_buffer_size);
+            let new_capacity = next_gpu_buffer_capacity(
+                self.gradient_vertex_capacity,
+                gradient_vertex_bytes,
+                max_buffer_size,
+            )?;
             self.gradient_vertex_buffer = self.context._device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("GhostEngine expanded gradient instance buffer"),
                 size: new_capacity,
@@ -1796,10 +1825,11 @@ struct VertexOutput {
             self.context._queue.write_buffer(&self.gradient_vertex_buffer, 0, &self.gradient_vertex_staging);
         }
         if grow_lookup_buffer {
-            let new_capacity = required_lookup_bytes
-                .checked_next_power_of_two()
-                .unwrap_or(required_lookup_bytes)
-                .min(max_storage_bytes);
+            let new_capacity = next_gpu_buffer_capacity(
+                self.gradient_lookup_capacity,
+                required_lookup_bytes,
+                max_storage_bytes,
+            )?;
             self.gradient_lookup_buffer = self.context._device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("GhostEngine expanded gradient lookup storage"),
                 size: new_capacity,
@@ -1890,8 +1920,11 @@ struct VertexOutput {
                 }
             }
             if texture_bytes > self.texture_vertex_capacity {
-                let new_capacity = texture_bytes.checked_next_power_of_two()
-                    .unwrap_or(texture_bytes).min(max_buffer_size);
+                let new_capacity = next_gpu_buffer_capacity(
+                    self.texture_vertex_capacity,
+                    texture_bytes,
+                    max_buffer_size,
+                )?;
                 self.texture_vertex_buffer = self.context._device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some("GhostEngine expanded display-list texture buffer"),
                     size: new_capacity,
@@ -2662,10 +2695,11 @@ struct VertexOutput {
                 }
             }
             if required_bytes > self.triangle_vertex_capacity {
-                let new_capacity = required_bytes
-                    .checked_next_power_of_two()
-                    .unwrap_or(required_bytes)
-                    .min(max_buffer_size);
+                let new_capacity = next_gpu_buffer_capacity(
+                    self.triangle_vertex_capacity,
+                    required_bytes,
+                    max_buffer_size,
+                )?;
                 self.triangle_vertex_buffer =
                     self.context._device.create_buffer(&wgpu::BufferDescriptor {
                         label: Some("GhostEngine expanded triangle vertex buffer"),
@@ -2879,10 +2913,11 @@ struct VertexOutput {
             }
 
             if required_bytes > self.vertex_capacity {
-                let new_capacity = required_bytes
-                    .checked_next_power_of_two()
-                    .unwrap_or(required_bytes)
-                    .min(max_buffer_size);
+                let new_capacity = next_gpu_buffer_capacity(
+                    self.vertex_capacity,
+                    required_bytes,
+                    max_buffer_size,
+                )?;
                 self.vertex_buffer = self.context._device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some("GhostEngine expanded rectangle vertex buffer"),
                     size: new_capacity,
@@ -2937,9 +2972,20 @@ struct VertexOutput {
 #[cfg(test)]
 mod tests {
     use super::{
-        gpu_device_limits, select_msaa_sample_count, validate_display_list_batches,
+        gpu_device_limits, next_gpu_buffer_capacity, select_msaa_sample_count,
+        validate_display_list_batches,
         viewport_uniform_bytes, GpuColor, GpuDisplayListBatch, GpuRect,
     };
+
+    #[test]
+    fn gpu_buffer_growth_is_geometric_bounded_and_never_shrinks() {
+        use super::next_gpu_buffer_capacity;
+
+        assert_eq!(next_gpu_buffer_capacity(256, 128, 4096).unwrap(), 256);
+        assert_eq!(next_gpu_buffer_capacity(256, 257, 4096).unwrap(), 512);
+        assert_eq!(next_gpu_buffer_capacity(256, 513, 600).unwrap(), 600);
+        assert!(next_gpu_buffer_capacity(256, 601, 600).is_err());
+    }
 
     #[test]
     fn texture_upload_layout_checks_row_pitch_and_staging_size() {
