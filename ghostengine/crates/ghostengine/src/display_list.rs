@@ -3260,6 +3260,7 @@ struct GpuNativeStrokeBend {
     outer_end: crate::Vector,
     miter: crate::Vector,
     turn_angle: f32,
+    join_style: crate::StrokeJoin,
     join_segments: usize,
     triangle_count: usize,
 }
@@ -3380,6 +3381,7 @@ fn gpu_native_single_bend_stroke(
         outer_end,
         miter,
         turn_angle,
+        join_style: style.join,
         join_segments,
         triangle_count: 4 + join_triangles,
     })
@@ -3400,56 +3402,50 @@ fn gpu_append_native_bend_stroke(
         gpu_append_clipped_mesh_triangles(&mesh, clip, color, output)?;
     }
     let corner = points[1];
-    match bend.join_segments {
-        1 if bend.triangle_count == 5 => {
-            if bend.miter.x == corner.x && bend.miter.y == corner.y {
-                gpu_append_native_stroke_triangle(
-                    [corner, bend.outer_start, bend.outer_end],
-                    clip,
-                    target_bounds,
-                    color,
-                    output,
-                )?;
-            } else {
-                gpu_append_native_stroke_triangle(
-                    [corner, bend.outer_start, bend.miter],
-                    clip,
-                    target_bounds,
-                    color,
-                    output,
-                )?;
-                gpu_append_native_stroke_triangle(
-                    [corner, bend.miter, bend.outer_end],
-                    clip,
-                    target_bounds,
-                    color,
-                    output,
-                )?;
-            }
+    match bend.join_style {
+        crate::StrokeJoin::Bevel => {
+            gpu_append_native_stroke_triangle(
+                [corner, bend.outer_start, bend.outer_end],
+                clip,
+                target_bounds,
+                color,
+                output,
+            )?;
         }
-        _ => {
+        crate::StrokeJoin::Miter => {
+            gpu_append_native_stroke_triangle(
+                [corner, bend.outer_start, bend.miter],
+                clip,
+                target_bounds,
+                color,
+                output,
+            )?;
+            gpu_append_native_stroke_triangle(
+                [corner, bend.miter, bend.outer_end],
+                clip,
+                target_bounds,
+                color,
+                output,
+            )?;
+        }
+        crate::StrokeJoin::Round => {
             let first_angle = (bend.outer_start.y - corner.y)
                 .atan2(bend.outer_start.x - corner.x);
+            let radius = ((bend.outer_start.x - corner.x).powi(2)
+                + (bend.outer_start.y - corner.y).powi(2))
+                .sqrt();
             for step in 0..bend.join_segments {
                 let angle0 = first_angle
                     + bend.turn_angle * step as f32 / bend.join_segments as f32;
                 let angle1 = first_angle
                     + bend.turn_angle * (step + 1) as f32 / bend.join_segments as f32;
                 let point0 = crate::Vector::new(
-                    corner.x + bend.outer_start.x.mul_add(0.0, 0.0)
-                        + (bend.outer_start.x - corner.x) * angle0.cos()
-                        - (bend.outer_start.y - corner.y) * angle0.sin(),
-                    corner.y
-                        + (bend.outer_start.x - corner.x) * angle0.sin()
-                        + (bend.outer_start.y - corner.y) * angle0.cos(),
+                    corner.x + radius * angle0.cos(),
+                    corner.y + radius * angle0.sin(),
                 );
                 let point1 = crate::Vector::new(
-                    corner.x
-                        + (bend.outer_end.x - corner.x) * angle1.cos()
-                        - (bend.outer_end.y - corner.y) * angle1.sin(),
-                    corner.y
-                        + (bend.outer_end.x - corner.x) * angle1.sin()
-                        + (bend.outer_end.y - corner.y) * angle1.cos(),
+                    corner.x + radius * angle1.cos(),
+                    corner.y + radius * angle1.sin(),
                 );
                 gpu_append_native_stroke_triangle(
                     [corner, point0, point1],
