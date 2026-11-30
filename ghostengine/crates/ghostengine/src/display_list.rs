@@ -1958,6 +1958,67 @@ impl DisplayList {
         textures.clear();
         gradients.clear();
         batches.clear();
+
+        // Pre-size the mixed replay streams from the recorded command shapes.
+        // This is only a capacity hint: individual emitters still perform
+        // fallible reservations for geometry whose exact output depends on
+        // clipping, tessellation, or antialias coverage.
+        let mut rectangle_hint = 0_usize;
+        let mut triangle_hint = 0_usize;
+        let mut texture_hint = 0_usize;
+        let mut gradient_hint = 0_usize;
+        for command in &self.commands {
+            let (rectangles, triangles, textures, gradients) = match command {
+                Command::FillRects { rectangles, .. } => (rectangles.len(), 0, 0, 0),
+                Command::FillPath { geometry, .. } => (
+                    0,
+                    geometry.subpaths.iter().map(|path| path.points.len()).sum::<usize>().saturating_mul(2),
+                    0,
+                    0,
+                ),
+                Command::StrokePath { geometry, style, .. } => {
+                    let points = geometry.subpaths.iter().map(|path| path.points.len()).sum::<usize>();
+                    let cap_triangles = if *style.cap == StrokeCap::Round {
+                        GPU_ROUND_CAP_SEGMENTS * 2 + 2
+                    } else {
+                        2
+                    };
+                    (0, points.saturating_mul(cap_triangles), 0, 0)
+                }
+                Command::DrawTexture { .. } | Command::DrawTextureRegion { .. } => (0, 0, 1, 0),
+                Command::DrawNineSliceTexture { .. } => (0, 0, 9, 0),
+                Command::LinearGradient { .. }
+                | Command::RadialGradient { .. }
+                | Command::ConicGradient { .. } => (0, 0, 0, 1),
+                _ => (0, 0, 0, 0),
+            };
+            rectangle_hint = rectangle_hint.saturating_add(rectangles);
+            triangle_hint = triangle_hint.saturating_add(triangles);
+            texture_hint = texture_hint.saturating_add(textures);
+            gradient_hint = gradient_hint.saturating_add(gradients);
+        }
+        let batch_hint = self.commands.len().saturating_mul(4);
+        for (requested, element_size) in [
+            (rectangle_hint, core::mem::size_of::<crate::gpu::GpuRectInstance>()),
+            (triangle_hint, core::mem::size_of::<crate::gpu::GpuTriangle>()),
+            (texture_hint, core::mem::size_of::<crate::gpu::GpuTextureDraw>()),
+            (gradient_hint, core::mem::size_of::<crate::gpu::GpuGradientDraw>()),
+            (batch_hint, core::mem::size_of::<crate::gpu::GpuDisplayListBatch>()),
+        ] {
+            if requested > 0 {
+                let allocation = match element_size {
+                    size if size == core::mem::size_of::<crate::gpu::GpuRectInstance>() => rectangles.try_reserve(requested),
+                    size if size == core::mem::size_of::<crate::gpu::GpuTriangle>() => triangles.try_reserve(requested),
+                    size if size == core::mem::size_of::<crate::gpu::GpuTextureDraw>() => textures.try_reserve(requested),
+                    size if size == core::mem::size_of::<crate::gpu::GpuGradientDraw>() => gradients.try_reserve(requested),
+                    _ => batches.try_reserve(requested),
+                };
+                allocation.map_err(|_| crate::gpu::GpuRenderError::AllocationFailed {
+                    requested_bytes: requested.saturating_mul(element_size),
+                })?;
+            }
+        }
+
         let target_bounds = Rect::new(0, 0, width, height);
         let mut clear_color = Color::TRANSPARENT;
 
