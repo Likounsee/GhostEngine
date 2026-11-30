@@ -3052,6 +3052,7 @@ fn gpu_append_stroke_path(
 fn gpu_flush_gradient_run(
     output: &mut Vec<crate::gpu::GpuRectInstance>,
     active_runs: &[(u32, u32, Color, usize)],
+    active_cursor: &mut usize,
     next_runs: &mut Vec<(u32, u32, Color, usize)>,
     y: u32,
     start_x: u32,
@@ -3062,14 +3063,19 @@ fn gpu_flush_gradient_run(
         return Ok(());
     }
 
-    let output_index = if let Some((_, _, _, output_index)) = active_runs
-        .iter()
-        .find(|(x, run_width, run_color, _)| {
+    while *active_cursor < active_runs.len()
+        && active_runs[*active_cursor].0 < start_x
+    {
+        *active_cursor += 1;
+    }
+    let output_index = if let Some((_, _, _, output_index)) =
+        active_runs.get(*active_cursor).filter(|(x, run_width, run_color, _)| {
             *x == start_x && *run_width == width && *run_color == color
         })
     {
         let rectangle = &mut output[*output_index].rect;
         rectangle.height += 1.0;
+        *active_cursor += 1;
         *output_index
     } else {
         if output.len() == output.capacity() {
@@ -3169,6 +3175,7 @@ fn gpu_append_gradient_pixels(
     scratch.gradient_next_runs.clear();
     for y in top..bottom {
         scratch.gradient_next_runs.clear();
+        let mut active_cursor = 0;
         let mut local =
             inverse.transform_point(crate::Vector::new(left as f32 + 0.5, y as f32 + 0.5));
         let mut run_start = left;
@@ -3195,6 +3202,7 @@ fn gpu_append_gradient_pixels(
                         gpu_flush_gradient_run(
                             output,
                             &scratch.gradient_active_runs,
+                            &mut active_cursor,
                             &mut scratch.gradient_next_runs,
                             y,
                             run_start,
@@ -3216,6 +3224,7 @@ fn gpu_append_gradient_pixels(
             gpu_flush_gradient_run(
                 output,
                 &scratch.gradient_active_runs,
+                &mut active_cursor,
                 &mut scratch.gradient_next_runs,
                 y,
                 run_start,
@@ -6385,6 +6394,32 @@ mod tests {
                 && rectangle.rect.height == 32.0
                 && rectangle.color == crate::gpu::GpuColor::from(Color::rgba(24, 48, 96, 255))
         }));
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
+    fn gpu_gradient_translation_keeps_different_scanline_colors_separate() {
+        let mut rectangles = Vec::new();
+        let mut scratch = super::GpuAntialiasScratch::default();
+        super::gpu_append_gradient_pixels(
+            Rect::new(0, 0, 8, 2),
+            Transform2D::IDENTITY,
+            Rect::new(0, 0, 8, 2),
+            8,
+            2,
+            |point| Some(if point.y < 1.0 { Color::RED } else { Color::BLUE }),
+            &mut rectangles,
+            &mut scratch,
+        )
+        .unwrap();
+
+        assert_eq!(rectangles.len(), 2);
+        assert_eq!(rectangles[0].rect.y, 0.0);
+        assert_eq!(rectangles[0].rect.height, 1.0);
+        assert_eq!(rectangles[0].color, crate::gpu::GpuColor::from(Color::RED));
+        assert_eq!(rectangles[1].rect.y, 1.0);
+        assert_eq!(rectangles[1].rect.height, 1.0);
+        assert_eq!(rectangles[1].color, crate::gpu::GpuColor::from(Color::BLUE));
     }
 
     #[cfg(feature = "gpu-wgpu")]
