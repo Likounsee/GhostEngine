@@ -2150,7 +2150,10 @@ impl DisplayList {
                                     requested_bytes: triangles
                                         .len()
                                         .saturating_add(mesh.len())
-                                        .saturating_mul(core::mem::size_of::<crate::gpu::GpuTriangle>()),
+                                        .saturating_mul(core::mem::size_of::<
+                                            crate::gpu::GpuTriangle,
+                                        >(
+                                        )),
                                 }
                             })?;
                             triangles.extend(mesh.iter().copied().map(|points| {
@@ -2570,7 +2573,10 @@ impl DisplayList {
                                     requested_bytes: triangles
                                         .len()
                                         .saturating_add(mesh.len())
-                                        .saturating_mul(core::mem::size_of::<crate::gpu::GpuTriangle>()),
+                                        .saturating_mul(core::mem::size_of::<
+                                            crate::gpu::GpuTriangle,
+                                        >(
+                                        )),
                                 }
                             })?;
                             triangles.extend(
@@ -2910,7 +2916,10 @@ fn gpu_append_clipped_mesh_triangles(
                     requested_bytes: output
                         .len()
                         .saturating_add(polygon_len - 2)
-                        .saturating_mul(core::mem::size_of::<crate::gpu::GpuTriangle>()),
+                        .saturating_mul(core::mem::size_of::<
+                                            crate::gpu::GpuTriangle,
+                                        >(
+                                        )),
                 }
             })?;
             let first = polygon[0];
@@ -2949,7 +2958,10 @@ fn gpu_append_rect_triangles(
             requested_bytes: output
                 .len()
                 .saturating_add(2)
-                .saturating_mul(core::mem::size_of::<crate::gpu::GpuTriangle>()),
+                .saturating_mul(core::mem::size_of::<
+                                            crate::gpu::GpuTriangle,
+                                        >(
+                                        )),
         })?;
     output.push(crate::gpu::GpuTriangle::new(
         [top_left, top_right, bottom_right],
@@ -5668,7 +5680,7 @@ mod tests {
         list.line(Point::new(0, 0), Point::new(5, 5), Color::BLUE);
         list.line_aa(
             Point::new(1, 4),
-            Point::new(4, 1),
+            Point::new(4, 2),
             Color::rgba(255, 0, 0, 200),
         );
 
