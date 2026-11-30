@@ -6,6 +6,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::fmt;
+use std::sync::Arc;
 
 /// Preference used when selecting a compatible graphics adapter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -272,15 +273,24 @@ struct GpuTextureResource {
     linear_bind_group: wgpu::BindGroup,
 }
 
+/// One texture quad retained while translating a display list.
+pub(crate) struct GpuTextureDraw {
+    pub(crate) texture: Arc<crate::Texture>,
+    pub(crate) source: [f32; 4],
+    pub(crate) destination: GpuRect,
+    pub(crate) filter: crate::texture::TextureFilter,
+}
+
 /// One ordered run in a translated display-list batch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum GpuDisplayListBatch {
     Rectangles { start: usize, count: usize },
     Triangles { start: usize, count: usize },
+    Textures { start: usize, count: usize },
 }
 
 #[cfg(feature = "gpu-wgpu")]
-fn build_nine_slice_regions(
+pub(crate) fn build_nine_slice_regions(
     source: crate::Rect,
     destination: GpuRect,
     margins: crate::NineSliceMargins,
@@ -435,10 +445,12 @@ impl std::error::Error for GpuRenderError {}
 fn validate_display_list_batches(
     rectangles_len: usize,
     triangles_len: usize,
+    textures_len: usize,
     batches: &[GpuDisplayListBatch],
 ) -> Result<(), GpuRenderError> {
     let mut next_rectangle = 0_usize;
     let mut next_triangle = 0_usize;
+    let mut next_texture = 0_usize;
 
     for batch in batches {
         match *batch {
@@ -460,10 +472,19 @@ fn validate_display_list_batches(
                     .filter(|end| *end <= triangles_len)
                     .ok_or(GpuRenderError::InvalidBatchRange)?;
             }
+            GpuDisplayListBatch::Textures { start, count } => {
+                if count == 0 || start != next_texture {
+                    return Err(GpuRenderError::InvalidBatchRange);
+                }
+                next_texture = start
+                    .checked_add(count)
+                    .filter(|end| *end <= textures_len)
+                    .ok_or(GpuRenderError::InvalidBatchRange)?;
+            }
         }
     }
 
-    if next_rectangle != rectangles_len || next_triangle != triangles_len {
+    if next_rectangle != rectangles_len || next_triangle != triangles_len || next_texture != textures_len {
         return Err(GpuRenderError::InvalidBatchRange);
     }
     Ok(())
@@ -505,6 +526,7 @@ pub struct GpuOffscreenTarget<'a> {
     texture_pipeline: wgpu::RenderPipeline,
     texture_bind_group_layout: wgpu::BindGroupLayout,
     texture_vertex_buffer: wgpu::Buffer,
+    texture_vertex_capacity: u64,
     texture_vertex_staging: Vec<u8>,
     texture_cache: HashMap<u64, GpuTextureResource>,
     texture_cache_lru: VecDeque<u64>,
@@ -515,6 +537,7 @@ pub struct GpuOffscreenTarget<'a> {
     triangle_vertex_staging: Vec<u8>,
     // Retain translated display-list geometry across frames.
     display_list_triangles: Vec<GpuTriangle>,
+    display_list_textures: Vec<GpuTextureDraw>,
     // Reuse the compact rectangle batch and path-coverage scratch across frames.
     display_list_rectangles: Vec<GpuRectInstance>,
     // Ordered ranges let rectangles and tessellated paths share one render pass.
@@ -919,6 +942,7 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
             texture_pipeline,
             texture_bind_group_layout,
             texture_vertex_buffer,
+            texture_vertex_capacity: 9 * 96,
             texture_vertex_staging: Vec::with_capacity(9 * 96),
             texture_cache: HashMap::new(),
             texture_cache_lru: VecDeque::new(),
@@ -928,6 +952,7 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
             triangle_vertex_capacity,
             triangle_vertex_staging: Vec::new(),
             display_list_triangles: Vec::new(),
+            display_list_textures: Vec::new(),
             display_list_rectangles: Vec::new(),
             display_list_batches: Vec::new(),
             display_list_antialias_scratch: crate::display_list::GpuAntialiasScratch::default(),
@@ -955,21 +980,24 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
     ) -> Result<(), GpuRenderError> {
         let mut rectangles = core::mem::take(&mut self.display_list_rectangles);
         let mut triangles = core::mem::take(&mut self.display_list_triangles);
+        let mut textures = core::mem::take(&mut self.display_list_textures);
         let mut batches = core::mem::take(&mut self.display_list_batches);
         let translation = display_list.gpu_mixed_batches_into(
             self.width,
             self.height,
             &mut rectangles,
             &mut triangles,
+            &mut textures,
             &mut batches,
             &mut self.tessellation_scratch,
             &mut self.display_list_antialias_scratch,
         );
         let result = translation.and_then(|clear_color| {
-            self.render_mixed_batches(&rectangles, &triangles, &batches, clear_color)
+            self.render_mixed_batches(&rectangles, &triangles, &textures, &batches, clear_color)
         });
         self.display_list_rectangles = rectangles;
         self.display_list_triangles = triangles;
+        self.display_list_textures = textures;
         self.display_list_batches = batches;
         result
     }
@@ -978,13 +1006,14 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
         &mut self,
         rectangles: &[GpuRectInstance],
         triangles: &[GpuTriangle],
+        textures: &[GpuTextureDraw],
         batches: &[GpuDisplayListBatch],
         clear_color: GpuColor,
     ) -> Result<(), GpuRenderError> {
         if !clear_color.is_valid() {
             return Err(GpuRenderError::InvalidColor);
         }
-        validate_display_list_batches(rectangles.len(), triangles.len(), batches)?;
+        validate_display_list_batches(rectangles.len(), triangles.len(), textures.len(), batches)?;
         for instance in rectangles {
             if !instance.rect.is_valid() {
                 return Err(GpuRenderError::InvalidRectangle);
@@ -1001,6 +1030,7 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
 
         const RECT_STRIDE: u64 = 32;
         const TRIANGLE_VERTEX_STRIDE: u64 = 24;
+        const TEXTURE_VERTEX_STRIDE: u64 = 16;
         let max_buffer_size = self.context._device.limits().max_buffer_size;
         let rectangle_bytes = u64::try_from(rectangles.len())
             .ok()
@@ -1081,6 +1111,104 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
             self.context
                 ._queue
                 .write_buffer(&self.vertex_buffer, 0, &self.vertex_staging);
+        }
+
+        let texture_vertex_count = u64::try_from(textures.len())
+            .ok()
+            .and_then(|count| count.checked_mul(6))
+            .ok_or(GpuRenderError::BatchTooLarge {
+                requested_bytes: u64::MAX,
+                limit_bytes: max_buffer_size,
+            })?;
+        let texture_bytes = texture_vertex_count
+            .checked_mul(TEXTURE_VERTEX_STRIDE)
+            .ok_or(GpuRenderError::BatchTooLarge {
+                requested_bytes: u64::MAX,
+                limit_bytes: max_buffer_size,
+            })?;
+        if texture_bytes > max_buffer_size {
+            return Err(GpuRenderError::BatchTooLarge {
+                requested_bytes: texture_bytes,
+                limit_bytes: max_buffer_size,
+            });
+        }
+        let original_texture_budget = self.texture_cache_budget_bytes;
+        let required_texture_budget = textures.iter().try_fold(0_u64, |total, draw| {
+            let bytes = u64::from(draw.texture.width())
+                .checked_mul(u64::from(draw.texture.height()))?
+                .checked_mul(4)?;
+            total.checked_add(bytes)
+        }).ok_or(GpuRenderError::BatchTooLarge {
+            requested_bytes: u64::MAX,
+            limit_bytes: max_buffer_size,
+        })?;
+        self.texture_cache_budget_bytes = original_texture_budget.max(required_texture_budget);
+        let texture_result = (|| {
+            self.texture_vertex_staging.clear();
+            let texture_capacity = usize::try_from(texture_bytes).map_err(|_| {
+                GpuRenderError::BatchTooLarge {
+                    requested_bytes: texture_bytes,
+                    limit_bytes: max_buffer_size.min(usize::MAX as u64),
+                }
+            })?;
+            self.texture_vertex_staging.try_reserve(texture_capacity).map_err(|_| {
+                GpuRenderError::AllocationFailed { requested_bytes: texture_capacity }
+            })?;
+            for draw in textures {
+                let texture_id = self.ensure_texture_cached(&draw.texture)?;
+                let [source_x, source_y, source_width, source_height] = draw.source;
+                let source_right = source_x + source_width;
+                let source_bottom = source_y + source_height;
+                if !draw.destination.is_valid()
+                    || ![source_x, source_y, source_width, source_height, source_right, source_bottom]
+                        .into_iter().all(f32::is_finite)
+                    || source_x < 0.0 || source_y < 0.0 || source_width <= 0.0 || source_height <= 0.0
+                    || source_right > draw.texture.width() as f32
+                    || source_bottom > draw.texture.height() as f32
+                {
+                    return Err(GpuRenderError::InvalidRectangle);
+                }
+                let _ = texture_id;
+                let u0 = (source_x + 0.5).min(source_right - 0.5) / draw.texture.width() as f32;
+                let v0 = (source_y + 0.5).min(source_bottom - 0.5) / draw.texture.height() as f32;
+                let u1 = (source_right - 0.5).max(source_x + 0.5) / draw.texture.width() as f32;
+                let v1 = (source_bottom - 0.5).max(source_y + 0.5) / draw.texture.height() as f32;
+                let x0 = draw.destination.x;
+                let y0 = draw.destination.y;
+                let x1 = x0 + draw.destination.width;
+                let y1 = y0 + draw.destination.height;
+                for vertex in [
+                    [x0, y0, u0, v0], [x1, y0, u1, v0], [x0, y1, u0, v1],
+                    [x0, y1, u0, v1], [x1, y0, u1, v0], [x1, y1, u1, v1],
+                ] {
+                    for value in vertex {
+                        self.texture_vertex_staging.extend_from_slice(&value.to_ne_bytes());
+                    }
+                }
+            }
+            if texture_bytes > self.texture_vertex_capacity {
+                let new_capacity = texture_bytes.checked_next_power_of_two()
+                    .unwrap_or(texture_bytes).min(max_buffer_size);
+                self.texture_vertex_buffer = self.context._device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("GhostEngine expanded display-list texture buffer"),
+                    size: new_capacity,
+                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+                self.texture_vertex_capacity = new_capacity;
+            }
+            if texture_bytes > 0 {
+                self.context._queue.write_buffer(
+                    &self.texture_vertex_buffer,
+                    0,
+                    &self.texture_vertex_staging,
+                );
+            }
+            Ok(())
+        })();
+        if let Err(error) = texture_result {
+            self.set_texture_cache_budget_bytes(original_texture_budget);
+            return Err(error);
         }
 
         if triangle_vertex_count > 0 {
@@ -1176,6 +1304,27 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
                         pass.set_vertex_buffer(0, self.vertex_buffer.slice(..));
                         pass.draw(0..6, start..end);
                     }
+                    GpuDisplayListBatch::Textures { start, count } => {
+                        pass.set_pipeline(&self.texture_pipeline);
+                        pass.set_vertex_buffer(0, self.texture_vertex_buffer.slice(..));
+                        for index in start..start + count {
+                            let draw = &textures[index];
+                            let cached = self.texture_cache.get(&draw.texture.gpu_cache_id())
+                                .expect("all display-list textures were cached before encoding");
+                            let bind_group = match draw.filter {
+                                crate::texture::TextureFilter::Nearest => &cached.nearest_bind_group,
+                                crate::texture::TextureFilter::Bilinear => &cached.linear_bind_group,
+                            };
+                            pass.set_bind_group(1, bind_group, &[]);
+                            let first = u32::try_from(index * 6).map_err(|_| {
+                                GpuRenderError::BatchTooLarge {
+                                    requested_bytes: texture_bytes,
+                                    limit_bytes: max_buffer_size,
+                                }
+                            })?;
+                            pass.draw(first..first + 6, 0..1);
+                        }
+                    }
                     GpuDisplayListBatch::Triangles { start, count } => {
                         let first = start.checked_mul(3).ok_or(GpuRenderError::BatchTooLarge {
                             requested_bytes: triangle_bytes,
@@ -1206,6 +1355,7 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
             }
         }
         self.context._queue.submit(Some(encoder.finish()));
+        self.set_texture_cache_budget_bytes(original_texture_budget);
         Ok(())
     }
 
@@ -1276,7 +1426,6 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
         )
     }
 
-    #[rustfmt::skip]
     #[rustfmt::skip]
     fn ensure_texture_cached(&mut self, texture: &crate::Texture) -> Result<u64, GpuRenderError> {
         let texture_id = texture.gpu_cache_id();
@@ -2130,7 +2279,7 @@ mod tests {
             super::GpuDisplayListBatch::Rectangles { start: 2, count: 3 },
             super::GpuDisplayListBatch::Triangles { start: 1, count: 2 },
         ];
-        assert_eq!(super::validate_display_list_batches(5, 3, &batches), Ok(()));
+        assert_eq!(super::validate_display_list_batches(5, 3, 0, &batches), Ok(()));
     }
 
     #[test]
@@ -2139,7 +2288,7 @@ mod tests {
 
         let gap = [Batch::Rectangles { start: 1, count: 1 }];
         assert_eq!(
-            super::validate_display_list_batches(2, 0, &gap),
+            super::validate_display_list_batches(2, 0, 0, &gap),
             Err(GpuRenderError::InvalidBatchRange)
         );
 
@@ -2148,13 +2297,13 @@ mod tests {
             Batch::Rectangles { start: 1, count: 1 },
         ];
         assert_eq!(
-            super::validate_display_list_batches(3, 0, &overlap),
+            super::validate_display_list_batches(3, 0, 0, &overlap),
             Err(GpuRenderError::InvalidBatchRange)
         );
 
         let empty = [Batch::Triangles { start: 0, count: 0 }];
         assert_eq!(
-            super::validate_display_list_batches(0, 0, &empty),
+            super::validate_display_list_batches(0, 0, 0, &empty),
             Err(GpuRenderError::InvalidBatchRange)
         );
     }
@@ -2168,13 +2317,13 @@ mod tests {
             count: 2,
         }];
         assert_eq!(
-            super::validate_display_list_batches(0, 0, &overflow),
+            super::validate_display_list_batches(0, 0, 0, &overflow),
             Err(GpuRenderError::InvalidBatchRange)
         );
 
         let unreferenced = [Batch::Triangles { start: 0, count: 1 }];
         assert_eq!(
-            super::validate_display_list_batches(0, 2, &unreferenced),
+            super::validate_display_list_batches(0, 2, 0, &unreferenced),
             Err(GpuRenderError::InvalidBatchRange)
         );
     }
