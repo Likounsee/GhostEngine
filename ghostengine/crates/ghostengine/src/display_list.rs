@@ -2140,11 +2140,13 @@ impl DisplayList {
         triangles: &mut Vec<crate::gpu::GpuTriangle>,
     ) -> Result<crate::gpu::GpuColor, crate::gpu::GpuRenderError> {
         let mut tessellation_scratch = crate::gpu_tessellation::TessellationScratch::default();
+        let mut antialias_scratch = GpuAntialiasScratch::default();
         self.gpu_triangles_into_with_scratch(
             width,
             height,
             triangles,
             &mut tessellation_scratch,
+            &mut antialias_scratch,
         )
     }
 
@@ -2155,10 +2157,10 @@ impl DisplayList {
         height: u32,
         triangles: &mut Vec<crate::gpu::GpuTriangle>,
         tessellation_scratch: &mut crate::gpu_tessellation::TessellationScratch,
+        antialias_scratch: &mut GpuAntialiasScratch,
     ) -> Result<crate::gpu::GpuColor, crate::gpu::GpuRenderError> {
         let target_bounds = Rect::new(0, 0, width, height);
         let mut clear_color = Color::TRANSPARENT;
-        let mut antialias_scratch = GpuAntialiasScratch::default();
         triangles.clear();
 
         for command in &self.commands {
@@ -2953,7 +2955,9 @@ fn gpu_append_antialiased_path(
                         requested_bytes,
                     })?,
             );
-            scratch.coverage.as_mut().expect("coverage was initialized")
+            scratch.coverage.as_mut().ok_or(
+                crate::gpu::GpuRenderError::AllocationFailed { requested_bytes },
+            )?
         }
     };
 
