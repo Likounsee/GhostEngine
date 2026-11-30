@@ -672,11 +672,11 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
 
     /// Renders the currently supported subset of a display list on the GPU.
     ///
-    /// The GPU backend currently supports clear operations, batched
-    /// axis-aligned filled rectangles, non-antialiased horizontal/vertical
-    /// lines, and vector path fills. Antialiased path coverage is calculated
-    /// with the CPU reference rasterizer, then uploaded as compact horizontal
-    /// runs for GPU compositing. Other command types return
+    /// Filled rectangles, axis-aligned non-antialiased lines, and non-
+    /// antialiased vector paths are submitted as one ordered triangle batch.
+    /// This preserves command order for alpha blending. Antialiased path
+    /// coverage still uses the CPU reference rasterizer and is uploaded as
+    /// compact triangles. Other command types return
     /// `UnsupportedDisplayListCommand` rather than silently dropping drawing
     /// operations. The CPU renderer remains available for full display lists.
     pub fn render_display_list(
