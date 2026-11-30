@@ -2994,13 +2994,11 @@ impl DisplayList {
     }
 }
 
-/// Emits non-antialiased collinear strokes with butt or square caps as native GPU triangles.
+/// Emits non-antialiased collinear strokes as native GPU triangles.
 ///
-/// A flattened subpath may contain any number of connected points: when all
-/// segments lie on the same line, their union is one continuous stroke and can
-/// be emitted as a single quad. Square caps extend that quad by half the stroke
-/// width at each endpoint. Non-collinear paths, closed contours, round caps and
-/// antialiasing retain the existing coverage-rasterizer fallback.
+/// Butt and square caps use a two-triangle quad; round caps use a convex
+/// capsule mesh. Non-collinear paths, closed contours and antialiasing retain
+/// the existing coverage-rasterizer fallback.
 #[cfg(feature = "gpu-wgpu")]
 #[allow(clippy::too_many_arguments)]
 fn gpu_append_native_stroke(
@@ -3021,7 +3019,7 @@ fn gpu_append_native_stroke(
         return Ok(true);
     };
     if antialias
-        || !matches!(style.cap, StrokeCap::Butt | StrokeCap::Square)
+        || !matches!(style.cap, StrokeCap::Butt | StrokeCap::Square | StrokeCap::Round)
         || !style.width.is_finite()
         || style.width <= 0.0
         || (style.join == crate::StrokeJoin::Miter
@@ -3040,7 +3038,11 @@ fn gpu_append_native_stroke(
         if subpath.points.len() < 2 || gpu_stroke_subpath_is_degenerate(&subpath.points) {
             continue;
         }
-        if gpu_native_collinear_stroke_quad(&subpath.points, radius, style.cap).is_none() {
+        if style.cap == StrokeCap::Round {
+            if gpu_native_collinear_stroke_capsule_basis(&subpath.points, radius).is_none() {
+                return Ok(false);
+            }
+        } else if gpu_native_collinear_stroke_quad(&subpath.points, radius, style.cap).is_none() {
             return Ok(false);
         }
         drawable_subpaths = drawable_subpaths.checked_add(1).ok_or(
@@ -3048,7 +3050,12 @@ fn gpu_append_native_stroke(
                 requested_bytes: usize::MAX,
             },
         )?;
-        triangle_count = triangle_count.checked_add(2).ok_or(
+        let subpath_triangles = if style.cap == StrokeCap::Round {
+            GPU_ROUND_CAP_SEGMENTS * 2 + 2
+        } else {
+            2
+        };
+        triangle_count = triangle_count.checked_add(subpath_triangles).ok_or(
             crate::gpu::GpuRenderError::AllocationFailed {
                 requested_bytes: usize::MAX,
             },
@@ -3061,7 +3068,7 @@ fn gpu_append_native_stroke(
     let maximum_output = if effective_clip == target_bounds {
         triangle_count
     } else {
-        drawable_subpaths.checked_mul(10).ok_or(
+        triangle_count.checked_mul(5).ok_or(
             crate::gpu::GpuRenderError::AllocationFailed {
                 requested_bytes: usize::MAX,
             },
@@ -3081,17 +3088,36 @@ fn gpu_append_native_stroke(
         if subpath.points.len() < 2 || gpu_stroke_subpath_is_degenerate(&subpath.points) {
             continue;
         }
-        let Some([a, b, c, d]) =
-            gpu_native_collinear_stroke_quad(&subpath.points, radius, style.cap)
-        else {
-            unreachable!("all drawable subpaths were validated before appending");
-        };
-        if effective_clip == target_bounds {
-            output.push(crate::gpu::GpuTriangle::new([a, b, c], gpu_color));
-            output.push(crate::gpu::GpuTriangle::new([c, b, d], gpu_color));
+        if style.cap == StrokeCap::Round {
+            let Some((start, end, unit_x, unit_y)) =
+                gpu_native_collinear_stroke_capsule_basis(&subpath.points, radius)
+            else {
+                unreachable!("all drawable round strokes were validated before appending");
+            };
+            gpu_append_native_round_capsule(
+                start,
+                end,
+                unit_x,
+                unit_y,
+                radius,
+                effective_clip,
+                target_bounds,
+                gpu_color,
+                output,
+            )?;
         } else {
-            let mesh = [[a, b, c], [c, b, d]];
-            gpu_append_clipped_mesh_triangles(&mesh, effective_clip, gpu_color, output)?;
+            let Some([a, b, c, d]) =
+                gpu_native_collinear_stroke_quad(&subpath.points, radius, style.cap)
+            else {
+                unreachable!("all drawable subpaths were validated before appending");
+            };
+            if effective_clip == target_bounds {
+                output.push(crate::gpu::GpuTriangle::new([a, b, c], gpu_color));
+                output.push(crate::gpu::GpuTriangle::new([c, b, d], gpu_color));
+            } else {
+                let mesh = [[a, b, c], [c, b, d]];
+                gpu_append_clipped_mesh_triangles(&mesh, effective_clip, gpu_color, output)?;
+            }
         }
     }
     Ok(true)
@@ -3114,6 +3140,125 @@ fn gpu_stroke_subpath_is_degenerate(points: &[crate::Vector]) -> bool {
     })
 }
 
+const GPU_ROUND_CAP_SEGMENTS: usize = 16;
+
+#[cfg(feature = "gpu-wgpu")]
+fn gpu_native_collinear_stroke_capsule_basis(
+    points: &[crate::Vector],
+    radius: f32,
+) -> Option<(crate::Vector, crate::Vector, f32, f32)> {
+    if !radius.is_finite() || radius <= 0.0 {
+        return None;
+    }
+    let (start, end) = gpu_collinear_stroke_endpoints(points)?;
+    let dx = end.x - start.x;
+    let dy = end.y - start.y;
+    let length_squared = dx.mul_add(dx, dy * dy);
+    if !length_squared.is_finite() || length_squared <= f32::EPSILON {
+        return None;
+    }
+    let inverse_length = length_squared.sqrt().recip();
+    let unit_x = dx * inverse_length;
+    let unit_y = dy * inverse_length;
+    let normal_x = -unit_y * radius;
+    let normal_y = unit_x * radius;
+    let finite = [
+        start.x + normal_x,
+        start.y + normal_y,
+        start.x - normal_x,
+        start.y - normal_y,
+        end.x + normal_x,
+        end.y + normal_y,
+        end.x - normal_x,
+        end.y - normal_y,
+    ]
+    .iter()
+    .all(|value| value.is_finite());
+    finite.then_some((start, end, unit_x, unit_y))
+}
+
+#[cfg(feature = "gpu-wgpu")]
+#[allow(clippy::too_many_arguments)]
+fn gpu_append_native_round_capsule(
+    start: crate::Vector,
+    end: crate::Vector,
+    unit_x: f32,
+    unit_y: f32,
+    radius: f32,
+    clip: Rect,
+    target_bounds: Rect,
+    color: crate::gpu::GpuColor,
+    output: &mut Vec<crate::gpu::GpuTriangle>,
+) -> Result<(), crate::gpu::GpuRenderError> {
+    let center = crate::Vector::new(
+        (start.x + end.x) * 0.5,
+        (start.y + end.y) * 0.5,
+    );
+    let normal_x = -unit_y;
+    let normal_y = unit_x;
+    let point_on_cap = |origin: crate::Vector, angle: f32| {
+        let (sin, cos) = angle.sin_cos();
+        crate::Vector::new(
+            origin.x + radius * (unit_x * cos + normal_x * sin),
+            origin.y + radius * (unit_y * cos + normal_y * sin),
+        )
+    };
+    let mut previous = point_on_cap(end, 0.0);
+    for step in 1..=GPU_ROUND_CAP_SEGMENTS {
+        let angle = core::f32::consts::PI * step as f32 / GPU_ROUND_CAP_SEGMENTS as f32;
+        let current = point_on_cap(end, angle);
+        gpu_append_native_stroke_triangle(
+            [center, previous, current],
+            clip,
+            target_bounds,
+            color,
+            output,
+        )?;
+        previous = current;
+    }
+    // Bridge the lower tangent before tracing the start semicircle.
+    let lower_start = point_on_cap(start, core::f32::consts::PI);
+    gpu_append_native_stroke_triangle(
+        [center, previous, lower_start],
+        clip,
+        target_bounds,
+        color,
+        output,
+    )?;
+    previous = lower_start;
+    for step in 1..=GPU_ROUND_CAP_SEGMENTS {
+        let angle = core::f32::consts::PI
+            + core::f32::consts::PI * step as f32 / GPU_ROUND_CAP_SEGMENTS as f32;
+        let current = point_on_cap(start, angle);
+        gpu_append_native_stroke_triangle(
+            [center, previous, current],
+            clip,
+            target_bounds,
+            color,
+            output,
+        )?;
+        previous = current;
+    }
+    Ok(())
+}
+
+#[cfg(feature = "gpu-wgpu")]
+fn gpu_append_native_stroke_triangle(
+    triangle: [crate::Vector; 3],
+    clip: Rect,
+    target_bounds: Rect,
+    color: crate::gpu::GpuColor,
+    output: &mut Vec<crate::gpu::GpuTriangle>,
+) -> Result<(), crate::gpu::GpuRenderError> {
+    if clip == target_bounds {
+        output.push(crate::gpu::GpuTriangle::new(triangle, color));
+    } else {
+        gpu_append_clipped_mesh_triangles(&[triangle], clip, color, output)?;
+    }
+    Ok(())
+}
+
+#[cfg(feature = "gpu-wgpu")]
 /// Builds finite native GPU quad vertices for a collinear stroke.
 #[cfg(feature = "gpu-wgpu")]
 fn gpu_native_collinear_stroke_quad(
@@ -6546,6 +6691,68 @@ mod tests {
                 crate::Vector::new(10.0, 5.0),
             ]
         );
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
+    fn gpu_translation_uses_native_capsule_mesh_for_round_capped_collinear_strokes() {
+        let mut path = Path::new();
+        path.move_to(crate::Vector::new(4.0, 6.0))
+            .line_to(crate::Vector::new(12.0, 6.0));
+        let geometry = path.flatten(0.25).unwrap();
+        let mut triangles = Vec::new();
+        let handled = super::gpu_append_native_stroke(
+            &geometry,
+            StrokeStyle::new(4.0).with_cap(super::StrokeCap::Round),
+            Color::WHITE,
+            false,
+            Rect::new(0, 0, 20, 16),
+            20,
+            16,
+            &mut triangles,
+        )
+        .unwrap();
+
+        assert!(handled);
+        assert_eq!(triangles.len(), super::GPU_ROUND_CAP_SEGMENTS * 2 + 2);
+        let points: Vec<_> = triangles.iter().flat_map(|triangle| triangle.points).collect();
+        assert!(points.iter().any(|point| {
+            (point.x - 2.0).abs() < 1.0e-4 && (point.y - 6.0).abs() < 1.0e-4
+        }));
+        assert!(points.iter().any(|point| {
+            (point.x - 14.0).abs() < 1.0e-4 && (point.y - 6.0).abs() < 1.0e-4
+        }));
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
+    fn gpu_translation_clips_native_round_capsule_mesh() {
+        let mut path = Path::new();
+        path.move_to(crate::Vector::new(2.0, 6.0))
+            .line_to(crate::Vector::new(12.0, 6.0));
+        let geometry = path.flatten(0.25).unwrap();
+        let clip = Rect::new(4, 4, 6, 4);
+        let mut triangles = Vec::new();
+        let handled = super::gpu_append_native_stroke(
+            &geometry,
+            StrokeStyle::new(4.0).with_cap(super::StrokeCap::Round),
+            Color::WHITE,
+            false,
+            clip,
+            20,
+            16,
+            &mut triangles,
+        )
+        .unwrap();
+
+        assert!(handled);
+        assert!(!triangles.is_empty());
+        assert!(triangles.iter().flat_map(|triangle| triangle.points).all(|point| {
+            point.x >= clip.x as f32
+                && point.x <= (clip.x + clip.width) as f32
+                && point.y >= clip.y as f32
+                && point.y <= (clip.y + clip.height) as f32
+        }));
     }
 
     #[cfg(feature = "gpu-wgpu")]
