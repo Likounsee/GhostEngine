@@ -5445,4 +5445,90 @@ mod tests {
             crate::gpu::GpuRect::new(3.0, 1.0, 1.0, 6.0)
         );
     }
-}
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
+    fn gpu_mixed_translation_preserves_primitive_order_and_coalesces_runs() {
+        let mut list = DisplayList::new();
+        list.fill_rect(Rect::new(0, 0, 4, 4), Color::RED);
+        list.fill_rect(Rect::new(5, 0, 4, 4), Color::GREEN);
+        list.fill_triangle(
+            Point::new(1, 6),
+            Point::new(7, 6),
+            Point::new(4, 11),
+            Color::BLUE,
+        )
+        .unwrap();
+        list.fill_rect(Rect::new(8, 8, 2, 2), Color::WHITE);
+
+        let mut rectangles = Vec::new();
+        let mut triangles = Vec::new();
+        let mut batches = Vec::new();
+        let mut tessellation_scratch =
+            crate::gpu_tessellation::TessellationScratch::default();
+        let mut antialias_scratch = super::GpuAntialiasScratch::default();
+        list.gpu_mixed_batches_into(
+            16,
+            16,
+            &mut rectangles,
+            &mut triangles,
+            &mut batches,
+            &mut tessellation_scratch,
+            &mut antialias_scratch,
+        )
+        .unwrap();
+
+        assert_eq!(rectangles.len(), 3);
+        assert_eq!(triangles.len(), 1);
+        assert_eq!(
+            batches,
+            [
+                crate::gpu::GpuDisplayListBatch::Rectangles { start: 0, count: 2 },
+                crate::gpu::GpuDisplayListBatch::Triangles { start: 0, count: 1 },
+                crate::gpu::GpuDisplayListBatch::Rectangles { start: 2, count: 1 },
+            ]
+        );
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
+    fn gpu_mixed_translation_discards_batches_before_the_last_clear() {
+        let mut list = DisplayList::new();
+        list.fill_rect(Rect::new(0, 0, 2, 2), Color::RED);
+        list.fill_triangle(
+            Point::new(1, 1),
+            Point::new(6, 1),
+            Point::new(3, 6),
+            Color::BLUE,
+        )
+        .unwrap();
+        list.clear_color(Color::BLACK);
+        list.fill_rect(Rect::new(7, 7, 2, 2), Color::GREEN);
+
+        let mut rectangles = Vec::new();
+        let mut triangles = Vec::new();
+        let mut batches = Vec::new();
+        let mut tessellation_scratch =
+            crate::gpu_tessellation::TessellationScratch::default();
+        let mut antialias_scratch = super::GpuAntialiasScratch::default();
+        let clear = list
+            .gpu_mixed_batches_into(
+                16,
+                16,
+                &mut rectangles,
+                &mut triangles,
+                &mut batches,
+                &mut tessellation_scratch,
+                &mut antialias_scratch,
+            )
+            .unwrap();
+
+        assert_eq!(clear, crate::gpu::GpuColor::from(Color::BLACK));
+        assert!(triangles.is_empty());
+        assert_eq!(rectangles.len(), 1);
+        assert_eq!(
+            batches,
+            [crate::gpu::GpuDisplayListBatch::Rectangles { start: 0, count: 1 }]
+        );
+    }
+}\n
