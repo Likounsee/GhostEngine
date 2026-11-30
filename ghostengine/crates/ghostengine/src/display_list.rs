@@ -2587,6 +2587,7 @@ fn gpu_append_antialiased_path(
         next_runs.clear();
         let mut run_start = 0_usize;
         let mut run_alpha = 0_u8;
+        let mut active_index = 0_usize;
 
         for x in 0..=row_width {
             let alpha = row.get(x).map_or(0, |pixel| pixel.a);
@@ -2596,13 +2597,19 @@ fn gpu_append_antialiased_path(
 
             if run_alpha != 0 {
                 let run_width = x - run_start;
-                if let Some((_, _, _, output_index)) = active_runs
-                    .iter()
-                    .find(|(start, width, alpha, _)| {
-                        *start == run_start && *width == run_width && *alpha == run_alpha
-                    })
+                while active_index < active_runs.len()
+                    && active_runs[active_index].0 < run_start
                 {
-                    output[*output_index].rect.height += 1.0;
+                    active_index += 1;
+                }
+                let matching_output = active_runs.get(active_index).and_then(
+                    |(start, width, alpha, output_index)| {
+                        (*start == run_start && *width == run_width && *alpha == run_alpha)
+                            .then_some(*output_index)
+                    },
+                );
+                if let Some(output_index) = matching_output {
+                    output[output_index].rect.height += 1.0;
                     next_runs.try_reserve(1).map_err(|_| {
                         crate::gpu::GpuRenderError::AllocationFailed {
                             requested_bytes: next_runs
@@ -2611,7 +2618,7 @@ fn gpu_append_antialiased_path(
                                 .saturating_mul(core::mem::size_of::<ActiveRun>()),
                         }
                     })?;
-                    next_runs.push((run_start, run_width, run_alpha, *output_index));
+                    next_runs.push((run_start, run_width, run_alpha, output_index));
                 } else {
                     output.try_reserve(1).map_err(|_| {
                         crate::gpu::GpuRenderError::AllocationFailed {
