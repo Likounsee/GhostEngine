@@ -2049,8 +2049,8 @@ impl DisplayList {
                             *color,
                             width,
                             height,
-                            &mut rectangles,
-                            &mut antialias_scratch,
+                            rectangles,
+                            antialias_scratch,
                         )?;
                     } else if let Some(rect) = gpu_axis_aligned_quad(geometry) {
                         let left = rect.x.max(effective_clip.x as f32);
@@ -2082,8 +2082,8 @@ impl DisplayList {
                             *fill_rule,
                             effective_clip,
                             *color,
-                            &mut rectangles,
-                            &mut antialias_scratch,
+                            rectangles,
+                            antialias_scratch,
                         )?;
                     }
                 }
@@ -2129,8 +2129,7 @@ impl DisplayList {
         &self,
         width: u32,
         height: u32,
-    ) -> Result<(crate::gpu::GpuColor, Vec<crate::gpu::GpuRectInstance>), crate::gpu::GpuRenderError>
-    {
+    ) -> Result<(crate::gpu::GpuColor, Vec<crate::gpu::GpuRectInstance>), crate::gpu::GpuRenderError> {
         let mut rectangles = Vec::new();
         let mut scratch = GpuAntialiasScratch::default();
         let clear = self.gpu_rect_instances_into(width, height, &mut rectangles, &mut scratch)?;
@@ -2142,8 +2141,7 @@ impl DisplayList {
         &self,
         width: u32,
         height: u32,
-    ) -> Result<(crate::gpu::GpuColor, Vec<crate::gpu::GpuTriangle>), crate::gpu::GpuRenderError>
-    {
+    ) -> Result<(crate::gpu::GpuColor, Vec<crate::gpu::GpuTriangle>), crate::gpu::GpuRenderError> {
         let mut triangles = Vec::new();
         let clear_color = self.gpu_triangles_into(width, height, &mut triangles)?;
         Ok((clear_color, triangles))
@@ -2240,7 +2238,7 @@ impl DisplayList {
                                 clipped.height as f32,
                             ),
                             crate::gpu::GpuColor::from(*color),
-                            &mut triangles,
+                            triangles,
                         )?;
                     }
                 }
@@ -2273,13 +2271,13 @@ impl DisplayList {
                                 width,
                                 height,
                                 &mut coverage,
-                                &mut antialias_scratch,
+                                antialias_scratch,
                             )?;
                             for rectangle in &coverage {
                                 gpu_append_rect_triangles(
                                     rectangle.rect,
                                     rectangle.color,
-                                    &mut triangles,
+                                    triangles,
                                 )?;
                             }
                             Ok(())
@@ -2297,7 +2295,7 @@ impl DisplayList {
                             gpu_append_rect_triangles(
                                 crate::gpu::GpuRect::new(left, top, right - left, bottom - top),
                                 gpu_color,
-                                &mut triangles,
+                                triangles,
                             )?;
                         }
                     } else {
@@ -2351,7 +2349,7 @@ impl DisplayList {
                                     clipped.height as f32,
                                 ),
                                 gpu_color,
-                                &mut triangles,
+                                triangles,
                             )?;
                         }
                     }
@@ -2982,7 +2980,7 @@ fn gpu_append_antialiased_path(
     let requested_bytes = (local_clip.width as usize)
         .saturating_mul(local_clip.height as usize)
         .saturating_mul(core::mem::size_of::<Color>());
-    let coverage = match scratch.coverage.as_mut() {
+    let mut coverage = match scratch.coverage.as_mut() {
         Some(coverage) => {
             coverage
                 .resize_and_clear(local_clip.width, local_clip.height, Color::TRANSPARENT)
@@ -3004,7 +3002,7 @@ fn gpu_append_antialiased_path(
 
     let result = match fill_rule {
         PathFillRule::EvenOddAntialiased => fill_flattened_path_even_odd_aa_clipped(
-            &mut coverage,
+            coverage,
             local_geometry,
             color,
             local_clip,
