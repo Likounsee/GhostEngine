@@ -2996,10 +2996,9 @@ impl DisplayList {
 
 /// Emits simple butt-capped, single-segment strokes as native GPU triangles.
 ///
-/// Complex paths, joins, round/square caps, antialiasing and partial clips keep
-/// using the existing coverage rasterizer. This deliberately narrow fast path
-/// avoids changing established stroke semantics while removing CPU coverage
-/// generation for common straight strokes.
+/// Complex paths, joins, round/square caps and antialiasing keep using the
+/// existing coverage rasterizer. Straight strokes also support rectangular
+/// clipping by clipping their GPU triangles before batching.
 #[cfg(feature = "gpu-wgpu")]
 fn gpu_append_native_stroke(
     geometry: &FlattenedPath,
@@ -3015,13 +3014,15 @@ fn gpu_append_native_stroke(
         return Ok(true);
     }
     let target_bounds = Rect::new(0, 0, width, height);
+    let Some(effective_clip) = clip.intersection(target_bounds) else {
+        return Ok(true);
+    };
     if antialias
         || style.cap != StrokeCap::Butt
         || !style.width.is_finite()
         || style.width <= 0.0
         || (style.join == crate::StrokeJoin::Miter
             && (!style.miter_limit.is_finite() || style.miter_limit < 1.0))
-        || clip != target_bounds
         || geometry
             .subpaths
             .iter()
@@ -3069,11 +3070,23 @@ fn gpu_append_native_stroke(
         }
     }
 
-    output.try_reserve(triangle_count).map_err(|_| {
+    // Clipping a triangle against a rectangle yields at most five fan
+    // triangles. Reserve the worst case up front so appending is transactional
+    // with respect to allocation failures.
+    let maximum_output = if effective_clip == target_bounds {
+        triangle_count
+    } else {
+        geometry.subpaths.len().checked_mul(10).ok_or(
+            crate::gpu::GpuRenderError::AllocationFailed {
+                requested_bytes: usize::MAX,
+            },
+        )?
+    };
+    output.try_reserve(maximum_output).map_err(|_| {
         crate::gpu::GpuRenderError::AllocationFailed {
             requested_bytes: output
                 .len()
-                .saturating_add(triangle_count)
+                .saturating_add(maximum_output)
                 .saturating_mul(core::mem::size_of::<crate::gpu::GpuTriangle>()),
         }
     })?;
@@ -3090,8 +3103,13 @@ fn gpu_append_native_stroke(
         let b = crate::Vector::new(start.x - normal_x, start.y - normal_y);
         let c = crate::Vector::new(end.x + normal_x, end.y + normal_y);
         let d = crate::Vector::new(end.x - normal_x, end.y - normal_y);
-        output.push(crate::gpu::GpuTriangle::new([a, b, c], gpu_color));
-        output.push(crate::gpu::GpuTriangle::new([c, b, d], gpu_color));
+        if effective_clip == target_bounds {
+            output.push(crate::gpu::GpuTriangle::new([a, b, c], gpu_color));
+            output.push(crate::gpu::GpuTriangle::new([c, b, d], gpu_color));
+        } else {
+            let mesh = [[a, b, c], [c, b, d]];
+            gpu_append_clipped_mesh_triangles(&mesh, effective_clip, gpu_color, output)?;
+        }
     }
     Ok(true)
 }
@@ -6341,6 +6359,37 @@ mod tests {
                 crate::Vector::new(10.0, 5.0),
             ]
         );
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
+    fn gpu_translation_clips_simple_strokes_on_native_triangle_path() {
+        let mut path = Path::new();
+        path.move_to(crate::Vector::new(2.0, 4.0))
+            .line_to(crate::Vector::new(10.0, 4.0));
+        let geometry = path.flatten(0.25).unwrap();
+        let clip = Rect::new(4, 3, 4, 3);
+        let mut triangles = Vec::new();
+        let handled = super::gpu_append_native_stroke(
+            &geometry,
+            StrokeStyle::new(2.0).with_cap(super::StrokeCap::Butt),
+            Color::WHITE,
+            false,
+            clip,
+            16,
+            12,
+            &mut triangles,
+        )
+        .unwrap();
+
+        assert!(handled);
+        assert!(!triangles.is_empty());
+        assert!(triangles.iter().flat_map(|triangle| triangle.points).all(|point| {
+            point.x >= clip.x as f32
+                && point.x <= (clip.x + clip.width) as f32
+                && point.y >= clip.y as f32
+                && point.y <= (clip.y + clip.height) as f32
+        }));
     }
 
     #[cfg(feature = "gpu-wgpu")]
