@@ -2732,7 +2732,7 @@ mod tests {
             super::GpuDisplayListBatch::Triangles { start: 1, count: 2 },
         ];
         assert_eq!(
-            super::validate_display_list_batches(5, 3, 0, &batches),
+            super::validate_display_list_batches(5, 3, 0, 0, &batches),
             Ok(())
         );
     }
@@ -2746,9 +2746,18 @@ mod tests {
             Batch::Textures { start: 2, count: 1 },
         ];
         assert_eq!(
-            super::validate_display_list_batches(1, 0, 3, &batches),
+            super::validate_display_list_batches(1, 0, 3, 0, &batches),
             Ok(())
         );
+    }
+
+    #[test]
+    fn display_list_batch_validation_accepts_gradient_ranges() {
+        let batches = [
+            GpuDisplayListBatch::Gradients { start: 0, count: 2 },
+            GpuDisplayListBatch::Gradients { start: 2, count: 1 },
+        ];
+        assert!(validate_display_list_batches(0, 0, 0, 3, &batches).is_ok());
     }
 
     #[test]
@@ -2756,7 +2765,7 @@ mod tests {
         use super::{GpuDisplayListBatch as Batch, GpuRenderError};
         let batches = [Batch::Textures { start: 1, count: 1 }];
         assert_eq!(
-            super::validate_display_list_batches(0, 0, 2, &batches),
+            super::validate_display_list_batches(0, 0, 2, 0, &batches),
             Err(GpuRenderError::InvalidBatchRange)
         );
     }
@@ -2767,7 +2776,7 @@ mod tests {
 
         let gap = [Batch::Rectangles { start: 1, count: 1 }];
         assert_eq!(
-            super::validate_display_list_batches(2, 0, 0, &gap),
+            super::validate_display_list_batches(2, 0, 0, 0, &gap),
             Err(GpuRenderError::InvalidBatchRange)
         );
 
@@ -2776,13 +2785,13 @@ mod tests {
             Batch::Rectangles { start: 1, count: 1 },
         ];
         assert_eq!(
-            super::validate_display_list_batches(3, 0, 0, &overlap),
+            super::validate_display_list_batches(3, 0, 0, 0, &overlap),
             Err(GpuRenderError::InvalidBatchRange)
         );
 
         let empty = [Batch::Triangles { start: 0, count: 0 }];
         assert_eq!(
-            super::validate_display_list_batches(0, 0, 0, &empty),
+            super::validate_display_list_batches(0, 0, 0, 0, &empty),
             Err(GpuRenderError::InvalidBatchRange)
         );
     }
@@ -2796,13 +2805,13 @@ mod tests {
             count: 2,
         }];
         assert_eq!(
-            super::validate_display_list_batches(0, 0, 0, &overflow),
+            super::validate_display_list_batches(0, 0, 0, 0, &overflow),
             Err(GpuRenderError::InvalidBatchRange)
         );
 
         let unreferenced = [Batch::Triangles { start: 0, count: 1 }];
         assert_eq!(
-            super::validate_display_list_batches(0, 2, 0, &unreferenced),
+            super::validate_display_list_batches(0, 2, 0, 0, &unreferenced),
             Err(GpuRenderError::InvalidBatchRange)
         );
     }
