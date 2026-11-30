@@ -2861,10 +2861,22 @@ fn gpu_append_stroke_path(
     let margin = (style.width * 0.5).ceil() + 1.0;
     let clip_right = clip.x.saturating_add(clip.width).min(width);
     let clip_bottom = clip.y.saturating_add(clip.height).min(height);
-    let left = (min_x - margin).floor().max(clip.x as f32).min(clip_right as f32) as u32;
-    let top = (min_y - margin).floor().max(clip.y as f32).min(clip_bottom as f32) as u32;
-    let right = (max_x + margin).ceil().max(clip.x as f32).min(clip_right as f32) as u32;
-    let bottom = (max_y + margin).ceil().max(clip.y as f32).min(clip_bottom as f32) as u32;
+    let left = (min_x - margin)
+        .floor()
+        .max(clip.x as f32)
+        .min(clip_right as f32) as u32;
+    let top = (min_y - margin)
+        .floor()
+        .max(clip.y as f32)
+        .min(clip_bottom as f32) as u32;
+    let right = (max_x + margin)
+        .ceil()
+        .max(clip.x as f32)
+        .min(clip_right as f32) as u32;
+    let bottom = (max_y + margin)
+        .ceil()
+        .max(clip.y as f32)
+        .min(clip_bottom as f32) as u32;
     if left >= right || top >= bottom {
         return Ok(());
     }
@@ -2879,7 +2891,9 @@ fn gpu_append_stroke_path(
     let requested_bytes = (local_clip.width as usize)
         .checked_mul(local_clip.height as usize)
         .and_then(|pixels| pixels.checked_mul(core::mem::size_of::<Color>()))
-        .ok_or(crate::gpu::GpuRenderError::AllocationFailed { requested_bytes: usize::MAX })?;
+        .ok_or(crate::gpu::GpuRenderError::AllocationFailed {
+            requested_bytes: usize::MAX,
+        })?;
     let coverage = match scratch.coverage.as_mut() {
         Some(coverage) => {
             coverage
@@ -2889,12 +2903,14 @@ fn gpu_append_stroke_path(
         }
         None => {
             scratch.coverage = Some(
-                Framebuffer::new(local_clip.width, local_clip.height, Color::TRANSPARENT)
-                    .map_err(|_| crate::gpu::GpuRenderError::AllocationFailed { requested_bytes })?,
+                Framebuffer::new(local_clip.width, local_clip.height, Color::TRANSPARENT).map_err(
+                    |_| crate::gpu::GpuRenderError::AllocationFailed { requested_bytes },
+                )?,
             );
-            scratch.coverage.as_mut().ok_or(
-                crate::gpu::GpuRenderError::AllocationFailed { requested_bytes },
-            )?
+            scratch
+                .coverage
+                .as_mut()
+                .ok_or(crate::gpu::GpuRenderError::AllocationFailed { requested_bytes })?
         }
     };
     let stroke_result = if antialias {
@@ -2966,10 +2982,13 @@ fn gpu_append_stroke_path(
                     let pixel = row[run_start];
                     output.try_reserve(1).map_err(|_| {
                         crate::gpu::GpuRenderError::AllocationFailed {
-                            requested_bytes: output
-                                .len()
-                                .saturating_add(1)
-                                .saturating_mul(core::mem::size_of::<crate::gpu::GpuRectInstance>()),
+                            requested_bytes:
+                                output
+                                    .len()
+                                    .saturating_add(1)
+                                    .saturating_mul(
+                                        core::mem::size_of::<crate::gpu::GpuRectInstance>(),
+                                    ),
                         }
                     })?;
                     let output_index = output.len();
