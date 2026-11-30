@@ -2389,7 +2389,7 @@ impl DisplayList {
                             effective_clip,
                             width,
                             height,
-                            [center.x, center.y, *radius, 0.0],
+                            [center.x, center.y, radius_squared, 0.0],
                             crate::gpu::GpuGradientKind::Radial,
                             gradient,
                             gradients,
@@ -3223,7 +3223,13 @@ fn gpu_append_gradient_draw(
     gradient: &Gradient,
     output: &mut Vec<crate::gpu::GpuGradientDraw>,
 ) -> Result<bool, crate::gpu::GpuRenderError> {
-    let Some(lookup) = gradient.gpu_lookup_table() else {
+    let lookup = match kind {
+        crate::gpu::GpuGradientKind::Radial => gradient.gpu_radial_lookup_table(),
+        crate::gpu::GpuGradientKind::Linear | crate::gpu::GpuGradientKind::Conic => {
+            gradient.gpu_lookup_table()
+        }
+    };
+    let Some(lookup) = lookup else {
         return Ok(false);
     };
     if rect.width == 0 || rect.height == 0 || !params.iter().all(|value| value.is_finite()) {
