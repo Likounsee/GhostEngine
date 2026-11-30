@@ -2629,9 +2629,7 @@ fn gpu_append_antialiased_path(
                             run_width as f32,
                             1.0,
                         ),
-                        crate::gpu::GpuColor::from(Color::rgba(
-                            color.r, color.g, color.b, run_alpha,
-                        )),
+                        crate::gpu::GpuColor::from(Color::rgba(color.r, color.g, color.b, run_alpha)),
                     ));
                     next_runs.try_reserve(1).map_err(|_| {
                         crate::gpu::GpuRenderError::AllocationFailed {
