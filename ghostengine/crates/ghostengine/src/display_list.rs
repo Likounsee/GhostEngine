@@ -6940,7 +6940,7 @@ mod tests {
         .unwrap();
 
         assert!(handled);
-        assert_eq!(triangles.len(), super::gpu_round_cap_segments(2.0) * 2 + 2);
+        assert_eq!(triangles.len(), super::gpu_round_cap_segments(1.5) * 2 + 2);
         assert!(triangles.iter().all(|triangle| {
             triangle.points.iter().all(|point| point.x.is_finite() && point.y.is_finite())
                 && triangle.color == crate::gpu::GpuColor::from(Color::rgba(80, 120, 200, 160))
@@ -8117,6 +8117,22 @@ mod tests {
             ),
             retained_capacities
         );
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
+    fn gpu_round_cap_tessellation_scales_with_radius_and_is_bounded() {
+        let tiny = super::gpu_round_cap_segments(0.25);
+        let medium = super::gpu_round_cap_segments(2.0);
+        let large = super::gpu_round_cap_segments(32.0);
+        let extreme = super::gpu_round_cap_segments(1_000_000.0);
+
+        assert_eq!(tiny, super::GPU_ROUND_CAP_MIN_SEGMENTS);
+        assert!(medium < 16, "small caps should use fewer segments than the former fixed mesh");
+        assert!(large > medium);
+        assert_eq!(extreme, super::GPU_ROUND_CAP_MAX_SEGMENTS);
+        assert_eq!(super::gpu_round_cap_segments(f32::NAN), super::GPU_ROUND_CAP_MIN_SEGMENTS);
+        assert_eq!(super::gpu_round_cap_segments(0.0), super::GPU_ROUND_CAP_MIN_SEGMENTS);
     }
 
     #[cfg(feature = "gpu-wgpu")]
