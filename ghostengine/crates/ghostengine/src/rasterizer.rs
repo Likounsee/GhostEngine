@@ -965,11 +965,25 @@ impl Gradient {
         }
     }
 
-    /// Fast per-pixel sampler. The 4096-entry table introduces at most a
-    /// sub-channel interpolation error for smooth gradients while avoiding
-    /// repeated stop lookup and floating-point channel interpolation.
+    /// Fast radial sampler using squared normalized distance when its
+    /// dedicated lookup table is available.
     #[inline]
-    fn sample_raster(&self, position: f32) -> Color {
+    pub(crate) fn sample_radial_raster(&self, squared_position: f32) -> Color {
+        let squared_position = if squared_position.is_finite() {
+            squared_position.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        self.sample_radial_squared_in_range(squared_position)
+    }
+
+    /// Fast per-pixel sampler for raster and accelerated backends.
+    ///
+    /// The 4096-entry table avoids repeated stop lookup and floating-point
+    /// channel interpolation. Duplicate stop positions retain the exact
+    /// sampler so hard edges are never softened.
+    #[inline]
+    pub(crate) fn sample_raster(&self, position: f32) -> Color {
         let position = if position.is_finite() {
             position.clamp(0.0, 1.0)
         } else {
