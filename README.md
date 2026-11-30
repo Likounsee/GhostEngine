@@ -23,7 +23,7 @@ Build a graphics engine that is:
 - **Reusable:** one engine for PeaceEmu, Archia Browser, the Office suite, ArchiaOS in the future, and third-party applications.
 - **Testable:** deterministic software rendering and automated image-based tests without requiring a GPU.
 
-## No existing graphics API
+## GhostEngine-owned rendering and optional GPU backend
 
 GhostEngine owns its rendering algorithms and command/resource model. Its optional hardware backend currently uses **WGPU** as the platform/driver interface; WGPU is not a replacement rendering engine. The CPU renderer remains available without the GPU feature and is the deterministic reference/fallback.
 
