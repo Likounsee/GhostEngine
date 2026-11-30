@@ -5877,16 +5877,6 @@ fn gpu_append_antialiased_path(
 
     for (y, row) in coverage.pixels().chunks_exact(row_width).enumerate() {
         next_runs.clear();
-        // Ensure this row can append its worst-case number of runs without
-        // repeated fallible reserve calls while pixels are being scanned.
-        output.try_reserve(max_row_runs).map_err(|_| {
-            crate::gpu::GpuRenderError::AllocationFailed {
-                requested_bytes: output
-                    .len()
-                    .saturating_add(max_row_runs)
-                    .saturating_mul(core::mem::size_of::<crate::gpu::GpuRectInstance>()),
-            }
-        })?;
         let mut run_start = 0_usize;
         let mut run_alpha = 0_u8;
         let mut active_index = 0_usize;
@@ -5912,6 +5902,14 @@ fn gpu_append_antialiased_path(
                     output[output_index].rect.height += 1.0;
                     next_runs.push((run_start, run_width, run_alpha, output_index));
                 } else {
+                    output.try_reserve(1).map_err(|_| {
+                        crate::gpu::GpuRenderError::AllocationFailed {
+                            requested_bytes: output
+                                .len()
+                                .saturating_add(1)
+                                .saturating_mul(core::mem::size_of::<crate::gpu::GpuRectInstance>()),
+                        }
+                    })?;
                     let output_index = output.len();
                     output.push(crate::gpu::GpuRectInstance::new(
                         crate::gpu::GpuRect::new(
