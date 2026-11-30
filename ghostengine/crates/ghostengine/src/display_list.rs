@@ -4311,6 +4311,36 @@ mod tests {
 
     #[cfg(feature = "gpu-wgpu")]
     #[test]
+    fn gpu_translation_clips_antialiased_paths_to_offset_bounds() {
+        let mut path = Path::new();
+        path.move_to(crate::Vector::new(0.25, 0.25))
+            .line_to(crate::Vector::new(7.75, 0.25))
+            .line_to(crate::Vector::new(7.75, 7.75))
+            .line_to(crate::Vector::new(0.25, 7.75))
+            .close();
+
+        let mut list = DisplayList::new();
+        list.push_clip(Rect::new(2, 3, 3, 2));
+        list.fill_path_aa(
+            path,
+            Transform2D::IDENTITY,
+            Color::rgba(180, 70, 20, 255),
+            0.2,
+        )
+        .unwrap();
+
+        let (_, rectangles) = list.gpu_rect_instances(8, 8).unwrap();
+        assert!(!rectangles.is_empty());
+        assert!(rectangles.iter().all(|rectangle| {
+            rectangle.rect.x >= 2.0
+                && rectangle.rect.y >= 3.0
+                && rectangle.rect.x + rectangle.rect.width <= 5.0
+                && rectangle.rect.y + rectangle.rect.height <= 5.0
+        }));
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
     fn gpu_translation_scan_converts_concave_vector_paths() {
         let mut path = Path::new();
         path.move_to(crate::Vector::new(1.0, 1.0))
