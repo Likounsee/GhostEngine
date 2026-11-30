@@ -2244,24 +2244,31 @@ impl DisplayList {
                         fill_rule,
                         PathFillRule::EvenOddAntialiased | PathFillRule::NonZeroAntialiased
                     ) {
-                        let mut coverage = Vec::new();
-                        gpu_append_antialiased_path(
-                            geometry,
-                            *fill_rule,
-                            effective_clip,
-                            *color,
-                            width,
-                            height,
-                            &mut coverage,
-                            &mut antialias_scratch,
-                        )?;
-                        for rectangle in coverage {
-                            gpu_append_rect_triangles(
-                                rectangle.rect,
-                                rectangle.color,
-                                &mut triangles,
+                        let mut coverage =
+                            core::mem::take(&mut antialias_scratch.coverage_rectangles);
+                        coverage.clear();
+                        let result = (|| {
+                            gpu_append_antialiased_path(
+                                geometry,
+                                *fill_rule,
+                                effective_clip,
+                                *color,
+                                width,
+                                height,
+                                &mut coverage,
+                                &mut antialias_scratch,
                             )?;
-                        }
+                            for rectangle in &coverage {
+                                gpu_append_rect_triangles(
+                                    rectangle.rect,
+                                    rectangle.color,
+                                    &mut triangles,
+                                )?;
+                            }
+                            Ok(())
+                        })();
+                        antialias_scratch.coverage_rectangles = coverage;
+                        result?;
                     } else if let Some(rect) = gpu_axis_aligned_quad(geometry) {
                         let left = rect.x.max(effective_clip.x as f32);
                         let top = rect.y.max(effective_clip.y as f32);
@@ -2880,6 +2887,7 @@ pub(crate) struct GpuAntialiasScratch {
     coverage: Option<Framebuffer>,
     active_runs: Vec<(usize, usize, u8, usize)>,
     next_runs: Vec<(usize, usize, u8, usize)>,
+    coverage_rectangles: Vec<crate::gpu::GpuRectInstance>,
 }
 
 #[cfg(feature = "gpu-wgpu")]
@@ -4832,6 +4840,7 @@ mod tests {
             .as_ref()
             .unwrap()
             .pixel_capacity();
+        let rectangle_capacity = antialias_scratch.coverage_rectangles.capacity();
         let active_capacity = antialias_scratch.active_runs.capacity();
         let next_capacity = antialias_scratch.next_runs.capacity();
         let first_frame = triangles.clone();
@@ -4853,6 +4862,10 @@ mod tests {
                 .unwrap()
                 .pixel_capacity(),
             coverage_capacity
+        );
+        assert_eq!(
+            antialias_scratch.coverage_rectangles.capacity(),
+            rectangle_capacity
         );
         assert_eq!(antialias_scratch.active_runs.capacity(), active_capacity);
         assert_eq!(antialias_scratch.next_runs.capacity(), next_capacity);
