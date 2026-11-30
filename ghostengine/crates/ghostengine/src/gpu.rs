@@ -317,11 +317,14 @@ pub(crate) enum GpuDisplayListBatch {
 }
 
 #[cfg(feature = "gpu-wgpu")]
+type NineSliceRegion = (f32, f32, f32, f32, GpuRect);
+
+#[cfg(feature = "gpu-wgpu")]
 pub(crate) fn build_nine_slice_regions(
     source: crate::Rect,
     destination: GpuRect,
     margins: crate::NineSliceMargins,
-) -> ([(f32, f32, f32, f32, GpuRect); 9], usize) {
+) -> ([NineSliceRegion; 9], usize) {
     let source_x = [
         source.x,
         source.x + margins.left,
@@ -2103,6 +2106,7 @@ struct VertexOutput {
     }
 
     #[rustfmt::skip]
+    #[allow(clippy::too_many_arguments)]
     fn render_texture_region_f32(
         &mut self,
         texture: &crate::Texture,
