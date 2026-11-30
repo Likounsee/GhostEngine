@@ -747,24 +747,27 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             GpuPathFillRule::EvenOdd => crate::gpu_tessellation::FillRule::EvenOdd,
             GpuPathFillRule::NonZero => crate::gpu_tessellation::FillRule::NonZero,
         };
-        let mesh = self.path_tessellation_scratch.tessellate(geometry, rule);
         let mut triangles = core::mem::take(&mut self.path_triangles);
         triangles.clear();
-        let result = (|| {
+        let tessellation_result = {
+            let mesh = self.path_tessellation_scratch.tessellate(geometry, rule);
             triangles
                 .try_reserve_exact(mesh.len())
                 .map_err(|_| GpuRenderError::AllocationFailed {
                     requested_bytes: mesh
                         .len()
                         .saturating_mul(core::mem::size_of::<GpuTriangle>()),
-                })?;
-            triangles.extend(
-                mesh.iter()
-                    .copied()
-                    .map(|points| GpuTriangle::new(points, color)),
-            );
-            self.render_triangles(&triangles, clear_color)
-        })();
+                })
+                .map(|()| {
+                    triangles.extend(
+                        mesh.iter()
+                            .copied()
+                            .map(|points| GpuTriangle::new(points, color)),
+                    );
+                })
+        };
+        let result = tessellation_result
+            .and_then(|()| self.render_triangles(&triangles, clear_color));
         self.path_triangles = triangles;
         result
     }
