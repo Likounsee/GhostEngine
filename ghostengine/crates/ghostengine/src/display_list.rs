@@ -2017,8 +2017,13 @@ impl DisplayList {
                             ).is_some() {
                                 2
                             } else {
-                                gpu_native_single_bend_stroke(&path.points, radius, *style, *color)
-                                    .map_or(0, |bend| bend.triangle_count)
+                                gpu_native_polyline_stroke_triangle_count(
+                                    &path.points,
+                                    radius,
+                                    *style,
+                                    *color,
+                                )
+                                .unwrap_or(0)
                             };
                             total.saturating_add(count)
                         });
@@ -3548,11 +3553,6 @@ fn gpu_append_native_bend_stroke(
     color: crate::gpu::GpuColor,
     output: &mut Vec<crate::gpu::GpuTriangle>,
 ) -> Result<(), crate::gpu::GpuRenderError> {
-    for quad in [bend.first_quad, bend.second_quad] {
-        let [a, b, c, d] = quad;
-        let mesh = [[a, b, c], [c, b, d]];
-        gpu_append_clipped_mesh_triangles(&mesh, clip, color, output)?;
-    }
     let corner = points[1];
     match bend.join_style {
         crate::StrokeJoin::Bevel => {
@@ -7528,8 +7528,29 @@ mod tests {
         )
         .unwrap();
 
-        assert!(!handled, "multi-bend paths remain on the established coverage path");
-        assert!(triangles.is_empty());
+        assert!(handled, "multi-bend open polylines should use the native mesh");
+        assert_eq!(triangles.len(), 10);
+
+        let mut reversal = Path::new();
+        reversal
+            .move_to(crate::Vector::new(2.0, 4.0))
+            .line_to(crate::Vector::new(8.0, 4.0))
+            .line_to(crate::Vector::new(3.0, 4.0));
+        let reversal_geometry = reversal.flatten(0.25).unwrap();
+        let mut fallback_triangles = Vec::new();
+        let handled = super::gpu_append_native_stroke(
+            &reversal_geometry,
+            StrokeStyle::new(2.0),
+            Color::WHITE,
+            false,
+            Rect::new(0, 0, 16, 16),
+            16,
+            16,
+            &mut fallback_triangles,
+        )
+        .unwrap();
+        assert!(!handled, "direction reversals must retain the coverage fallback");
+        assert!(fallback_triangles.is_empty());
 
         let mut sharp = Path::new();
         sharp.move_to(crate::Vector::new(2.0, 4.0))
