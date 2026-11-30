@@ -843,11 +843,11 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                     limit_bytes: max_buffer_size.min(usize::MAX as u64),
                 })?;
             self.triangle_vertex_staging.clear();
-            self.triangle_vertex_staging.try_reserve(capacity).map_err(|_| {
-                GpuRenderError::AllocationFailed {
+            self.triangle_vertex_staging
+                .try_reserve(capacity)
+                .map_err(|_| GpuRenderError::AllocationFailed {
                     requested_bytes: capacity,
-                }
-            })?;
+                })?;
             for triangle in triangles {
                 for point in triangle.points {
                     for value in [
