@@ -3492,10 +3492,35 @@ fn gpu_native_polyline_stroke_triangle_count(
         return None;
     }
     let mut triangles = points.len().checked_sub(1)?.checked_mul(2)?;
-    for segment in points.windows(2) {
-        if gpu_native_collinear_stroke_quad(segment, radius, StrokeCap::Butt).is_none() {
+    let last_segment = points.len() - 2;
+    let square_extension = if style.cap == StrokeCap::Square {
+        radius
+    } else {
+        0.0
+    };
+    for (index, segment) in points.windows(2).enumerate() {
+        let start_extension = if index == 0 { square_extension } else { 0.0 };
+        let end_extension = if index == last_segment {
+            square_extension
+        } else {
+            0.0
+        };
+        if gpu_native_polyline_segment_quad(
+            segment,
+            radius,
+            start_extension,
+            end_extension,
+        )
+        .is_none()
+        {
             return None;
         }
+    }
+    if style.cap == StrokeCap::Round
+        && (!gpu_native_round_cap_bounds_are_finite(points[0], radius)
+            || !gpu_native_round_cap_bounds_are_finite(*points.last()?, radius))
+    {
+        return None;
     }
     let join_style = StrokeStyle::new(style.width)
         .with_join(style.join)
@@ -3517,6 +3542,18 @@ fn gpu_native_polyline_stroke_triangle_count(
 
 /// Builds one segment quad, extending only the true open-contour endpoints.
 /// This preserves square caps without expanding every intermediate join.
+#[cfg(feature = "gpu-wgpu")]
+fn gpu_native_round_cap_bounds_are_finite(center: crate::Vector, radius: f32) -> bool {
+    [
+        center.x - radius,
+        center.x + radius,
+        center.y - radius,
+        center.y + radius,
+    ]
+    .iter()
+    .all(|coordinate| coordinate.is_finite())
+}
+
 #[cfg(feature = "gpu-wgpu")]
 fn gpu_native_polyline_segment_quad(
     segment: &[crate::Vector],
@@ -8093,6 +8130,27 @@ mod tests {
         .unwrap();
         assert!(!handled, "self-intersecting contours retain coverage rasterization");
         assert!(fallback.is_empty());
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
+    fn gpu_native_polyline_cap_validation_rejects_overflowing_extensions() {
+        let points = [
+            crate::Vector::new(f32::MAX * 0.99, 1.0),
+            crate::Vector::new(f32::MAX * 0.995, 1.0),
+            crate::Vector::new(f32::MAX, 4.0),
+        ];
+        assert!(super::gpu_native_polyline_stroke_triangle_count(
+            &points,
+            f32::MAX * 0.5,
+            StrokeStyle::new(f32::MAX).with_cap(super::StrokeCap::Square),
+            Color::WHITE,
+        )
+        .is_none());
+        assert!(!super::gpu_native_round_cap_bounds_are_finite(
+            crate::Vector::new(f32::MAX, 0.0),
+            1.0,
+        ));
     }
 
     #[cfg(feature = "gpu-wgpu")]
