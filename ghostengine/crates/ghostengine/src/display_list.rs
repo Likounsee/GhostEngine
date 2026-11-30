@@ -2133,7 +2133,7 @@ fn gpu_append_path_scanlines(
     let mut edges = Vec::new();
     edges.try_reserve_exact(edge_capacity).map_err(|_| {
         crate::gpu::GpuRenderError::AllocationFailed {
-            requested_bytes: edge_capacity.saturating_mul(core::mem::size_of::<(f64, f64, f64, i32)>()),
+            requested_bytes: edge_capacity.saturating_mul(core::mem::size_of::<(f64, f64, f64, f64, i32)>()),
         }
     })?;
 
@@ -2178,10 +2178,17 @@ fn gpu_append_path_scanlines(
         }
     })?;
     let gpu_color = crate::gpu::GpuColor::from(color);
+    let mut spans = Vec::new();
+    spans.try_reserve_exact(edges.len() / 2 + 1).map_err(|_| {
+        crate::gpu::GpuRenderError::AllocationFailed {
+            requested_bytes: edges.len().saturating_mul(core::mem::size_of::<(f64, f64)>()),
+        }
+    })?;
 
     for y in first_y..last_y {
         let sample_y = f64::from(y) + 0.5;
         intersections.clear();
+        spans.clear();
         for &(edge_min_y, edge_max_y, min_x, slope, winding) in &edges {
             if edge_min_y <= sample_y && sample_y < edge_max_y {
                 intersections.push((min_x + (sample_y - edge_min_y) * slope, winding));
@@ -2189,13 +2196,6 @@ fn gpu_append_path_scanlines(
         }
         intersections.sort_unstable_by(|left, right| left.0.total_cmp(&right.0));
 
-        let mut spans = Vec::new();
-        // Keep per-row span storage bounded by the number of edge crossings.
-        spans.try_reserve_exact(intersections.len() / 2 + 1).map_err(|_| {
-            crate::gpu::GpuRenderError::AllocationFailed {
-                requested_bytes: intersections.len().saturating_mul(core::mem::size_of::<(f64, f64)>()),
-            }
-        })?;
         match fill_rule {
             PathFillRule::EvenOdd => {
                 for pair in intersections.chunks_exact(2) {
@@ -4080,6 +4080,60 @@ mod tests {
             rectangles[0].rect,
             crate::gpu::GpuRect::new(2.0, 3.0, 5.0, 5.0)
         );
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
+    fn gpu_translation_scan_converts_concave_vector_paths() {
+        let mut path = Path::new();
+        path.move_to(crate::Vector::new(1.0, 1.0))
+            .line_to(crate::Vector::new(6.0, 1.0))
+            .line_to(crate::Vector::new(6.0, 3.0))
+            .line_to(crate::Vector::new(3.0, 3.0))
+            .line_to(crate::Vector::new(3.0, 6.0))
+            .line_to(crate::Vector::new(1.0, 6.0))
+            .close();
+        let mut list = DisplayList::new();
+        list.fill_path(path, Transform2D::IDENTITY, Color::RED, 0.25)
+            .unwrap();
+
+        let (_, rectangles) = list.gpu_rect_instances(8, 8).unwrap();
+        assert_eq!(rectangles.len(), 5);
+        for (index, rectangle) in rectangles.iter().enumerate() {
+            assert_eq!(rectangle.rect.y, index as f32 + 1.0);
+            if index < 2 {
+                assert_eq!(rectangle.rect, crate::gpu::GpuRect::new(1.0, index as f32 + 1.0, 5.0, 1.0));
+            } else {
+                assert_eq!(rectangle.rect, crate::gpu::GpuRect::new(1.0, index as f32 + 1.0, 2.0, 1.0));
+            }
+        }
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
+    fn gpu_translation_preserves_even_odd_holes_in_multiple_contours() {
+        let mut path = Path::new();
+        path.move_to(crate::Vector::new(1.0, 1.0))
+            .line_to(crate::Vector::new(7.0, 1.0))
+            .line_to(crate::Vector::new(7.0, 7.0))
+            .line_to(crate::Vector::new(1.0, 7.0))
+            .close()
+            .move_to(crate::Vector::new(3.0, 3.0))
+            .line_to(crate::Vector::new(5.0, 3.0))
+            .line_to(crate::Vector::new(5.0, 5.0))
+            .line_to(crate::Vector::new(3.0, 5.0))
+            .close();
+        let mut list = DisplayList::new();
+        list.fill_path(path, Transform2D::IDENTITY, Color::BLUE, 0.25)
+            .unwrap();
+
+        let (_, rectangles) = list.gpu_rect_instances(8, 8).unwrap();
+        assert_eq!(rectangles.len(), 6);
+        assert!(rectangles.iter().all(|rectangle| rectangle.rect.width == 6.0));
+        assert_eq!(rectangles[0].rect.y, 1.0);
+        assert_eq!(rectangles[2].rect.y, 3.0);
+        assert_eq!(rectangles[3].rect.y, 4.0);
+        assert_eq!(rectangles[5].rect.y, 6.0);
     }
 
     #[cfg(feature = "gpu-wgpu")]
