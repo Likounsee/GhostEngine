@@ -781,29 +781,28 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                 limit_bytes: max_buffer_size,
             });
         }
-        let rectangle_count = u32::try_from(rectangles.len()).map_err(|_| {
-            GpuRenderError::BatchTooLarge {
+        let rectangle_count =
+            u32::try_from(rectangles.len()).map_err(|_| GpuRenderError::BatchTooLarge {
                 requested_bytes: rectangle_bytes,
                 limit_bytes: max_buffer_size,
-            }
-        })?;
-        let triangle_vertex_count = u32::try_from(triangle_vertices).map_err(|_| {
-            GpuRenderError::BatchTooLarge {
+            })?;
+        let triangle_vertex_count =
+            u32::try_from(triangle_vertices).map_err(|_| GpuRenderError::BatchTooLarge {
                 requested_bytes: triangle_bytes,
                 limit_bytes: max_buffer_size,
-            }
-        })?;
+            })?;
 
         if rectangle_count > 0 {
-            let capacity = usize::try_from(rectangle_bytes).map_err(|_| {
-                GpuRenderError::BatchTooLarge {
+            let capacity =
+                usize::try_from(rectangle_bytes).map_err(|_| GpuRenderError::BatchTooLarge {
                     requested_bytes: rectangle_bytes,
                     limit_bytes: max_buffer_size.min(usize::MAX as u64),
-                }
-            })?;
+                })?;
             self.vertex_staging.clear();
             self.vertex_staging.try_reserve(capacity).map_err(|_| {
-                GpuRenderError::AllocationFailed { requested_bytes: capacity }
+                GpuRenderError::AllocationFailed {
+                    requested_bytes: capacity,
+                }
             })?;
             for instance in rectangles {
                 for value in [
@@ -832,23 +831,22 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                 });
                 self.vertex_capacity = new_capacity;
             }
-            self.context._queue.write_buffer(
-                &self.vertex_buffer,
-                0,
-                &self.vertex_staging,
-            );
+            self.context
+                ._queue
+                .write_buffer(&self.vertex_buffer, 0, &self.vertex_staging);
         }
 
         if triangle_vertex_count > 0 {
-            let capacity = usize::try_from(triangle_bytes).map_err(|_| {
-                GpuRenderError::BatchTooLarge {
+            let capacity =
+                usize::try_from(triangle_bytes).map_err(|_| GpuRenderError::BatchTooLarge {
                     requested_bytes: triangle_bytes,
                     limit_bytes: max_buffer_size.min(usize::MAX as u64),
-                }
-            })?;
+                })?;
             self.triangle_vertex_staging.clear();
             self.triangle_vertex_staging.try_reserve(capacity).map_err(|_| {
-                GpuRenderError::AllocationFailed { requested_bytes: capacity }
+                GpuRenderError::AllocationFailed {
+                    requested_bytes: capacity,
+                }
             })?;
             for triangle in triangles {
                 for point in triangle.points {
@@ -860,7 +858,8 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                         triangle.color.blue,
                         triangle.color.alpha,
                     ] {
-                        self.triangle_vertex_staging.extend_from_slice(&value.to_ne_bytes());
+                        self.triangle_vertex_staging
+                            .extend_from_slice(&value.to_ne_bytes());
                     }
                 }
             }
@@ -885,11 +884,12 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             );
         }
 
-        let mut encoder = self.context._device.create_command_encoder(
-            &wgpu::CommandEncoderDescriptor {
-                label: Some("GhostEngine mixed 2D display-list encoder"),
-            },
-        );
+        let mut encoder =
+            self.context
+                ._device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("GhostEngine mixed 2D display-list encoder"),
+                });
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("GhostEngine ordered mixed 2D display-list pass"),
@@ -914,12 +914,11 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             for batch in batches {
                 match *batch {
                     GpuDisplayListBatch::Rectangles { start, count } => {
-                        let start = u32::try_from(start).map_err(|_| {
-                            GpuRenderError::BatchTooLarge {
+                        let start =
+                            u32::try_from(start).map_err(|_| GpuRenderError::BatchTooLarge {
                                 requested_bytes: rectangle_bytes,
                                 limit_bytes: max_buffer_size,
-                            }
-                        })?;
+                            })?;
                         let end = u32::try_from(start as usize + count).map_err(|_| {
                             GpuRenderError::BatchTooLarge {
                                 requested_bytes: rectangle_bytes,
@@ -931,29 +930,27 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                         pass.draw(0..6, start..end);
                     }
                     GpuDisplayListBatch::Triangles { start, count } => {
-                        let first = start.checked_mul(3).ok_or(
-                            GpuRenderError::BatchTooLarge {
-                                requested_bytes: triangle_bytes,
-                                limit_bytes: max_buffer_size,
-                            },
-                        )?;
-                        let end = start.checked_add(count).and_then(|value| value.checked_mul(3))
+                        let first = start.checked_mul(3).ok_or(GpuRenderError::BatchTooLarge {
+                            requested_bytes: triangle_bytes,
+                            limit_bytes: max_buffer_size,
+                        })?;
+                        let end = start
+                            .checked_add(count)
+                            .and_then(|value| value.checked_mul(3))
                             .ok_or(GpuRenderError::BatchTooLarge {
                                 requested_bytes: triangle_bytes,
                                 limit_bytes: max_buffer_size,
                             })?;
-                        let first = u32::try_from(first).map_err(|_| {
-                            GpuRenderError::BatchTooLarge {
+                        let first =
+                            u32::try_from(first).map_err(|_| GpuRenderError::BatchTooLarge {
                                 requested_bytes: triangle_bytes,
                                 limit_bytes: max_buffer_size,
-                            }
-                        })?;
-                        let end = u32::try_from(end).map_err(|_| {
-                            GpuRenderError::BatchTooLarge {
+                            })?;
+                        let end =
+                            u32::try_from(end).map_err(|_| GpuRenderError::BatchTooLarge {
                                 requested_bytes: triangle_bytes,
                                 limit_bytes: max_buffer_size,
-                            }
-                        })?;
+                            })?;
                         pass.set_pipeline(&self.triangle_pipeline);
                         pass.set_vertex_buffer(0, self.triangle_vertex_buffer.slice(..));
                         pass.draw(first..end, 0..1);
