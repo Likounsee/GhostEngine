@@ -2084,6 +2084,7 @@ impl DisplayList {
                             effective_clip,
                             *color,
                             &mut rectangles,
+                            &mut antialias_scratch,
                         )?;
                     }
                 }
@@ -2500,6 +2501,7 @@ fn gpu_append_path_scanlines(
     clip: Rect,
     color: Color,
     output: &mut Vec<crate::gpu::GpuRectInstance>,
+    scratch: &mut GpuAntialiasScratch,
 ) -> Result<(), crate::gpu::GpuRenderError> {
     let edge_capacity = geometry
         .subpaths
@@ -2511,7 +2513,8 @@ fn gpu_append_path_scanlines(
         .ok_or(crate::gpu::GpuRenderError::AllocationFailed {
             requested_bytes: usize::MAX,
         })?;
-    let mut edges = Vec::new();
+    let edges = &mut scratch.scanline_edges;
+    edges.clear();
     edges.try_reserve_exact(edge_capacity).map_err(|_| {
         crate::gpu::GpuRenderError::AllocationFailed {
             requested_bytes: edge_capacity.saturating_mul(core::mem::size_of::<(
@@ -2562,7 +2565,8 @@ fn gpu_append_path_scanlines(
     let clip_right = clip.x.saturating_add(clip.width);
     let first_y = (min_y.floor().max(clip.y as f32).min(clip_bottom as f32)) as u32;
     let last_y = (max_y.ceil().max(clip.y as f32).min(clip_bottom as f32)) as u32;
-    let mut intersections = Vec::new();
+    let intersections = &mut scratch.scanline_intersections;
+    intersections.clear();
     intersections.try_reserve_exact(edges.len()).map_err(|_| {
         crate::gpu::GpuRenderError::AllocationFailed {
             requested_bytes: edges
@@ -2571,7 +2575,8 @@ fn gpu_append_path_scanlines(
         }
     })?;
     let gpu_color = crate::gpu::GpuColor::from(color);
-    let mut spans = Vec::new();
+    let spans = &mut scratch.scanline_spans;
+    spans.clear();
     spans.try_reserve_exact(edges.len() / 2 + 1).map_err(|_| {
         crate::gpu::GpuRenderError::AllocationFailed {
             requested_bytes: edges
@@ -2582,9 +2587,10 @@ fn gpu_append_path_scanlines(
 
     // Merge identical spans on adjacent rows so large path interiors become
     // taller GPU instances instead of one rectangle per scanline.
-    type ActiveSpan = (u32, u32, usize);
-    let mut active_spans: Vec<ActiveSpan> = Vec::new();
-    let mut next_spans: Vec<ActiveSpan> = Vec::new();
+    let active_spans = &mut scratch.active_spans;
+    let next_spans = &mut scratch.next_spans;
+    active_spans.clear();
+    next_spans.clear();
 
     for y in first_y..last_y {
         let sample_y = f64::from(y) + 0.5;
@@ -2905,6 +2911,11 @@ pub(crate) struct GpuAntialiasScratch {
     transformed_geometry: FlattenedPath,
     active_runs: Vec<(usize, usize, u8, usize)>,
     next_runs: Vec<(usize, usize, u8, usize)>,
+    scanline_edges: Vec<(f64, f64, f64, f64, i32)>,
+    scanline_intersections: Vec<(f64, i32)>,
+    scanline_spans: Vec<(f64, f64)>,
+    active_spans: Vec<(u32, u32, usize)>,
+    next_spans: Vec<(u32, u32, usize)>,
     coverage_rectangles: Vec<crate::gpu::GpuRectInstance>,
 }
 
