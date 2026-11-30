@@ -2169,6 +2169,53 @@ impl DisplayList {
                         }
                     }
                 }
+                Command::LinearGradient {
+                    rect, start, end, transform, gradient, clip,
+                } => {
+                    let Some(effective_clip) = clip.intersection(target_bounds) else { continue; };
+                    let dx = end.x - start.x;
+                    let dy = end.y - start.y;
+                    let length_squared = dx * dx + dy * dy;
+                    gpu_append_gradient_pixels(
+                        *rect, *transform, effective_clip, width, height,
+                        |point| {
+                            let position = if length_squared <= f32::EPSILON { 0.0 } else {
+                                (((point.x - start.x) * dx + (point.y - start.y) * dy)
+                                    / length_squared).clamp(0.0, 1.0)
+                            };
+                            Some(gradient.sample(position))
+                        },
+                        rectangles,
+                    )?;
+                }
+                Command::RadialGradient {
+                    rect, center, radius, transform, gradient, clip,
+                } => {
+                    if !radius.is_finite() || *radius <= 0.0 { continue; }
+                    let Some(effective_clip) = clip.intersection(target_bounds) else { continue; };
+                    gpu_append_gradient_pixels(
+                        *rect, *transform, effective_clip, width, height,
+                        |point| Some(gradient.sample(
+                            (point.x - center.x).hypot(point.y - center.y) / *radius
+                        )),
+                        rectangles,
+                    )?;
+                }
+                Command::ConicGradient {
+                    rect, center, start_angle, transform, gradient, clip,
+                } => {
+                    if !start_angle.is_finite() { continue; }
+                    let Some(effective_clip) = clip.intersection(target_bounds) else { continue; };
+                    gpu_append_gradient_pixels(
+                        *rect, *transform, effective_clip, width, height,
+                        |point| {
+                            const TAU: f32 = core::f32::consts::TAU;
+                            let angle = (point.y - center.y).atan2(point.x - center.x);
+                            Some(gradient.sample((angle - start_angle).rem_euclid(TAU) / TAU))
+                        },
+                        rectangles,
+                    )?;
+                }
                 _ => return Err(crate::gpu::GpuRenderError::UnsupportedDisplayListCommand),
             }
 
@@ -2626,6 +2673,70 @@ impl DisplayList {
             None => Some(Rect::new(0, 0, u32::MAX, u32::MAX)),
         }
     }
+}
+
+#[cfg(feature = "gpu-wgpu")]
+fn gpu_append_gradient_pixels(
+    rect: Rect,
+    transform: Transform2D,
+    clip: Rect,
+    width: u32,
+    height: u32,
+    mut sample: impl FnMut(crate::Vector) -> Option<Color>,
+    output: &mut Vec<crate::gpu::GpuRectInstance>,
+) -> Result<(), crate::gpu::GpuRenderError> {
+    if rect.width == 0 || rect.height == 0 { return Ok(()); }
+    let Some(inverse) = transform.inverse() else { return Ok(()); };
+    let left_local = rect.x as f32;
+    let top_local = rect.y as f32;
+    let right_local = rect.x.saturating_add(rect.width) as f32;
+    let bottom_local = rect.y.saturating_add(rect.height) as f32;
+    let corners = [
+        transform.transform_point(crate::Vector::new(left_local, top_local)),
+        transform.transform_point(crate::Vector::new(right_local, top_local)),
+        transform.transform_point(crate::Vector::new(right_local, bottom_local)),
+        transform.transform_point(crate::Vector::new(left_local, bottom_local)),
+    ];
+    if corners.iter().any(|point| !point.x.is_finite() || !point.y.is_finite()) {
+        return Ok(());
+    }
+    let min_x = corners.iter().map(|point| point.x).fold(f32::INFINITY, f32::min);
+    let min_y = corners.iter().map(|point| point.y).fold(f32::INFINITY, f32::min);
+    let max_x = corners.iter().map(|point| point.x).fold(f32::NEG_INFINITY, f32::max);
+    let max_y = corners.iter().map(|point| point.y).fold(f32::NEG_INFINITY, f32::max);
+    let clip_right = clip.x.saturating_add(clip.width).min(width);
+    let clip_bottom = clip.y.saturating_add(clip.height).min(height);
+    let left = min_x.floor().max(clip.x as f32).min(clip_right as f32) as u32;
+    let top = min_y.floor().max(clip.y as f32).min(clip_bottom as f32) as u32;
+    let right = max_x.ceil().max(clip.x as f32).min(clip_right as f32) as u32;
+    let bottom = max_y.ceil().max(clip.y as f32).min(clip_bottom as f32) as u32;
+    if left >= right || top >= bottom { return Ok(()); }
+    let count = (right - left) as usize * (bottom - top) as usize;
+    output.try_reserve(count).map_err(|_| crate::gpu::GpuRenderError::AllocationFailed {
+        requested_bytes: output.len().saturating_add(count)
+            .saturating_mul(core::mem::size_of::<crate::gpu::GpuRectInstance>()),
+    })?;
+    let local_x_step = inverse.transform_vector(crate::Vector::new(1.0, 0.0));
+    for y in top..bottom {
+        let mut local = inverse.transform_point(crate::Vector::new(left as f32 + 0.5, y as f32 + 0.5));
+        for x in left..right {
+            if local.x >= left_local && local.y >= top_local
+                && local.x < right_local && local.y < bottom_local
+            {
+                if let Some(color) = sample(local) {
+                    if color.a != 0 {
+                        output.push(crate::gpu::GpuRectInstance::new(
+                            crate::gpu::GpuRect::new(x as f32, y as f32, 1.0, 1.0),
+                            crate::gpu::GpuColor::from(color),
+                        ));
+                    }
+                }
+            }
+            local.x += local_x_step.x;
+            local.y += local_x_step.y;
+        }
+    }
+    Ok(())
 }
 
 #[cfg(feature = "gpu-wgpu")]
@@ -5658,6 +5769,46 @@ mod tests {
             rectangles[2].rect,
             crate::gpu::GpuRect::new(3.0, 1.0, 1.0, 6.0)
         );
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
+    fn gpu_mixed_translation_supports_all_gradient_kinds_and_clips_pixels() {
+        let gradient = Gradient::new(vec![
+            crate::rasterizer::GradientStop { position: 0.0, color: Color::RED },
+            crate::rasterizer::GradientStop { position: 1.0, color: Color::BLUE },
+        ]).unwrap();
+        let mut list = DisplayList::new();
+        list.push_clip(Rect::new(1, 1, 6, 6));
+        list.fill_linear_gradient(
+            Rect::new(0, 0, 4, 4), crate::Vector::new(0.0, 0.0),
+            crate::Vector::new(4.0, 0.0), gradient.clone(),
+        );
+        list.fill_radial_gradient(
+            Rect::new(2, 2, 4, 4), crate::Vector::new(4.0, 4.0), 3.0, gradient.clone(),
+        );
+        list.fill_conic_gradient(
+            Rect::new(3, 3, 4, 4), crate::Vector::new(5.0, 5.0), 0.0, gradient,
+        );
+        let mut rectangles = Vec::new();
+        let mut triangles = Vec::new();
+        let mut batches = Vec::new();
+        let mut tessellation_scratch = crate::gpu_tessellation::TessellationScratch::default();
+        let mut antialias_scratch = super::GpuAntialiasScratch::default();
+        list.gpu_mixed_batches_into(
+            8, 8, &mut rectangles, &mut triangles, &mut batches,
+            &mut tessellation_scratch, &mut antialias_scratch,
+        ).unwrap();
+        assert!(triangles.is_empty());
+        assert!(!rectangles.is_empty());
+        assert!(rectangles.iter().all(|instance| {
+            instance.rect.x >= 1.0 && instance.rect.y >= 1.0
+                && instance.rect.x < 7.0 && instance.rect.y < 7.0
+                && instance.rect.width == 1.0 && instance.rect.height == 1.0
+        }));
+        assert_eq!(batches, [crate::gpu::GpuDisplayListBatch::Rectangles {
+            start: 0, count: rectangles.len(),
+        }]);
     }
 
     #[cfg(feature = "gpu-wgpu")]
