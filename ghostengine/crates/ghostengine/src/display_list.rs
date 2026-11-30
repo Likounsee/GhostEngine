@@ -4658,7 +4658,16 @@ fn gpu_flush_gradient_run(
         output.len() - 1
     };
 
-    // The caller reserves a full scanline's worst-case run count once.
+    if next_runs.len() == next_runs.capacity() {
+        next_runs
+            .try_reserve(1)
+            .map_err(|_| crate::gpu::GpuRenderError::AllocationFailed {
+                requested_bytes: next_runs
+                    .len()
+                    .saturating_add(1)
+                    .saturating_mul(core::mem::size_of::<(u32, u32, Color, usize)>()),
+            })?;
+    }
     next_runs.push((start_x, width, color, output_index));
     Ok(())
 }
@@ -4728,21 +4737,6 @@ fn gpu_append_gradient_pixels(
     let local_x_step = inverse.transform_vector(crate::Vector::new(1.0, 0.0));
     scratch.gradient_active_runs.clear();
     scratch.gradient_next_runs.clear();
-    let max_row_runs = usize::try_from(right - left).unwrap_or(usize::MAX);
-    scratch
-        .gradient_active_runs
-        .try_reserve(max_row_runs)
-        .map_err(|_| crate::gpu::GpuRenderError::AllocationFailed {
-            requested_bytes: max_row_runs
-                .saturating_mul(core::mem::size_of::<(u32, u32, Color, usize)>()),
-        })?;
-    scratch
-        .gradient_next_runs
-        .try_reserve(max_row_runs)
-        .map_err(|_| crate::gpu::GpuRenderError::AllocationFailed {
-            requested_bytes: max_row_runs
-                .saturating_mul(core::mem::size_of::<(u32, u32, Color, usize)>()),
-        })?;
     for y in top..bottom {
         scratch.gradient_next_runs.clear();
         let mut active_cursor = 0;
