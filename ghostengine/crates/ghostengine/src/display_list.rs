@@ -2339,7 +2339,7 @@ impl DisplayList {
                                     / length_squared)
                                     .clamp(0.0, 1.0)
                             };
-                            Some(gradient.sample(position))
+                            Some(gradient.sample_raster(position))
                         },
                         rectangles,
                         antialias_scratch,
@@ -2367,8 +2367,9 @@ impl DisplayList {
                         height,
                         |point| {
                             Some(
-                                gradient.sample(
-                                    (point.x - center.x).hypot(point.y - center.y) / *radius,
+                                gradient.sample_radial_raster(
+                                    ((point.x - center.x).powi(2) + (point.y - center.y).powi(2))
+                                        / (*radius * *radius),
                                 ),
                             )
                         },
@@ -2399,7 +2400,7 @@ impl DisplayList {
                         |point| {
                             const TAU: f32 = core::f32::consts::TAU;
                             let angle = (point.y - center.y).atan2(point.x - center.x);
-                            Some(gradient.sample((angle - start_angle).rem_euclid(TAU) / TAU))
+                            Some(gradient.sample_raster((angle - start_angle).rem_euclid(TAU) / TAU))
                         },
                         rectangles,
                         antialias_scratch,
