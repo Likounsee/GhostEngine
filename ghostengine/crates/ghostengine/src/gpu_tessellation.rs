@@ -30,11 +30,7 @@ impl Edge {
         if a.y == b.y {
             return None;
         }
-        let (lower, upper, winding) = if a.y < b.y {
-            (a, b, 1)
-        } else {
-            (b, a, -1)
-        };
+        let (lower, upper, winding) = if a.y < b.y { (a, b, 1) } else { (b, a, -1) };
         Some(Self {
             x0: f64::from(lower.x),
             y0: f64::from(lower.y),
@@ -74,12 +70,7 @@ fn intersection_y(first: Edge, second: Edge) -> Option<f64> {
     y.is_finite().then_some(y)
 }
 
-fn append_triangle(
-    output: &mut Vec<[Vector; 3]>,
-    a: (f64, f64),
-    b: (f64, f64),
-    c: (f64, f64),
-) {
+fn append_triangle(output: &mut Vec<[Vector; 3]>, a: (f64, f64), b: (f64, f64), c: (f64, f64)) {
     let area = (b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0);
     if area == 0.0 || !area.is_finite() {
         return;
@@ -89,7 +80,10 @@ fn append_triangle(
         Vector::new(b.0 as f32, b.1 as f32),
         Vector::new(c.0 as f32, c.1 as f32),
     ];
-    if points.iter().all(|point| point.x.is_finite() && point.y.is_finite()) {
+    if points
+        .iter()
+        .all(|point| point.x.is_finite() && point.y.is_finite())
+    {
         output.push(points);
     }
 }
@@ -101,10 +95,7 @@ fn append_triangle(
 /// identify left/right boundaries and each filled trapezoid becomes two
 /// triangles. This handles concavity, holes, and self-intersections without
 /// depending on framebuffer resolution.
-pub(crate) fn tessellate(
-    geometry: &FlattenedPath,
-    fill_rule: FillRule,
-) -> Vec<[Vector; 3]> {
+pub(crate) fn tessellate(geometry: &FlattenedPath, fill_rule: FillRule) -> Vec<[Vector; 3]> {
     let mut edges = Vec::new();
     let mut y_events = Vec::new();
 
@@ -210,7 +201,10 @@ pub(crate) fn tessellate(
 #[cfg(test)]
 mod tests {
     use super::{tessellate, FillRule};
-    use crate::{path::{FlattenedPath, FlattenedSubpath}, Vector};
+    use crate::{
+        path::{FlattenedPath, FlattenedSubpath},
+        Vector,
+    };
 
     fn geometry(contours: &[(&[(f32, f32)], bool)]) -> FlattenedPath {
         FlattenedPath {
@@ -225,11 +219,16 @@ mod tests {
     }
 
     fn area(triangles: &[[Vector; 3]]) -> f64 {
-        triangles.iter().map(|triangle| {
-            let [a, b, c] = triangle;
-            ((f64::from(b.x - a.x) * f64::from(c.y - a.y)
-                - f64::from(b.y - a.y) * f64::from(c.x - a.x)).abs()) * 0.5
-        }).sum()
+        triangles
+            .iter()
+            .map(|triangle| {
+                let [a, b, c] = triangle;
+                ((f64::from(b.x - a.x) * f64::from(c.y - a.y)
+                    - f64::from(b.y - a.y) * f64::from(c.x - a.x))
+                .abs())
+                    * 0.5
+            })
+            .sum()
     }
 
     #[test]
@@ -242,7 +241,17 @@ mod tests {
 
     #[test]
     fn concave_contour_is_split_without_filling_its_notch() {
-        let path = geometry(&[(&[(0.0, 0.0), (6.0, 0.0), (6.0, 2.0), (2.0, 2.0), (2.0, 6.0), (0.0, 6.0)], true)]);
+        let path = geometry(&[(
+            &[
+                (0.0, 0.0),
+                (6.0, 0.0),
+                (6.0, 2.0),
+                (2.0, 2.0),
+                (2.0, 6.0),
+                (0.0, 6.0),
+            ],
+            true,
+        )]);
         let triangles = tessellate(&path, FillRule::EvenOdd);
         assert!((area(&triangles) - 20.0).abs() < 1.0e-6);
     }
