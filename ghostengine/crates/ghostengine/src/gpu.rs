@@ -484,7 +484,10 @@ fn validate_display_list_batches(
         }
     }
 
-    if next_rectangle != rectangles_len || next_triangle != triangles_len || next_texture != textures_len {
+    if next_rectangle != rectangles_len
+        || next_triangle != triangles_len
+        || next_texture != textures_len
+    {
         return Err(GpuRenderError::InvalidBatchRange);
     }
     Ok(())
@@ -2280,7 +2283,10 @@ mod tests {
             super::GpuDisplayListBatch::Rectangles { start: 2, count: 3 },
             super::GpuDisplayListBatch::Triangles { start: 1, count: 2 },
         ];
-        assert_eq!(super::validate_display_list_batches(5, 3, 0, &batches), Ok(()));
+        assert_eq!(
+            super::validate_display_list_batches(5, 3, 0, &batches),
+            Ok(())
+        );
     }
 
     #[test]
@@ -2291,7 +2297,10 @@ mod tests {
             Batch::Rectangles { start: 0, count: 1 },
             Batch::Textures { start: 2, count: 1 },
         ];
-        assert_eq!(super::validate_display_list_batches(1, 0, 3, &batches), Ok(()));
+        assert_eq!(
+            super::validate_display_list_batches(1, 0, 3, &batches),
+            Ok(())
+        );
     }
 
     #[test]
