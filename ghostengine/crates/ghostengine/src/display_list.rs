@@ -3661,8 +3661,24 @@ fn gpu_append_line_pixels(
     let reserve_count = if antialias {
         let steep = (i64::from(end.y) - i64::from(start.y)).abs()
             > (i64::from(end.x) - i64::from(start.x)).abs();
-        let major_extent = if steep { clip.height } else { clip.width };
-        usize::try_from(major_extent)
+        let (major_start, major_end, clip_start, clip_length) = if steep {
+            (
+                i64::from(start.y).min(i64::from(end.y)),
+                i64::from(start.y).max(i64::from(end.y)),
+                i64::from(clip.y),
+                i64::from(clip.height),
+            )
+        } else {
+            (
+                i64::from(start.x).min(i64::from(end.x)),
+                i64::from(start.x).max(i64::from(end.x)),
+                i64::from(clip.x),
+                i64::from(clip.width),
+            )
+        };
+        let first = major_start.max(clip_start);
+        let last = major_end.min(clip_start.saturating_add(clip_length).saturating_sub(1));
+        usize::try_from(last.saturating_sub(first).saturating_add(1).max(0))
             .unwrap_or(usize::MAX)
             .saturating_mul(2)
     } else {
