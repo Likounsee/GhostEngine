@@ -374,6 +374,7 @@ pub struct GpuOffscreenTarget<'a> {
     // Reuse direct-path tessellation and triangle staging across calls.
     path_triangles: Vec<GpuTriangle>,
     path_tessellation_scratch: crate::gpu_tessellation::TessellationScratch,
+    antialias_scratch: crate::display_list::GpuAntialiasScratch,
     tessellation_scratch: crate::gpu_tessellation::TessellationScratch,
     _uniform_buffer: wgpu::Buffer,
     bind_group: wgpu::BindGroup,
@@ -669,6 +670,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             display_list_triangles: Vec::new(),
             path_triangles: Vec::new(),
             path_tessellation_scratch: crate::gpu_tessellation::TessellationScratch::default(),
+            antialias_scratch: crate::display_list::GpuAntialiasScratch::default(),
             tessellation_scratch: crate::gpu_tessellation::TessellationScratch::default(),
             _uniform_buffer: uniform_buffer,
             bind_group,
@@ -700,6 +702,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                 self.height,
                 &mut triangles,
                 &mut self.tessellation_scratch,
+                &mut self.antialias_scratch,
             )
             .and_then(|clear_color| self.render_triangles(&triangles, clear_color));
         self.display_list_triangles = triangles;
