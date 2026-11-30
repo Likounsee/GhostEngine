@@ -3164,23 +3164,23 @@ fn gpu_append_native_stroke(
             continue;
         }
         let subpath_triangles = if subpath.closed {
-            gpu_native_closed_stroke_triangle_count(
+            let triangles = gpu_native_closed_stroke_triangle_count(
                 &subpath.points,
                 radius,
                 style,
                 color,
-            )
-            .unwrap_or(0);
-            if subpath_triangles == 0 {
+            );
+            let Some(triangles) = triangles else {
                 return Ok(false);
-            }
-            subpath_triangles
-        } else if style.cap == StrokeCap::Round {
-            if gpu_native_collinear_stroke_capsule_basis(&subpath.points, radius).is_none() {
-                return Ok(false);
-            }
+            };
+            triangles
+        } else if style.cap == StrokeCap::Round
+            && gpu_native_collinear_stroke_capsule_basis(&subpath.points, radius).is_some()
+        {
             gpu_round_cap_segments(radius) * 2 + 2
-        } else if gpu_native_collinear_stroke_quad(&subpath.points, radius, style.cap).is_some() {
+        } else if style.cap != StrokeCap::Round
+            && gpu_native_collinear_stroke_quad(&subpath.points, radius, style.cap).is_some()
+        {
             2
         } else if let Some(triangles) =
             gpu_native_polyline_stroke_triangle_count(&subpath.points, radius, style, color)
@@ -3238,22 +3238,31 @@ fn gpu_append_native_stroke(
                 output,
             )?;
         } else if style.cap == StrokeCap::Round {
-            let Some((start, end, unit_x, unit_y)) =
+            if let Some((start, end, unit_x, unit_y)) =
                 gpu_native_collinear_stroke_capsule_basis(&subpath.points, radius)
-            else {
-                unreachable!("all drawable round strokes were validated before appending");
-            };
-            gpu_append_native_round_capsule(
-                start,
-                end,
-                unit_x,
-                unit_y,
-                radius,
-                effective_clip,
-                target_bounds,
-                gpu_color,
-                output,
-            )?;
+            {
+                gpu_append_native_round_capsule(
+                    start,
+                    end,
+                    unit_x,
+                    unit_y,
+                    radius,
+                    effective_clip,
+                    target_bounds,
+                    gpu_color,
+                    output,
+                )?;
+            } else {
+                gpu_append_native_polyline_stroke(
+                    &subpath.points,
+                    radius,
+                    style,
+                    effective_clip,
+                    target_bounds,
+                    gpu_color,
+                    output,
+                )?;
+            }
         } else if let Some([a, b, c, d]) =
             gpu_native_collinear_stroke_quad(&subpath.points, radius, style.cap)
         {
@@ -3265,34 +3274,15 @@ fn gpu_append_native_stroke(
                 gpu_append_clipped_mesh_triangles(&mesh, effective_clip, gpu_color, output)?;
             }
         } else {
-            for segment in subpath.points.windows(2) {
-                let Some([a, b, c, d]) =
-                    gpu_native_collinear_stroke_quad(segment, radius, StrokeCap::Butt)
-                else {
-                    unreachable!("all native polyline segments were validated before appending");
-                };
-                if effective_clip == target_bounds {
-                    output.push(crate::gpu::GpuTriangle::new([a, b, c], gpu_color));
-                    output.push(crate::gpu::GpuTriangle::new([c, b, d], gpu_color));
-                } else {
-                    let mesh = [[a, b, c], [c, b, d]];
-                    gpu_append_clipped_mesh_triangles(&mesh, effective_clip, gpu_color, output)?;
-                }
-            }
-            for bend_points in subpath.points.windows(3) {
-                if let Some(bend) =
-                    gpu_native_single_bend_stroke(bend_points, radius, style, color)
-                {
-                    gpu_append_native_bend_stroke(
-                        bend_points,
-                        bend,
-                        effective_clip,
-                        target_bounds,
-                        gpu_color,
-                        output,
-                    )?;
-                }
-            }
+            gpu_append_native_polyline_stroke(
+                &subpath.points,
+                radius,
+                style,
+                effective_clip,
+                target_bounds,
+                gpu_color,
+                output,
+            )?;
         }
     }
     Ok(true)
@@ -3489,7 +3479,11 @@ fn gpu_native_polyline_stroke_triangle_count(
     style: StrokeStyle,
     color: Color,
 ) -> Option<usize> {
-    if points.len() < 3 || style.cap != StrokeCap::Butt || color.a != u8::MAX {
+    if points.len() < 3
+        || !radius.is_finite()
+        || radius <= 0.0
+        || color.a != u8::MAX
+    {
         return None;
     }
     let mut triangles = points.len().checked_sub(1)?.checked_mul(2)?;
@@ -3498,14 +3492,198 @@ fn gpu_native_polyline_stroke_triangle_count(
             return None;
         }
     }
+    let join_style = StrokeStyle::new(style.width)
+        .with_join(style.join)
+        .with_miter_limit(style.miter_limit);
     for bend_points in points.windows(3) {
-        if let Some(bend) = gpu_native_single_bend_stroke(bend_points, radius, style, color) {
+        if let Some(bend) =
+            gpu_native_single_bend_stroke(bend_points, radius, join_style, color)
+        {
             triangles = triangles.checked_add(bend.triangle_count.checked_sub(4)?)?;
         } else if !gpu_native_straight_stroke_triplet(bend_points) {
             return None;
         }
     }
+    if style.cap == StrokeCap::Round {
+        triangles = triangles.checked_add(gpu_round_cap_segments(radius).checked_mul(2)?)?;
+    }
     Some(triangles)
+}
+
+/// Builds one segment quad, extending only the true open-contour endpoints.
+/// This preserves square caps without expanding every intermediate join.
+#[cfg(feature = "gpu-wgpu")]
+fn gpu_native_polyline_segment_quad(
+    segment: &[crate::Vector],
+    radius: f32,
+    start_extension: f32,
+    end_extension: f32,
+) -> Option<[crate::Vector; 4]> {
+    let mut quad = gpu_native_collinear_stroke_quad(segment, radius, StrokeCap::Butt)?;
+    let start = *segment.first()?;
+    let end = *segment.last()?;
+    let dx = end.x - start.x;
+    let dy = end.y - start.y;
+    let length_squared = dx.mul_add(dx, dy * dy);
+    if !length_squared.is_finite() || length_squared <= f32::EPSILON {
+        return None;
+    }
+    let inverse_length = length_squared.sqrt().recip();
+    let unit_x = dx * inverse_length;
+    let unit_y = dy * inverse_length;
+    for point in &mut quad[..2] {
+        point.x -= unit_x * start_extension;
+        point.y -= unit_y * start_extension;
+    }
+    for point in &mut quad[2..] {
+        point.x += unit_x * end_extension;
+        point.y += unit_y * end_extension;
+    }
+    quad.iter()
+        .all(|point| point.x.is_finite() && point.y.is_finite())
+        .then_some(quad)
+}
+
+#[cfg(feature = "gpu-wgpu")]
+#[allow(clippy::too_many_arguments)]
+fn gpu_append_native_polyline_stroke(
+    points: &[crate::Vector],
+    radius: f32,
+    style: StrokeStyle,
+    clip: Rect,
+    target_bounds: Rect,
+    color: crate::gpu::GpuColor,
+    output: &mut Vec<crate::gpu::GpuTriangle>,
+) -> Result<(), crate::gpu::GpuRenderError> {
+    let last_segment = points.len() - 2;
+    let square_extension = if style.cap == StrokeCap::Square {
+        radius
+    } else {
+        0.0
+    };
+    for (index, segment) in points.windows(2).enumerate() {
+        let start_extension = if index == 0 { square_extension } else { 0.0 };
+        let end_extension = if index == last_segment {
+            square_extension
+        } else {
+            0.0
+        };
+        let Some([a, b, c, d]) = gpu_native_polyline_segment_quad(
+            segment,
+            radius,
+            start_extension,
+            end_extension,
+        ) else {
+            unreachable!("all native polyline segments were validated before appending");
+        };
+        let mesh = [[a, b, c], [c, b, d]];
+        if clip == target_bounds {
+            output.push(crate::gpu::GpuTriangle::new(mesh[0], color));
+            output.push(crate::gpu::GpuTriangle::new(mesh[1], color));
+        } else {
+            gpu_append_clipped_mesh_triangles(&mesh, clip, color, output)?;
+        }
+    }
+
+    let join_style = StrokeStyle::new(radius * 2.0)
+        .with_join(style.join)
+        .with_miter_limit(style.miter_limit);
+    for bend_points in points.windows(3) {
+        if let Some(bend) =
+            gpu_native_single_bend_stroke(bend_points, radius, join_style, Color::WHITE)
+        {
+            gpu_append_native_bend_stroke(
+                bend_points,
+                bend,
+                clip,
+                target_bounds,
+                color,
+                output,
+            )?;
+        }
+    }
+
+    if style.cap == StrokeCap::Round {
+        let first = points[0];
+        let second = points[1];
+        let before_last = points[points.len() - 2];
+        let last = points[points.len() - 1];
+        let start_dx = second.x - first.x;
+        let start_dy = second.y - first.y;
+        let end_dx = last.x - before_last.x;
+        let end_dy = last.y - before_last.y;
+        let start_length = start_dx.mul_add(start_dx, start_dy * start_dy).sqrt();
+        let end_length = end_dx.mul_add(end_dx, end_dy * end_dy).sqrt();
+        let start_unit = (start_dx / start_length, start_dy / start_length);
+        let end_unit = (end_dx / end_length, end_dy / end_length);
+        gpu_append_native_round_cap(
+            first,
+            start_unit.0,
+            start_unit.1,
+            radius,
+            true,
+            clip,
+            target_bounds,
+            color,
+            output,
+        )?;
+        gpu_append_native_round_cap(
+            last,
+            end_unit.0,
+            end_unit.1,
+            radius,
+            false,
+            clip,
+            target_bounds,
+            color,
+            output,
+        )?;
+    }
+    Ok(())
+}
+
+#[cfg(feature = "gpu-wgpu")]
+#[allow(clippy::too_many_arguments)]
+fn gpu_append_native_round_cap(
+    center: crate::Vector,
+    unit_x: f32,
+    unit_y: f32,
+    radius: f32,
+    is_start: bool,
+    clip: Rect,
+    target_bounds: Rect,
+    color: crate::gpu::GpuColor,
+    output: &mut Vec<crate::gpu::GpuTriangle>,
+) -> Result<(), crate::gpu::GpuRenderError> {
+    let normal_x = -unit_y;
+    let normal_y = unit_x;
+    let first_angle = if is_start {
+        core::f32::consts::FRAC_PI_2
+    } else {
+        -core::f32::consts::FRAC_PI_2
+    };
+    let segments = gpu_round_cap_segments(radius);
+    let point_at = |angle: f32| {
+        let (sin, cos) = angle.sin_cos();
+        crate::Vector::new(
+            center.x + radius * (unit_x * cos + normal_x * sin),
+            center.y + radius * (unit_y * cos + normal_y * sin),
+        )
+    };
+    let mut previous = point_at(first_angle);
+    for step in 1..=segments {
+        let angle = first_angle + core::f32::consts::PI * step as f32 / segments as f32;
+        let current = point_at(angle);
+        gpu_append_native_stroke_triangle(
+            [center, previous, current],
+            clip,
+            target_bounds,
+            color,
+            output,
+        )?;
+        previous = current;
+    }
+    Ok(())
 }
 
 #[cfg(feature = "gpu-wgpu")]
@@ -7914,7 +8092,7 @@ mod tests {
 
     #[cfg(feature = "gpu-wgpu")]
     #[test]
-    fn gpu_translation_keeps_non_collinear_round_strokes_on_coverage_fallback() {
+    fn gpu_translation_uses_native_round_caps_on_bent_polylines() {
         let mut path = Path::new();
         path.move_to(crate::Vector::new(2.0, 4.0))
             .line_to(crate::Vector::new(8.0, 4.0))
@@ -7933,8 +8111,14 @@ mod tests {
         )
         .unwrap();
 
-        assert!(!handled);
-        assert!(triangles.is_empty());
+        assert!(handled);
+        assert_eq!(
+            triangles.len(),
+            2 * 2 + 2 * super::gpu_round_cap_segments(1.0) + 2,
+        );
+        assert!(triangles.iter().flat_map(|triangle| triangle.points).all(
+            |point| point.x.is_finite() && point.y.is_finite()
+        ));
     }
 
     #[cfg(feature = "gpu-wgpu")]
