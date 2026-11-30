@@ -2946,7 +2946,16 @@ fn gpu_append_stroke_path(
             &mut scratch.stroke,
         )
     };
-    stroke_result.map_err(|_| crate::gpu::GpuRenderError::UnsupportedDisplayListCommand)?;
+    stroke_result.map_err(|error| match error {
+        StrokeError::InvalidWidth => crate::gpu::GpuRenderError::InvalidRectangle,
+        StrokeError::AllocationFailed => crate::gpu::GpuRenderError::AllocationFailed {
+            requested_bytes,
+        },
+        StrokeError::InvalidTransform | StrokeError::WorkerPanicked
+        | StrokeError::WorkerSpawnFailed | StrokeError::Path(_) => {
+            crate::gpu::GpuRenderError::UnsupportedDisplayListCommand
+        }
+    })?;
 
     // Merge identical horizontal coverage runs across consecutive rows.
     // Antialiasing can produce different alpha at edges, so only runs with
