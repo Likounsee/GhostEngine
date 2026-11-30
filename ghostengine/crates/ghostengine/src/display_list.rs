@@ -1989,6 +1989,7 @@ impl DisplayList {
                     Command::StrokePath {
                         geometry,
                         style,
+                        color,
                         antialias: false,
                         ..
                     } if !geometry.subpaths.iter().any(|path| path.closed)
@@ -1997,38 +1998,31 @@ impl DisplayList {
                         && (style.join != crate::StrokeJoin::Miter
                             || (style.miter_limit.is_finite() && style.miter_limit >= 1.0)) =>
                     {
-                        // Reserve only for contours that the native straight
-                        // stroke path can actually emit; complex strokes keep
-                        // growing their CPU-coverage stream independently.
+                        // Match the native stroke path's per-contour geometry
+                        // so supported bends receive their full reservation.
                         let radius = style.width * 0.5;
-                        let contours = geometry
-                            .subpaths
-                            .iter()
-                            .filter(|path| {
-                                if path.points.len() < 2
-                                    || gpu_stroke_subpath_is_degenerate(&path.points)
-                                {
-                                    return false;
-                                }
-                                if style.cap == StrokeCap::Round {
-                                    gpu_native_collinear_stroke_capsule_basis(&path.points, radius)
-                                        .is_some()
-                                } else {
-                                    gpu_native_collinear_stroke_quad(
-                                        &path.points,
-                                        radius,
-                                        style.cap,
-                                    )
-                                    .is_some()
-                                }
-                            })
-                            .count();
-                        let cap_triangles = if style.cap == StrokeCap::Round {
-                            gpu_round_cap_segments(radius) * 2 + 2
-                        } else {
-                            2
-                        };
-                        (0, contours.saturating_mul(cap_triangles), 0, 0)
+                        let triangles = geometry.subpaths.iter().fold(0_usize, |total, path| {
+                            if path.points.len() < 2
+                                || gpu_stroke_subpath_is_degenerate(&path.points)
+                            {
+                                return total;
+                            }
+                            let count = if style.cap == StrokeCap::Round {
+                                gpu_native_collinear_stroke_capsule_basis(&path.points, radius)
+                                    .map_or(0, |_| gpu_round_cap_segments(radius) * 2 + 2)
+                            } else if gpu_native_collinear_stroke_quad(
+                                &path.points,
+                                radius,
+                                style.cap,
+                            ).is_some() {
+                                2
+                            } else {
+                                gpu_native_single_bend_stroke(&path.points, radius, *style, *color)
+                                    .map_or(0, |bend| bend.triangle_count)
+                            };
+                            total.saturating_add(count)
+                        });
+                        (0, triangles, 0, 0)
                     }
                     Command::DrawTexture { .. } | Command::DrawTextureRegion { .. } => {
                         (0, 0, 1, 0)
@@ -7224,6 +7218,89 @@ mod tests {
         assert!(points.iter().any(|point| *point == crate::Vector::new(1.0, 3.0)));
         assert!(points.iter().any(|point| *point == crate::Vector::new(11.0, 5.0)));
         assert!(points.iter().any(|point| *point == crate::Vector::new(11.0, 3.0)));
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
+    fn gpu_translation_uses_native_mesh_for_opaque_single_bend_strokes() {
+        for (join, expected_join_triangles) in [
+            (crate::StrokeJoin::Bevel, 1),
+            (crate::StrokeJoin::Miter, 2),
+            (crate::StrokeJoin::Round, 2),
+        ] {
+            let mut path = Path::new();
+            path.move_to(crate::Vector::new(2.0, 4.0))
+                .line_to(crate::Vector::new(8.0, 4.0))
+                .line_to(crate::Vector::new(8.0, 10.0));
+            let geometry = path.flatten(0.25).unwrap();
+            let style = StrokeStyle::new(2.0).with_join(join);
+            let mut triangles = Vec::new();
+            let handled = super::gpu_append_native_stroke(
+                &geometry,
+                style,
+                Color::WHITE,
+                false,
+                Rect::new(0, 0, 16, 16),
+                16,
+                16,
+                &mut triangles,
+            )
+            .unwrap();
+
+            assert!(handled, "join {join:?} should use the native mesh");
+            assert_eq!(triangles.len(), 4 + expected_join_triangles);
+            assert!(triangles.iter().all(|triangle| triangle.points.iter().all(|point| {
+                point.x.is_finite() && point.y.is_finite()
+            })));
+            assert!(triangles.iter().all(|triangle| triangle.color == crate::gpu::GpuColor::from(Color::WHITE)));
+        }
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
+    fn gpu_translation_clips_native_single_bend_mesh_and_preserves_alpha_fallback() {
+        let mut path = Path::new();
+        path.move_to(crate::Vector::new(2.0, 4.0))
+            .line_to(crate::Vector::new(8.0, 4.0))
+            .line_to(crate::Vector::new(8.0, 10.0));
+        let geometry = path.flatten(0.25).unwrap();
+        let clip = Rect::new(5, 5, 5, 5);
+        let mut triangles = Vec::new();
+        let handled = super::gpu_append_native_stroke(
+            &geometry,
+            StrokeStyle::new(2.0).with_join(crate::StrokeJoin::Bevel),
+            Color::WHITE,
+            false,
+            clip,
+            16,
+            16,
+            &mut triangles,
+        )
+        .unwrap();
+
+        assert!(handled);
+        assert!(!triangles.is_empty());
+        assert!(triangles.iter().flat_map(|triangle| triangle.points).all(|point| {
+            point.x >= clip.x as f32
+                && point.x <= (clip.x + clip.width) as f32
+                && point.y >= clip.y as f32
+                && point.y <= (clip.y + clip.height) as f32
+        }));
+
+        let mut translucent = Vec::new();
+        let handled = super::gpu_append_native_stroke(
+            &geometry,
+            StrokeStyle::new(2.0),
+            Color::rgba(255, 255, 255, 128),
+            false,
+            Rect::new(0, 0, 16, 16),
+            16,
+            16,
+            &mut translucent,
+        )
+        .unwrap();
+        assert!(!handled, "translucent joins must retain the non-overlapping coverage fallback");
+        assert!(translucent.is_empty());
     }
 
     #[cfg(feature = "gpu-wgpu")]
