@@ -20,7 +20,7 @@ The workstream scores are engineering judgements from the implementation invento
 
 ### Runtime instrumentation
 
-The WGPU off-screen target now exposes `last_display_list_stats()` and `GpuFrameStats`. After a successful display-list submission, callers can inspect primitive counts, encoded draw-call count, vertex-buffer upload bytes and gradient-lookup upload bytes. Texture-cache population is intentionally excluded from those byte counters, and the values are submission accounting rather than GPU timing. This instrumentation provides a baseline for later profiling without changing rendering behavior.
+The WGPU off-screen target now exposes `last_display_list_stats()` and `GpuFrameStats`. After a successful display-list submission, callers can inspect primitive counts, encoded draw-call count, geometry-buffer upload bytes, gradient-lookup upload bytes and texture pixel bytes uploaded on cache misses. Texture-cache upload bytes are tracked separately from vertex-buffer uploads. The values are submission accounting rather than GPU timing. This instrumentation provides a baseline for later profiling without changing rendering behavior.
 
 ## Current implementation
 
