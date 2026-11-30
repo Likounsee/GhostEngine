@@ -1945,8 +1945,7 @@ impl DisplayList {
         height: u32,
         rectangles: &mut Vec<crate::gpu::GpuRectInstance>,
         antialias_scratch: &mut GpuAntialiasScratch,
-    ) -> Result<crate::gpu::GpuColor, crate::gpu::GpuRenderError>
-    {
+    ) -> Result<crate::gpu::GpuColor, crate::gpu::GpuRenderError> {
         rectangles.clear();
         let target_bounds = Rect::new(0, 0, width, height);
         let mut clear_color = Color::TRANSPARENT;
@@ -4856,6 +4855,23 @@ mod tests {
         )
         .unwrap();
 
+        let mut concave_path = Path::new();
+        concave_path
+            .move_to(crate::Vector::new(1.0, 1.0))
+            .line_to(crate::Vector::new(8.0, 1.0))
+            .line_to(crate::Vector::new(8.0, 4.0))
+            .line_to(crate::Vector::new(4.0, 4.0))
+            .line_to(crate::Vector::new(4.0, 8.0))
+            .line_to(crate::Vector::new(1.0, 8.0))
+            .close();
+        list.fill_path(
+            concave_path,
+            Transform2D::IDENTITY,
+            Color::GREEN,
+            0.2,
+        )
+        .unwrap();
+
         let mut rectangles = Vec::new();
         let mut scratch = super::GpuAntialiasScratch::default();
         let first_clear = list
@@ -4869,6 +4885,16 @@ mod tests {
         let transformed_geometry_capacity = scratch.transformed_geometry.allocated_bytes();
         let active_capacity = scratch.active_runs.capacity();
         let next_capacity = scratch.next_runs.capacity();
+        let edge_capacity = scratch.scanline_edges.capacity();
+        let intersection_capacity = scratch.scanline_intersections.capacity();
+        let span_capacity = scratch.scanline_spans.capacity();
+        let active_span_capacity = scratch.active_spans.capacity();
+        let next_span_capacity = scratch.next_spans.capacity();
+        assert!(edge_capacity > 0);
+        assert!(intersection_capacity > 0);
+        assert!(span_capacity > 0);
+        assert!(active_span_capacity > 0);
+        assert!(next_span_capacity > 0);
 
         let second_clear = list
             .gpu_rect_instances_into(12, 12, &mut rectangles, &mut scratch)
@@ -4887,6 +4913,14 @@ mod tests {
         );
         assert_eq!(scratch.active_runs.capacity(), active_capacity);
         assert_eq!(scratch.next_runs.capacity(), next_capacity);
+        assert_eq!(scratch.scanline_edges.capacity(), edge_capacity);
+        assert_eq!(
+            scratch.scanline_intersections.capacity(),
+            intersection_capacity
+        );
+        assert_eq!(scratch.scanline_spans.capacity(), span_capacity);
+        assert_eq!(scratch.active_spans.capacity(), active_span_capacity);
+        assert_eq!(scratch.next_spans.capacity(), next_span_capacity);
     }
 
     #[cfg(feature = "gpu-wgpu")]
