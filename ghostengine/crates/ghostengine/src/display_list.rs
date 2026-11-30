@@ -4796,6 +4796,70 @@ mod tests {
 
     #[cfg(feature = "gpu-wgpu")]
     #[test]
+    fn gpu_triangle_translation_reuses_antialias_workspace_between_frames() {
+        let mut path = Path::new();
+        path.move_to(crate::Vector::new(1.25, 1.25))
+            .line_to(crate::Vector::new(9.25, 1.25))
+            .line_to(crate::Vector::new(9.25, 8.25))
+            .line_to(crate::Vector::new(1.25, 8.25))
+            .close();
+        let mut list = DisplayList::new();
+        list.fill_path_aa(
+            path,
+            Transform2D::IDENTITY,
+            Color::rgba(40, 120, 220, 200),
+            0.2,
+        )
+        .unwrap();
+
+        let mut triangles = Vec::new();
+        let mut tessellation_scratch =
+            crate::gpu_tessellation::TessellationScratch::default();
+        let mut antialias_scratch = super::GpuAntialiasScratch::default();
+
+        list.gpu_triangles_into_with_scratch(
+            12,
+            12,
+            &mut triangles,
+            &mut tessellation_scratch,
+            &mut antialias_scratch,
+        )
+        .unwrap();
+        assert!(!triangles.is_empty());
+
+        let coverage_capacity = antialias_scratch
+            .coverage
+            .as_ref()
+            .unwrap()
+            .pixel_capacity();
+        let active_capacity = antialias_scratch.active_runs.capacity();
+        let next_capacity = antialias_scratch.next_runs.capacity();
+        let first_frame = triangles.clone();
+
+        list.gpu_triangles_into_with_scratch(
+            12,
+            12,
+            &mut triangles,
+            &mut tessellation_scratch,
+            &mut antialias_scratch,
+        )
+        .unwrap();
+
+        assert_eq!(triangles, first_frame);
+        assert_eq!(
+            antialias_scratch
+                .coverage
+                .as_ref()
+                .unwrap()
+                .pixel_capacity(),
+            coverage_capacity
+        );
+        assert_eq!(antialias_scratch.active_runs.capacity(), active_capacity);
+        assert_eq!(antialias_scratch.next_runs.capacity(), next_capacity);
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
     fn gpu_translation_supports_non_zero_antialiased_holes() {
         let mut path = Path::new();
         path.move_to(crate::Vector::new(0.25, 0.25))
