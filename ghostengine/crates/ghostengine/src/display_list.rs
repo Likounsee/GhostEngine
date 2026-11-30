@@ -2173,7 +2173,8 @@ impl DisplayList {
         triangles: &mut Vec<crate::gpu::GpuTriangle>,
         tessellation_scratch: &mut crate::gpu_tessellation::TessellationScratch,
         antialias_scratch: &mut GpuAntialiasScratch,
-    ) -> Result<crate::gpu::GpuColor, crate::gpu::GpuRenderError> {
+    ) -> Result<crate::gpu::GpuColor, crate::gpu::GpuRenderError>
+    {
         let target_bounds = Rect::new(0, 0, width, height);
         let mut clear_color = Color::TRANSPARENT;
         triangles.clear();
