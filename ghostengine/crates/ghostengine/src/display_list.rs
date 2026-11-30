@@ -3030,17 +3030,16 @@ fn gpu_append_native_stroke(
     }
 
     let radius = style.width * 0.5;
-    let mut pending = Vec::new();
-    pending
-        .try_reserve(geometry.subpaths.len().saturating_mul(2))
-        .map_err(|_| crate::gpu::GpuRenderError::AllocationFailed {
-            requested_bytes: geometry
-                .subpaths
-                .len()
-                .saturating_mul(2)
-                .saturating_mul(core::mem::size_of::<crate::gpu::GpuTriangle>()),
+    let triangle_count = geometry
+        .subpaths
+        .len()
+        .checked_mul(2)
+        .ok_or(crate::gpu::GpuRenderError::AllocationFailed {
+            requested_bytes: usize::MAX,
         })?;
-    let gpu_color = crate::gpu::GpuColor::from(color);
+
+    // Validate the entire draw before mutating the caller's batch. The second
+    // pass can then append directly into reusable renderer storage.
     for subpath in &geometry.subpaths {
         let start = subpath.points[0];
         let end = subpath.points[1];
@@ -3060,28 +3059,44 @@ fn gpu_append_native_stroke(
         let inverse_length = length_squared.sqrt().recip();
         let normal_x = -dy * inverse_length * radius;
         let normal_y = dx * inverse_length * radius;
-        let a = crate::Vector::new(start.x + normal_x, start.y + normal_y);
-        let b = crate::Vector::new(start.x - normal_x, start.y - normal_y);
-        let c = crate::Vector::new(end.x + normal_x, end.y + normal_y);
-        let d = crate::Vector::new(end.x - normal_x, end.y - normal_y);
-        if [a, b, c, d]
+        let points = [
+            crate::Vector::new(start.x + normal_x, start.y + normal_y),
+            crate::Vector::new(start.x - normal_x, start.y - normal_y),
+            crate::Vector::new(end.x + normal_x, end.y + normal_y),
+            crate::Vector::new(end.x - normal_x, end.y - normal_y),
+        ];
+        if points
             .iter()
             .any(|point| !point.x.is_finite() || !point.y.is_finite())
         {
             return Ok(false);
         }
-        pending.push(crate::gpu::GpuTriangle::new([a, b, c], gpu_color));
-        pending.push(crate::gpu::GpuTriangle::new([c, b, d], gpu_color));
     }
+
     output
-        .try_reserve(pending.len())
+        .try_reserve(triangle_count)
         .map_err(|_| crate::gpu::GpuRenderError::AllocationFailed {
             requested_bytes: output
                 .len()
-                .saturating_add(pending.len())
+                .saturating_add(triangle_count)
                 .saturating_mul(core::mem::size_of::<crate::gpu::GpuTriangle>()),
         })?;
-    output.extend(pending);
+    let gpu_color = crate::gpu::GpuColor::from(color);
+    for subpath in &geometry.subpaths {
+        let start = subpath.points[0];
+        let end = subpath.points[1];
+        let dx = end.x - start.x;
+        let dy = end.y - start.y;
+        let inverse_length = dx.mul_add(dx, dy * dy).sqrt().recip();
+        let normal_x = -dy * inverse_length * radius;
+        let normal_y = dx * inverse_length * radius;
+        let a = crate::Vector::new(start.x + normal_x, start.y + normal_y);
+        let b = crate::Vector::new(start.x - normal_x, start.y - normal_y);
+        let c = crate::Vector::new(end.x + normal_x, end.y + normal_y);
+        let d = crate::Vector::new(end.x - normal_x, end.y - normal_y);
+        output.push(crate::gpu::GpuTriangle::new([a, b, c], gpu_color));
+        output.push(crate::gpu::GpuTriangle::new([c, b, d], gpu_color));
+    }
     Ok(true)
 }
 
