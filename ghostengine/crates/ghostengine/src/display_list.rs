@@ -6856,6 +6856,67 @@ mod tests {
 
     #[cfg(feature = "gpu-wgpu")]
     #[test]
+    fn gpu_gradient_with_hard_stops_keeps_exact_cpu_fallback() {
+        let gradient = Gradient::new(vec![
+            crate::rasterizer::GradientStop {
+                position: 0.0,
+                color: Color::RED,
+            },
+            crate::rasterizer::GradientStop {
+                position: 0.5,
+                color: Color::GREEN,
+            },
+            crate::rasterizer::GradientStop {
+                position: 0.5,
+                color: Color::BLUE,
+            },
+            crate::rasterizer::GradientStop {
+                position: 1.0,
+                color: Color::WHITE,
+            },
+        ])
+        .unwrap();
+        let mut list = DisplayList::new();
+        list.fill_linear_gradient(
+            Rect::new(1, 1, 6, 4),
+            crate::Vector::new(1.0, 1.0),
+            crate::Vector::new(7.0, 1.0),
+            gradient,
+        );
+
+        let mut rectangles = Vec::new();
+        let mut triangles = Vec::new();
+        let mut textures = Vec::new();
+        let mut gradients = Vec::new();
+        let mut batches = Vec::new();
+        let mut tessellation_scratch = crate::gpu_tessellation::TessellationScratch::default();
+        let mut antialias_scratch = super::GpuAntialiasScratch::default();
+        list.gpu_mixed_batches_into(
+            8,
+            8,
+            &mut rectangles,
+            &mut triangles,
+            &mut textures,
+            &mut gradients,
+            &mut batches,
+            &mut tessellation_scratch,
+            &mut antialias_scratch,
+        )
+        .unwrap();
+
+        assert!(gradients.is_empty(), "hard-stop gradients must not use the approximate LUT shader");
+        assert!(!rectangles.is_empty(), "hard-stop gradients retain the exact raster fallback");
+        assert_eq!(
+            batches,
+            [crate::gpu::GpuDisplayListBatch::Rectangles {
+                start: 0,
+                count: rectangles.len(),
+            }]
+        );
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
     fn gpu_mixed_translation_supports_clipped_diagonal_and_antialiased_lines() {
         let mut list = DisplayList::new();
         list.push_clip(Rect::new(1, 1, 4, 4));
