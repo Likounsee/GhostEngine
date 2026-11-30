@@ -234,7 +234,9 @@ impl GpuTriangle {
     }
 
     fn is_valid(self) -> bool {
-        self.points.iter().all(|point| point.x.is_finite() && point.y.is_finite())
+        self.points
+            .iter()
+            .all(|point| point.x.is_finite() && point.y.is_finite())
             && self.color.is_valid()
     }
 }
@@ -331,11 +333,7 @@ impl fmt::Display for GpuRenderError {
 
 impl std::error::Error for GpuRenderError {}
 
-fn validate_target_dimensions(
-    width: u32,
-    height: u32,
-    limit: u32,
-) -> Result<(), GpuRenderError> {
+fn validate_target_dimensions(width: u32, height: u32, limit: u32) -> Result<(), GpuRenderError> {
     if width == 0 || height == 0 {
         return Err(GpuRenderError::InvalidDimensions { width, height });
     }
@@ -560,10 +558,12 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                 cache: None,
             });
 
-        let triangle_shader = context._device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("GhostEngine solid triangle WGSL"),
-            source: wgpu::ShaderSource::Wgsl(
-                r#"
+        let triangle_shader = context
+            ._device
+            .create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("GhostEngine solid triangle WGSL"),
+                source: wgpu::ShaderSource::Wgsl(
+                    r#"
 struct Params {
     viewport: vec2<f32>,
     _padding: vec2<f32>,
@@ -599,34 +599,36 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     return input.color;
 }
 "#
-                .into(),
-            ),
-        });
+                    .into(),
+                ),
+            });
         let triangle_attributes = wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x4];
-        let triangle_pipeline = context._device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("GhostEngine solid triangle pipeline"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &triangle_shader,
-                entry_point: Some("vs_main"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                buffers: &[wgpu::VertexBufferLayout {
-                    array_stride: 24,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &triangle_attributes,
-                }],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &triangle_shader,
-                entry_point: Some("fs_main"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: wgpu::TextureFormat::Rgba8Unorm,
-                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            primitive: wgpu::PrimitiveState {
+        let triangle_pipeline = context
+            ._device
+            .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("GhostEngine solid triangle pipeline"),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &triangle_shader,
+                    entry_point: Some("vs_main"),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    buffers: &[wgpu::VertexBufferLayout {
+                        array_stride: 24,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &triangle_attributes,
+                    }],
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &triangle_shader,
+                    entry_point: Some("fs_main"),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: wgpu::TextureFormat::Rgba8Unorm,
+                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                primitive: wgpu::PrimitiveState {
                 topology: wgpu::PrimitiveTopology::TriangleList,
                 strip_index_format: None,
                 front_face: wgpu::FrontFace::Ccw,
@@ -706,10 +708,17 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         };
         let mesh = crate::gpu_tessellation::tessellate(geometry, rule);
         let mut triangles = Vec::new();
-        triangles.try_reserve_exact(mesh.len()).map_err(|_| GpuRenderError::AllocationFailed {
-            requested_bytes: mesh.len().saturating_mul(core::mem::size_of::<GpuTriangle>()),
-        })?;
-        triangles.extend(mesh.into_iter().map(|points| GpuTriangle::new(points, color)));
+        triangles
+            .try_reserve_exact(mesh.len())
+            .map_err(|_| GpuRenderError::AllocationFailed {
+                requested_bytes: mesh
+                    .len()
+                    .saturating_mul(core::mem::size_of::<GpuTriangle>()),
+            })?;
+        triangles.extend(
+            mesh.into_iter()
+                .map(|points| GpuTriangle::new(points, color)),
+        );
         self.render_triangles(&triangles, clear_color)
     }
 
@@ -732,18 +741,24 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         }
 
         const VERTEX_STRIDE: u64 = 24;
-        let triangle_count = u64::try_from(triangles.len()).map_err(|_| GpuRenderError::BatchTooLarge {
-            requested_bytes: u64::MAX,
-            limit_bytes: self.context._device.limits().max_buffer_size,
-        })?;
-        let vertex_count = triangle_count.checked_mul(3).ok_or(GpuRenderError::BatchTooLarge {
-            requested_bytes: u64::MAX,
-            limit_bytes: self.context._device.limits().max_buffer_size,
-        })?;
-        let required_bytes = vertex_count.checked_mul(VERTEX_STRIDE).ok_or(GpuRenderError::BatchTooLarge {
-            requested_bytes: u64::MAX,
-            limit_bytes: self.context._device.limits().max_buffer_size,
-        })?;
+        let triangle_count =
+            u64::try_from(triangles.len()).map_err(|_| GpuRenderError::BatchTooLarge {
+                requested_bytes: u64::MAX,
+                limit_bytes: self.context._device.limits().max_buffer_size,
+            })?;
+        let vertex_count = triangle_count
+            .checked_mul(3)
+            .ok_or(GpuRenderError::BatchTooLarge {
+                requested_bytes: u64::MAX,
+                limit_bytes: self.context._device.limits().max_buffer_size,
+            })?;
+        let required_bytes =
+            vertex_count
+                .checked_mul(VERTEX_STRIDE)
+                .ok_or(GpuRenderError::BatchTooLarge {
+                    requested_bytes: u64::MAX,
+                    limit_bytes: self.context._device.limits().max_buffer_size,
+                })?;
         let max_buffer_size = self.context._device.limits().max_buffer_size;
         if required_bytes > max_buffer_size {
             return Err(GpuRenderError::BatchTooLarge {
@@ -751,20 +766,24 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                 limit_bytes: max_buffer_size,
             });
         }
-        let vertex_count = u32::try_from(vertex_count).map_err(|_| GpuRenderError::BatchTooLarge {
-            requested_bytes: required_bytes,
-            limit_bytes: max_buffer_size,
-        })?;
+        let vertex_count =
+            u32::try_from(vertex_count).map_err(|_| GpuRenderError::BatchTooLarge {
+                requested_bytes: required_bytes,
+                limit_bytes: max_buffer_size,
+            })?;
 
         if !triangles.is_empty() {
-            let capacity = usize::try_from(required_bytes).map_err(|_| GpuRenderError::BatchTooLarge {
-                requested_bytes: required_bytes,
-                limit_bytes: max_buffer_size.min(usize::MAX as u64),
-            })?;
+            let capacity =
+                usize::try_from(required_bytes).map_err(|_| GpuRenderError::BatchTooLarge {
+                    requested_bytes: required_bytes,
+                    limit_bytes: max_buffer_size.min(usize::MAX as u64),
+                })?;
             self.triangle_vertex_staging.clear();
-            self.triangle_vertex_staging.try_reserve_exact(capacity).map_err(|_| {
-                GpuRenderError::AllocationFailed { requested_bytes: capacity }
-            })?;
+            self.triangle_vertex_staging
+                .try_reserve_exact(capacity)
+                .map_err(|_| GpuRenderError::AllocationFailed {
+                    requested_bytes: capacity,
+                })?;
             for triangle in triangles {
                 for point in triangle.points {
                     for value in [
@@ -775,19 +794,23 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                         triangle.color.blue,
                         triangle.color.alpha,
                     ] {
-                        self.triangle_vertex_staging.extend_from_slice(&value.to_ne_bytes());
+                        self.triangle_vertex_staging
+                            .extend_from_slice(&value.to_ne_bytes());
                     }
                 }
             }
             if required_bytes > self.triangle_vertex_capacity {
-                let new_capacity = required_bytes.checked_next_power_of_two()
-                    .unwrap_or(required_bytes).min(max_buffer_size);
-                self.triangle_vertex_buffer = self.context._device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("GhostEngine expanded triangle vertex buffer"),
-                    size: new_capacity,
-                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                });
+                let new_capacity = required_bytes
+                    .checked_next_power_of_two()
+                    .unwrap_or(required_bytes)
+                    .min(max_buffer_size);
+                self.triangle_vertex_buffer =
+                    self.context._device.create_buffer(&wgpu::BufferDescriptor {
+                        label: Some("GhostEngine expanded triangle vertex buffer"),
+                        size: new_capacity,
+                        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                        mapped_at_creation: false,
+                    });
                 self.triangle_vertex_capacity = new_capacity;
             }
             self.context._queue.write_buffer(
@@ -797,9 +820,12 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             );
         }
 
-        let mut encoder = self.context._device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("GhostEngine 2D triangle command encoder"),
-        });
+        let mut encoder =
+            self.context
+                ._device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("GhostEngine 2D triangle command encoder"),
+                });
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("GhostEngine 2D triangle pass"),
@@ -847,20 +873,23 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             return Ok(());
         }
 
-        let texture = self.context._device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("GhostEngine 2D resized off-screen target"),
-            size: wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-        });
+        let texture = self
+            .context
+            ._device
+            .create_texture(&wgpu::TextureDescriptor {
+                label: Some("GhostEngine 2D resized off-screen target"),
+                size: wgpu::Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+                view_formats: &[],
+            });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         let viewport = [width as f32, height as f32, 0.0_f32, 0.0_f32];
         let viewport_bytes: Vec<u8> = viewport.into_iter().flat_map(f32::to_ne_bytes).collect();
@@ -916,18 +945,18 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         }
 
         const INSTANCE_STRIDE: u64 = 32;
-        let instance_count = u64::try_from(rectangles.len()).map_err(|_| {
-            GpuRenderError::BatchTooLarge {
+        let instance_count =
+            u64::try_from(rectangles.len()).map_err(|_| GpuRenderError::BatchTooLarge {
                 requested_bytes: u64::MAX,
                 limit_bytes: self.context._device.limits().max_buffer_size,
-            }
-        })?;
-        let required_bytes = instance_count.checked_mul(INSTANCE_STRIDE).ok_or(
-            GpuRenderError::BatchTooLarge {
-                requested_bytes: u64::MAX,
-                limit_bytes: self.context._device.limits().max_buffer_size,
-            },
-        )?;
+            })?;
+        let required_bytes =
+            instance_count
+                .checked_mul(INSTANCE_STRIDE)
+                .ok_or(GpuRenderError::BatchTooLarge {
+                    requested_bytes: u64::MAX,
+                    limit_bytes: self.context._device.limits().max_buffer_size,
+                })?;
         let max_buffer_size = self.context._device.limits().max_buffer_size;
         if required_bytes > max_buffer_size {
             return Err(GpuRenderError::BatchTooLarge {
