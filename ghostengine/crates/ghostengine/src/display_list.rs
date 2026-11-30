@@ -1970,19 +1970,59 @@ impl DisplayList {
             let (rectangles_hint, triangles_hint, textures_hint, gradients_hint) =
                 match command {
                     Command::FillRects { rectangles, .. } => (rectangles.len(), 0, 0, 0),
-                    Command::FillPath { geometry, .. } => {
+                    Command::Line {
+                        start,
+                        end,
+                        antialias: false,
+                        ..
+                    } if start.x == end.x || start.y == end.y => (1, 0, 0, 0),
+                    Command::FillPath {
+                        geometry,
+                        fill_rule,
+                        ..
+                    } if matches!(fill_rule, PathFillRule::EvenOdd | PathFillRule::NonZero) => {
                         let points = geometry.subpaths.iter().fold(0_usize, |total, path| {
                             total.saturating_add(path.points.len())
                         });
                         (0, points.saturating_mul(2), 0, 0)
                     }
-                    Command::StrokePath { geometry, style, .. } => {
-                        // Native straight strokes emit a bounded mesh per
-                        // drawable contour. Complex paths remain on the
-                        // rectangle-coverage fallback and may grow separately.
-                        let contours = geometry.subpaths.iter().filter(|path| {
-                            path.points.len() >= 2 && !gpu_stroke_subpath_is_degenerate(&path.points)
-                        }).count();
+                    Command::StrokePath {
+                        geometry,
+                        style,
+                        antialias: false,
+                        ..
+                    } if !geometry.subpaths.iter().any(|path| path.closed)
+                        && style.width.is_finite()
+                        && style.width > 0.0
+                        && (style.join != crate::StrokeJoin::Miter
+                            || (style.miter_limit.is_finite() && style.miter_limit >= 1.0)) =>
+                    {
+                        // Reserve only for contours that the native straight
+                        // stroke path can actually emit; complex strokes keep
+                        // growing their CPU-coverage stream independently.
+                        let radius = style.width * 0.5;
+                        let contours = geometry
+                            .subpaths
+                            .iter()
+                            .filter(|path| {
+                                if path.points.len() < 2
+                                    || gpu_stroke_subpath_is_degenerate(&path.points)
+                                {
+                                    return false;
+                                }
+                                if style.cap == StrokeCap::Round {
+                                    gpu_native_collinear_stroke_capsule_basis(&path.points, radius)
+                                        .is_some()
+                                } else {
+                                    gpu_native_collinear_stroke_quad(
+                                        &path.points,
+                                        radius,
+                                        style.cap,
+                                    )
+                                    .is_some()
+                                }
+                            })
+                            .count();
                         let cap_triangles = if style.cap == StrokeCap::Round {
                             GPU_ROUND_CAP_SEGMENTS * 2 + 2
                         } else {
