@@ -400,6 +400,28 @@ pub(crate) fn build_nine_slice_regions(
     (patches, count)
 }
 
+/// Submission statistics for the most recently completed GPU display-list frame.
+///
+/// Byte counters describe uploads to the display-list geometry/gradient buffers;
+/// they exclude texture-cache population and command-buffer internals.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct GpuFrameStats {
+    /// Number of rectangle instances translated for the frame.
+    pub rectangle_instances: u64,
+    /// Number of triangle primitives translated for the frame.
+    pub triangles: u64,
+    /// Number of textured quads translated for the frame.
+    pub texture_quads: u64,
+    /// Number of native gradient instances translated for the frame.
+    pub gradient_instances: u64,
+    /// Number of draw calls encoded across all ordered batches.
+    pub draw_calls: u64,
+    /// Bytes uploaded to rectangle, triangle, texture and gradient vertex buffers.
+    pub vertex_upload_bytes: u64,
+    /// Bytes uploaded to the persistent gradient lookup storage buffer this frame.
+    pub gradient_lookup_upload_bytes: u64,
+}
+
 /// Errors returned while creating or using a GPU render target.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GpuRenderError {
@@ -730,6 +752,7 @@ pub struct GpuOffscreenTarget<'a> {
     display_list_rectangles: Vec<GpuRectInstance>,
     // Ordered ranges let rectangles and tessellated paths share one render pass.
     display_list_batches: Vec<GpuDisplayListBatch>,
+    last_display_list_stats: GpuFrameStats,
     display_list_antialias_scratch: crate::display_list::GpuAntialiasScratch,
     // Reuse direct-path tessellation and triangle staging across calls.
     path_triangles: Vec<GpuTriangle>,
@@ -1359,6 +1382,7 @@ struct VertexOutput {
             display_list_gradients: Vec::new(),
             display_list_rectangles: Vec::new(),
             display_list_batches: Vec::new(),
+            last_display_list_stats: GpuFrameStats::default(),
             display_list_antialias_scratch: crate::display_list::GpuAntialiasScratch::default(),
             path_triangles: Vec::new(),
             path_tessellation_scratch: crate::gpu_tessellation::TessellationScratch::default(),
@@ -1371,6 +1395,15 @@ struct VertexOutput {
             width,
             height,
         })
+    }
+
+    /// Returns statistics from the most recently completed display-list submission.
+    ///
+    /// The counters are useful for profiling upload volume and batching behavior;
+    /// they are not a GPU timing measurement and do not include texture-cache uploads.
+    #[must_use]
+    pub fn last_display_list_stats(&self) -> GpuFrameStats {
+        self.last_display_list_stats
     }
 
     /// Renders supported display-list primitives in their original order.
@@ -2037,6 +2070,34 @@ struct VertexOutput {
             }
         }
         self.context._queue.submit(Some(encoder.finish()));
+        let mut draw_calls = 0_u64;
+        for batch in batches {
+            match *batch {
+                GpuDisplayListBatch::Rectangles { .. }
+                | GpuDisplayListBatch::Triangles { .. }
+                | GpuDisplayListBatch::Gradients { .. } => draw_calls = draw_calls.saturating_add(1),
+                GpuDisplayListBatch::Textures { start, count } => {
+                    let end = start + count;
+                    let mut index = start;
+                    while index < end {
+                        index = texture_run_end(textures, index, end);
+                        draw_calls = draw_calls.saturating_add(1);
+                    }
+                }
+            }
+        }
+        self.last_display_list_stats = GpuFrameStats {
+            rectangle_instances: rectangles.len() as u64,
+            triangles: triangles.len() as u64,
+            texture_quads: textures.len() as u64,
+            gradient_instances: gradients.len() as u64,
+            draw_calls,
+            vertex_upload_bytes: rectangle_bytes
+                .saturating_add(triangle_bytes)
+                .saturating_add(texture_bytes)
+                .saturating_add(gradient_vertex_bytes),
+            gradient_lookup_upload_bytes: self.gradient_lookup_staging.len() as u64,
+        };
         self.set_texture_cache_budget_bytes(original_texture_budget);
         Ok(())
     }
