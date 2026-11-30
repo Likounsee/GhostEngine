@@ -2503,21 +2503,52 @@ fn gpu_append_antialiased_path(
         return Ok(());
     }
 
-    // Keep the CPU coverage workspace bounded to the command's effective clip,
-    // not the entire render target. Translate the flattened geometry into this
-    // local workspace before invoking the CPU reference rasterizer.
+    // Restrict the temporary CPU coverage surface to the path's clipped bounds.
+    // Small paths should not require a target-sized allocation.
+    let mut min_x = f32::INFINITY;
+    let mut min_y = f32::INFINITY;
+    let mut max_x = f32::NEG_INFINITY;
+    let mut max_y = f32::NEG_INFINITY;
+    let mut has_closed_contour = false;
+    for subpath in geometry
+        .subpaths
+        .iter()
+        .filter(|subpath| subpath.closed && subpath.points.len() >= 3)
+    {
+        has_closed_contour = true;
+        for point in &subpath.points {
+            if !point.x.is_finite() || !point.y.is_finite() {
+                return Err(crate::gpu::GpuRenderError::UnsupportedDisplayListCommand);
+            }
+            min_x = min_x.min(point.x);
+            min_y = min_y.min(point.y);
+            max_x = max_x.max(point.x);
+            max_y = max_y.max(point.y);
+        }
+    }
+    if !has_closed_contour {
+        return Ok(());
+    }
+
+    let clip_right = clip.x.saturating_add(clip.width);
+    let clip_bottom = clip.y.saturating_add(clip.height);
+    let left = min_x.floor().max(clip.x as f32).min(clip_right as f32) as u32;
+    let top = min_y.floor().max(clip.y as f32).min(clip_bottom as f32) as u32;
+    let right = max_x.ceil().max(clip.x as f32).min(clip_right as f32) as u32;
+    let bottom = max_y.ceil().max(clip.y as f32).min(clip_bottom as f32) as u32;
+    if left >= right || top >= bottom {
+        return Ok(());
+    }
+
     let local_geometry = geometry
-        .try_transformed(Transform2D::translation(
-            -(clip.x as f32),
-            -(clip.y as f32),
-        ))
+        .try_transformed(Transform2D::translation(-(left as f32), -(top as f32)))
         .map_err(|_| crate::gpu::GpuRenderError::UnsupportedDisplayListCommand)?;
-    let local_clip = Rect::new(0, 0, clip.width, clip.height);
-    let requested_bytes = (clip.width as usize)
-        .saturating_mul(clip.height as usize)
+    let local_clip = Rect::new(0, 0, right - left, bottom - top);
+    let requested_bytes = (local_clip.width as usize)
+        .saturating_mul(local_clip.height as usize)
         .saturating_mul(core::mem::size_of::<Color>());
     let mut coverage =
-        Framebuffer::new(clip.width, clip.height, Color::TRANSPARENT).map_err(|_| {
+        Framebuffer::new(local_clip.width, local_clip.height, Color::TRANSPARENT).map_err(|_| {
             crate::gpu::GpuRenderError::AllocationFailed { requested_bytes }
         })?;
 
@@ -2544,7 +2575,7 @@ fn gpu_append_antialiased_path(
     };
     result.map_err(|_| crate::gpu::GpuRenderError::AllocationFailed { requested_bytes })?;
 
-    let row_width = width as usize;
+    let row_width = local_clip.width as usize;
     for (y, row) in coverage.pixels().chunks_exact(row_width).enumerate() {
         let mut run_start = 0_usize;
         let mut run_alpha = 0_u8;
@@ -2565,8 +2596,8 @@ fn gpu_append_antialiased_path(
                 })?;
                 output.push(crate::gpu::GpuRectInstance::new(
                     crate::gpu::GpuRect::new(
-                        clip.x.saturating_add(run_start as u32) as f32,
-                        clip.y.saturating_add(y as u32) as f32,
+                        left.saturating_add(run_start as u32) as f32,
+                        top.saturating_add(y as u32) as f32,
                         (x - run_start) as f32,
                         1.0,
                     ),
