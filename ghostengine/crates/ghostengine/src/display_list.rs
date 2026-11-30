@@ -1977,7 +1977,9 @@ impl DisplayList {
                             continue;
                         }
                         let left = start.x.min(end.x).max(0);
-                        let right = start.x.max(end.x)
+                        let right = start
+                            .x
+                            .max(end.x)
                             .min(width.saturating_sub(1).min(i32::MAX as u32) as i32);
                         if left > right {
                             continue;
@@ -1993,7 +1995,9 @@ impl DisplayList {
                             continue;
                         }
                         let top = start.y.min(end.y).max(0);
-                        let bottom = start.y.max(end.y)
+                        let bottom = start
+                            .y
+                            .max(end.y)
                             .min(height.saturating_sub(1).min(i32::MAX as u32) as i32);
                         if top > bottom {
                             continue;
@@ -2009,8 +2013,13 @@ impl DisplayList {
                         if let Some(clipped) = rect.intersection(effective_clip) {
                             rectangles.try_reserve(1).map_err(|_| {
                                 crate::gpu::GpuRenderError::AllocationFailed {
-                                    requested_bytes: rectangles.len().saturating_add(1)
-                                        .saturating_mul(core::mem::size_of::<crate::gpu::GpuRectInstance>()),
+                                    requested_bytes: rectangles
+                                        .len()
+                                        .saturating_add(1)
+                                        .saturating_mul(core::mem::size_of::<
+                                            crate::gpu::GpuRectInstance,
+                                        >(
+                                        )),
                                 }
                             })?;
                             rectangles.push(crate::gpu::GpuRectInstance::new(
@@ -2028,7 +2037,11 @@ impl DisplayList {
                 Command::Line { .. } => {
                     return Err(crate::gpu::GpuRenderError::UnsupportedDisplayListCommand);
                 }
-                Command::FillRects { rectangles: batch, color, clip } => {
+                Command::FillRects {
+                    rectangles: batch,
+                    color,
+                    clip,
+                } => {
                     let Some(effective_clip) = clip.intersection(target_bounds) else {
                         continue;
                     };
@@ -2036,8 +2049,13 @@ impl DisplayList {
                         if let Some(clipped) = rect.intersection(effective_clip) {
                             rectangles.try_reserve(1).map_err(|_| {
                                 crate::gpu::GpuRenderError::AllocationFailed {
-                                    requested_bytes: rectangles.len().saturating_add(1)
-                                        .saturating_mul(core::mem::size_of::<crate::gpu::GpuRectInstance>()),
+                                    requested_bytes: rectangles
+                                        .len()
+                                        .saturating_add(1)
+                                        .saturating_mul(core::mem::size_of::<
+                                            crate::gpu::GpuRectInstance,
+                                        >(
+                                        )),
                                 }
                             })?;
                             rectangles.push(crate::gpu::GpuRectInstance::new(
@@ -2052,7 +2070,12 @@ impl DisplayList {
                         }
                     }
                 }
-                Command::FillPath { geometry, color, fill_rule, clip } => {
+                Command::FillPath {
+                    geometry,
+                    color,
+                    fill_rule,
+                    clip,
+                } => {
                     let Some(effective_clip) = clip.intersection(target_bounds) else {
                         continue;
                     };
@@ -2080,8 +2103,13 @@ impl DisplayList {
                         if right > left && bottom > top {
                             rectangles.try_reserve(1).map_err(|_| {
                                 crate::gpu::GpuRenderError::AllocationFailed {
-                                    requested_bytes: rectangles.len().saturating_add(1)
-                                        .saturating_mul(core::mem::size_of::<crate::gpu::GpuRectInstance>()),
+                                    requested_bytes: rectangles
+                                        .len()
+                                        .saturating_add(1)
+                                        .saturating_mul(core::mem::size_of::<
+                                            crate::gpu::GpuRectInstance,
+                                        >(
+                                        )),
                                 }
                             })?;
                             rectangles.push(crate::gpu::GpuRectInstance::new(
@@ -2101,12 +2129,20 @@ impl DisplayList {
                         if effective_clip == target_bounds {
                             triangles.try_reserve(mesh.len()).map_err(|_| {
                                 crate::gpu::GpuRenderError::AllocationFailed {
-                                    requested_bytes: triangles.len().saturating_add(mesh.len())
-                                        .saturating_mul(core::mem::size_of::<crate::gpu::GpuTriangle>()),
+                                    requested_bytes: triangles
+                                        .len()
+                                        .saturating_add(mesh.len())
+                                        .saturating_mul(core::mem::size_of::<
+                                            crate::gpu::GpuTriangle,
+                                        >(
+                                        )),
                                 }
                             })?;
                             triangles.extend(mesh.iter().copied().map(|points| {
-                                crate::gpu::GpuTriangle::new(points, crate::gpu::GpuColor::from(*color))
+                                crate::gpu::GpuTriangle::new(
+                                    points,
+                                    crate::gpu::GpuColor::from(*color),
+                                )
                             }));
                         } else {
                             gpu_append_clipped_mesh_triangles(
@@ -2375,8 +2411,7 @@ impl DisplayList {
         triangles: &mut Vec<crate::gpu::GpuTriangle>,
         tessellation_scratch: &mut crate::gpu_tessellation::TessellationScratch,
         antialias_scratch: &mut GpuAntialiasScratch,
-    ) -> Result<crate::gpu::GpuColor, crate::gpu::GpuRenderError>
-    {
+    ) -> Result<crate::gpu::GpuColor, crate::gpu::GpuRenderError> {
         let target_bounds = Rect::new(0, 0, width, height);
         let mut clear_color = Color::TRANSPARENT;
         triangles.clear();
@@ -2518,7 +2553,10 @@ impl DisplayList {
                                     requested_bytes: triangles
                                         .len()
                                         .saturating_add(mesh.len())
-                                        .saturating_mul(core::mem::size_of::<crate::gpu::GpuTriangle>()),
+                                        .saturating_mul(core::mem::size_of::<
+                                            crate::gpu::GpuTriangle,
+                                        >(
+                                        )), 
                                 }
                             })?;
                             triangles.extend(
@@ -2590,31 +2628,43 @@ fn gpu_record_display_list_batch(
         match (previous, batch) {
             (
                 crate::gpu::GpuDisplayListBatch::Rectangles { start, count },
-                crate::gpu::GpuDisplayListBatch::Rectangles { start: next_start, count: next_count },
+                crate::gpu::GpuDisplayListBatch::Rectangles {
+                    start: next_start,
+                    count: next_count,
+                },
             ) if start.saturating_add(*count) == next_start => {
                 *count = count.checked_add(next_count).ok_or(
-                    crate::gpu::GpuRenderError::AllocationFailed { requested_bytes: usize::MAX },
+                    crate::gpu::GpuRenderError::AllocationFailed {
+                        requested_bytes: usize::MAX,
+                    },
                 )?;
                 return Ok(());
             }
             (
                 crate::gpu::GpuDisplayListBatch::Triangles { start, count },
-                crate::gpu::GpuDisplayListBatch::Triangles { start: next_start, count: next_count },
+                crate::gpu::GpuDisplayListBatch::Triangles {
+                    start: next_start,
+                    count: next_count,
+                },
             ) if start.saturating_add(*count) == next_start => {
                 *count = count.checked_add(next_count).ok_or(
-                    crate::gpu::GpuRenderError::AllocationFailed { requested_bytes: usize::MAX },
+                    crate::gpu::GpuRenderError::AllocationFailed {
+                        requested_bytes: usize::MAX,
+                    },
                 )?;
                 return Ok(());
             }
             _ => {}
         }
     }
-    batches.try_reserve(1).map_err(|_| {
-        crate::gpu::GpuRenderError::AllocationFailed {
-            requested_bytes: batches.len().saturating_add(1)
+    batches
+        .try_reserve(1)
+        .map_err(|_| crate::gpu::GpuRenderError::AllocationFailed {
+            requested_bytes: batches
+                .len()
+                .saturating_add(1)
                 .saturating_mul(core::mem::size_of::<crate::gpu::GpuDisplayListBatch>()),
-        }
-    })?;
+        })?;
     batches.push(batch);
     Ok(())
 }
@@ -2696,7 +2746,10 @@ fn gpu_append_clipped_mesh_triangles(
                     requested_bytes: output
                         .len()
                         .saturating_add(polygon_len - 2)
-                        .saturating_mul(core::mem::size_of::<crate::gpu::GpuTriangle>()),
+                        .saturating_mul(core::mem::size_of::<
+                                            crate::gpu::GpuTriangle,
+                                        >(
+                                        )), 
                 }
             })?;
             let first = polygon[0];
@@ -2735,7 +2788,10 @@ fn gpu_append_rect_triangles(
             requested_bytes: output
                 .len()
                 .saturating_add(2)
-                .saturating_mul(core::mem::size_of::<crate::gpu::GpuTriangle>()),
+                .saturating_mul(core::mem::size_of::<
+                                            crate::gpu::GpuTriangle,
+                                        >(
+                                        )), 
         })?;
     output.push(crate::gpu::GpuTriangle::new(
         [top_left, top_right, bottom_right],
@@ -5464,8 +5520,7 @@ mod tests {
         let mut rectangles = Vec::new();
         let mut triangles = Vec::new();
         let mut batches = Vec::new();
-        let mut tessellation_scratch =
-            crate::gpu_tessellation::TessellationScratch::default();
+        let mut tessellation_scratch = crate::gpu_tessellation::TessellationScratch::default();
         let mut antialias_scratch = super::GpuAntialiasScratch::default();
         list.gpu_mixed_batches_into(
             16,
@@ -5508,8 +5563,7 @@ mod tests {
         let mut rectangles = Vec::new();
         let mut triangles = Vec::new();
         let mut batches = Vec::new();
-        let mut tessellation_scratch =
-            crate::gpu_tessellation::TessellationScratch::default();
+        let mut tessellation_scratch = crate::gpu_tessellation::TessellationScratch::default();
         let mut antialias_scratch = super::GpuAntialiasScratch::default();
         let clear = list
             .gpu_mixed_batches_into(
