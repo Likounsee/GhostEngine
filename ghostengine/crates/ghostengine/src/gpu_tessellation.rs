@@ -217,7 +217,7 @@ pub(crate) fn tessellate(geometry: &FlattenedPath, fill_rule: FillRule) -> Vec<[
 
 #[cfg(test)]
 mod tests {
-    use super::{tessellate, FillRule};
+    use super::{tessellate, FillRule, TessellationScratch};
     use crate::{
         path::{FlattenedPath, FlattenedSubpath},
         Vector,
@@ -254,6 +254,44 @@ mod tests {
         let triangles = tessellate(&path, FillRule::EvenOdd);
         assert_eq!(triangles.len(), 2);
         assert!((area(&triangles) - 48.0).abs() < 1.0e-6);
+    }
+
+    #[test]
+    fn reusable_scratch_keeps_allocated_capacity_between_paths() {
+        let path = geometry(&[(
+            &[
+                (0.0, 0.0),
+                (12.0, 0.0),
+                (12.0, 3.0),
+                (4.0, 3.0),
+                (4.0, 12.0),
+                (0.0, 12.0),
+            ],
+            true,
+        )]);
+        let expected = tessellate(&path, FillRule::EvenOdd);
+        let mut scratch = TessellationScratch::default();
+
+        assert_eq!(scratch.tessellate(&path, FillRule::EvenOdd), expected);
+        let capacities = (
+            scratch.edges.capacity(),
+            scratch.y_events.capacity(),
+            scratch.active.capacity(),
+            scratch.spans.capacity(),
+            scratch.mesh.capacity(),
+        );
+
+        assert_eq!(scratch.tessellate(&path, FillRule::EvenOdd), expected);
+        assert_eq!(
+            (
+                scratch.edges.capacity(),
+                scratch.y_events.capacity(),
+                scratch.active.capacity(),
+                scratch.spans.capacity(),
+                scratch.mesh.capacity(),
+            ),
+            capacities
+        );
     }
 
     #[test]
