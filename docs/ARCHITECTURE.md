@@ -1,6 +1,6 @@
 # GhostEngine — Architecture
 
-**Status:** CPU-first 2D V1 implementation is feature-complete at the renderer and integration-code level. The public CPU renderer, display-list pipeline, retained UI, headless host and callback-driven Winit/Softbuffer desktop host are implemented. V1 acceptance is still open for exact-HEAD CI, package/licensing checks and final sign-off. Physical Windows/Linux benchmarks are deliberately postponed until those gates pass; no physical Mac is available, so macOS runtime validation is unverified while hosted macOS CI remains required. GPU and 3D are deliberately deferred.
+**Status:** The CPU-first 2D renderer and host integrations are implemented, with release acceptance still open. An optional WGPU-backed 2D off-screen renderer is also implemented and actively being extended; it is not yet feature-complete or validated as a production GPU backend. GPU-specific correctness, exact-HEAD CI and physical-device benchmarks remain open. 3D remains deferred.
 
 ## 1. Scope and non-goals
 
@@ -189,11 +189,11 @@ ArchiaOS integration is deferred until that operating system is ready. A future 
 
 ## 8. Hardware acceleration follows 2D V1
 
-The current implementation remains a CPU software renderer and must build without Vulkan, DirectX, OpenGL, WebGPU or a GPU. Once 2D V1 acceptance criteria are met, hardware acceleration becomes the next major development phase (there is no 2D V2 phase).
+The optional WGPU backend is implemented in `gpu.rs` and uses GhostEngine-owned draw descriptions, ordered display-list batches, resource caches and off-screen render targets. The current implementation includes instanced rectangles, triangle meshes, cached texture sampling, nine-slice texture batches, shader-evaluated linear/radial/conic gradients, path tessellation, selected native stroke meshes and capability-gated MSAA. The `gpu-wgpu` feature is optional; the CPU renderer remains independently available as the compatibility path and correctness reference.
 
-That phase requires a feasibility study, a GhostEngine-owned backend/resource architecture, explicit device capabilities and fallback behavior, synchronization and resource-lifetime rules, device-loss handling, real-device correctness tests and repeatable end-to-end benchmarks. The CPU renderer remains a fully supported fallback and correctness reference. Do not claim GPU support or compatibility before it is implemented and tested on real devices.
+This implementation is not equivalent to complete GPU acceleration. Some complex strokes, antialiasing paths and unsupported gradient cases still use CPU coverage/rasterization before uploading generated geometry or rectangles. The backend currently exposes off-screen targets rather than a complete native surface-presentation path. Device-loss recovery, broad cross-vendor validation, GPU-vs-CPU pixel comparisons and physical end-to-end benchmarks remain open. See [GPU_ACCELERATION.md](GPU_ACCELERATION.md) for the concrete feature matrix and exit gates.
 
-3D development begins only after the hardware-accelerated foundation is working and validated. It reuses that backend and resource architecture rather than introducing an unrelated renderer.
+3D development begins only after the 2D GPU foundation has broad feature coverage, correctness validation and real-device performance evidence. It reuses that backend and resource architecture rather than introducing an unrelated renderer.
 
 
 The common synchronous `HostBackend` contract is currently implemented by
