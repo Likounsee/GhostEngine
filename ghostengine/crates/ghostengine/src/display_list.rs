@@ -3140,6 +3140,7 @@ fn gpu_stroke_subpath_is_degenerate(points: &[crate::Vector]) -> bool {
     })
 }
 
+#[cfg(feature = "gpu-wgpu")]
 const GPU_ROUND_CAP_SEGMENTS: usize = 16;
 
 #[cfg(feature = "gpu-wgpu")]
