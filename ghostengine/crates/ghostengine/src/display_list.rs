@@ -2954,7 +2954,7 @@ fn gpu_append_stroke_path(
         StrokeError::InvalidTransform
         | StrokeError::WorkerPanicked
         | StrokeError::WorkerSpawnFailed
-        | StrokeError::Path(_) => crate::gpu::GpuRenderError::UnsupportedDisplayListCommand
+        | StrokeError::Path(_) => crate::gpu::GpuRenderError::UnsupportedDisplayListCommand,
     })?;
 
     // Merge identical horizontal coverage runs across consecutive rows.
