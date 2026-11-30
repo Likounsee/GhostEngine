@@ -2125,6 +2125,9 @@ struct VertexOutput {
         }
         self.context._queue.submit(Some(encoder.finish()));
         let draw_calls = display_list_draw_call_count(textures, batches);
+        // Restore the caller's cache budget after the pass has consumed all
+        // referenced textures, then include any resulting evictions in telemetry.
+        self.set_texture_cache_budget_bytes(original_texture_budget);
         self.last_display_list_stats = GpuFrameStats {
             rectangle_instances: rectangles.len() as u64,
             triangles: triangles.len() as u64,
@@ -2142,7 +2145,6 @@ struct VertexOutput {
             texture_cache_evictions: self.pending_texture_cache_evictions,
             buffer_reallocations,
         };
-        self.set_texture_cache_budget_bytes(original_texture_budget);
         Ok(())
     }
 
@@ -2610,6 +2612,8 @@ struct VertexOutput {
             };
             if let Some(evicted) = self.texture_cache.remove(&evicted_id) {
                 self.texture_cache_bytes = self.texture_cache_bytes.saturating_sub(evicted.byte_size);
+                self.pending_texture_cache_evictions =
+                    self.pending_texture_cache_evictions.saturating_add(1);
             }
         }
     }
