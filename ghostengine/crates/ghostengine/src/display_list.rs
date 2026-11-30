@@ -2833,7 +2833,11 @@ fn gpu_append_stroke_path(
     if color.a == 0 || width == 0 || height == 0 || clip.width == 0 || clip.height == 0 {
         return Ok(());
     }
-    if !style.width.is_finite() || style.width <= 0.0 {
+    if !style.width.is_finite()
+        || style.width <= 0.0
+        || (style.join == crate::StrokeJoin::Miter
+            && (!style.miter_limit.is_finite() || style.miter_limit < 1.0))
+    {
         return Err(crate::gpu::GpuRenderError::UnsupportedDisplayListCommand);
     }
 
@@ -2856,9 +2860,19 @@ fn gpu_append_stroke_path(
         return Ok(());
     }
 
-    // Stroke joins may extend beyond the path bounds; reserve a conservative
-    // half-width plus one pixel for antialias coverage before clipping.
-    let margin = (style.width * 0.5).ceil() + 1.0;
+    // Miter joins can extend beyond half the stroke width. Include the
+    // configured miter limit so the temporary coverage surface cannot clip
+    // valid join geometry; square caps remain bounded by the half-width.
+    let radius = style.width * 0.5;
+    let extent = if style.join == crate::StrokeJoin::Miter {
+        radius * style.miter_limit
+    } else {
+        radius
+    };
+    if !extent.is_finite() {
+        return Err(crate::gpu::GpuRenderError::UnsupportedDisplayListCommand);
+    }
+    let margin = extent.ceil() + 1.0;
     let clip_right = clip.x.saturating_add(clip.width).min(width);
     let clip_bottom = clip.y.saturating_add(clip.height).min(height);
     let left = (min_x - margin)
