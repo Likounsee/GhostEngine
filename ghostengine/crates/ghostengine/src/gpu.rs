@@ -3081,13 +3081,15 @@ mod nine_slice_geometry_tests {
                 bottom: 5,
             },
         );
-        assert_eq!(count, 9);
+        // The destination is exactly consumed by the scaled borders, so the
+        // center column and row have zero extent and must not be submitted.
+        assert_eq!(count, 4);
         assert!((patches[0].4.width - 4.0).abs() < f32::EPSILON);
-        assert!((patches[2].4.width - 4.0).abs() < f32::EPSILON);
+        assert!((patches[1].4.width - 4.0).abs() < f32::EPSILON);
         assert!((patches[0].4.height - 3.0).abs() < f32::EPSILON);
-        assert!((patches[6].4.height - 3.0).abs() < f32::EPSILON);
-        assert!((patches[8].4.x + patches[8].4.width - 11.0).abs() < f32::EPSILON);
-        assert!((patches[8].4.y + patches[8].4.height - 13.0).abs() < f32::EPSILON);
+        assert!((patches[2].4.height - 3.0).abs() < f32::EPSILON);
+        assert!((patches[3].4.x + patches[3].4.width - 11.0).abs() < f32::EPSILON);
+        assert!((patches[3].4.y + patches[3].4.height - 13.0).abs() < f32::EPSILON);
     }
 
     #[test]

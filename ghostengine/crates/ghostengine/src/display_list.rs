@@ -17,7 +17,7 @@ use crate::rasterizer::{
 use crate::shaping::{ShapedText, ShapingError};
 use crate::stroke::{
     stroke_prepared_path_aa_clipped_with_scratch, stroke_prepared_path_clipped_with_scratch,
-    StrokeError, StrokeScratch, StrokeStyle,
+    StrokeCap, StrokeError, StrokeScratch, StrokeStyle,
 };
 use crate::text::{
     draw_text_box_transformed_clipped, draw_text_shaped_transformed_clipped,
@@ -2469,7 +2469,7 @@ impl DisplayList {
                     let Some(effective_clip) = clip.intersection(target_bounds) else {
                         continue;
                     };
-                    gpu_append_stroke_path(
+                    if !gpu_append_native_stroke(
                         geometry,
                         *style,
                         *color,
@@ -2477,9 +2477,20 @@ impl DisplayList {
                         effective_clip,
                         width,
                         height,
-                        rectangles,
-                        antialias_scratch,
-                    )?;
+                        triangles,
+                    )? {
+                        gpu_append_stroke_path(
+                            geometry,
+                            *style,
+                            *color,
+                            *antialias,
+                            effective_clip,
+                            width,
+                            height,
+                            rectangles,
+                            antialias_scratch,
+                        )?;
+                    }
                 }
                 _ => return Err(crate::gpu::GpuRenderError::UnsupportedDisplayListCommand),
             }
@@ -2981,6 +2992,97 @@ impl DisplayList {
             None => Some(Rect::new(0, 0, u32::MAX, u32::MAX)),
         }
     }
+}
+
+
+/// Emits simple butt-capped, single-segment strokes as native GPU triangles.
+///
+/// Complex paths, joins, round/square caps, antialiasing and partial clips keep
+/// using the existing coverage rasterizer. This deliberately narrow fast path
+/// avoids changing established stroke semantics while removing CPU coverage
+/// generation for common straight strokes.
+#[cfg(feature = "gpu-wgpu")]
+fn gpu_append_native_stroke(
+    geometry: &FlattenedPath,
+    style: StrokeStyle,
+    color: Color,
+    antialias: bool,
+    clip: Rect,
+    width: u32,
+    height: u32,
+    output: &mut Vec<crate::gpu::GpuTriangle>,
+) -> Result<bool, crate::gpu::GpuRenderError> {
+    if color.a == 0 || width == 0 || height == 0 || geometry.subpaths.is_empty() {
+        return Ok(true);
+    }
+    let target_bounds = Rect::new(0, 0, width, height);
+    if antialias
+        || style.cap != StrokeCap::Butt
+        || !style.width.is_finite()
+        || style.width <= 0.0
+        || clip != target_bounds
+        || geometry
+            .subpaths
+            .iter()
+            .any(|subpath| subpath.closed || subpath.points.len() != 2)
+    {
+        return Ok(false);
+    }
+
+    let radius = style.width * 0.5;
+    let mut pending = Vec::new();
+    pending
+        .try_reserve(geometry.subpaths.len().saturating_mul(2))
+        .map_err(|_| crate::gpu::GpuRenderError::AllocationFailed {
+            requested_bytes: geometry
+                .subpaths
+                .len()
+                .saturating_mul(2)
+                .saturating_mul(core::mem::size_of::<crate::gpu::GpuTriangle>()),
+        })?;
+    let gpu_color = crate::gpu::GpuColor::from(color);
+    for subpath in &geometry.subpaths {
+        let start = subpath.points[0];
+        let end = subpath.points[1];
+        if !start.x.is_finite()
+            || !start.y.is_finite()
+            || !end.x.is_finite()
+            || !end.y.is_finite()
+        {
+            return Ok(false);
+        }
+        let dx = end.x - start.x;
+        let dy = end.y - start.y;
+        let length_squared = dx.mul_add(dx, dy * dy);
+        if !length_squared.is_finite() || length_squared <= f32::EPSILON {
+            return Ok(false);
+        }
+        let inverse_length = length_squared.sqrt().recip();
+        let normal_x = -dy * inverse_length * radius;
+        let normal_y = dx * inverse_length * radius;
+        let a = crate::Vector::new(start.x + normal_x, start.y + normal_y);
+        let b = crate::Vector::new(start.x - normal_x, start.y - normal_y);
+        let c = crate::Vector::new(end.x + normal_x, end.y + normal_y);
+        let d = crate::Vector::new(end.x - normal_x, end.y - normal_y);
+        if [a, b, c, d]
+            .iter()
+            .any(|point| !point.x.is_finite() || !point.y.is_finite())
+        {
+            return Ok(false);
+        }
+        pending.push(crate::gpu::GpuTriangle::new([a, b, c], gpu_color));
+        pending.push(crate::gpu::GpuTriangle::new([c, b, d], gpu_color));
+    }
+    output
+        .try_reserve(pending.len())
+        .map_err(|_| crate::gpu::GpuRenderError::AllocationFailed {
+            requested_bytes: output
+                .len()
+                .saturating_add(pending.len())
+                .saturating_mul(core::mem::size_of::<crate::gpu::GpuTriangle>()),
+        })?;
+    output.extend(pending);
+    Ok(true)
 }
 
 #[cfg(feature = "gpu-wgpu")]
@@ -6193,6 +6295,65 @@ mod tests {
             rectangles[0].color,
             crate::gpu::GpuColor::from(Color::rgba(10, 20, 30, 128))
         );
+    }
+
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
+    fn gpu_translation_uses_native_triangles_for_simple_butt_strokes() {
+        let mut path = Path::new();
+        path.move_to(crate::Vector::new(2.0, 4.0))
+            .line_to(crate::Vector::new(10.0, 4.0));
+        let geometry = path.flatten(0.25).unwrap();
+        let mut triangles = Vec::new();
+        let handled = gpu_append_native_stroke(
+            &geometry,
+            StrokeStyle::new(2.0).with_cap(StrokeCap::Butt),
+            Color::rgba(30, 60, 90, 200),
+            false,
+            Rect::new(0, 0, 16, 12),
+            16,
+            12,
+            &mut triangles,
+        )
+        .unwrap();
+        assert!(handled);
+        assert_eq!(triangles.len(), 2);
+        assert!(triangles.iter().all(|triangle| {
+            triangle.color == crate::gpu::GpuColor::from(Color::rgba(30, 60, 90, 200))
+        }));
+        assert_eq!(
+            triangles[0].points,
+            [
+                crate::Vector::new(2.0, 5.0),
+                crate::Vector::new(2.0, 3.0),
+                crate::Vector::new(10.0, 5.0),
+            ]
+        );
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
+    fn gpu_translation_keeps_complex_strokes_on_coverage_fallback() {
+        let mut path = Path::new();
+        path.move_to(crate::Vector::new(2.0, 4.0))
+            .line_to(crate::Vector::new(8.0, 4.0))
+            .line_to(crate::Vector::new(8.0, 9.0));
+        let geometry = path.flatten(0.25).unwrap();
+        let mut triangles = Vec::new();
+        let handled = gpu_append_native_stroke(
+            &geometry,
+            StrokeStyle::new(2.0).with_cap(StrokeCap::Butt),
+            Color::WHITE,
+            false,
+            Rect::new(0, 0, 16, 12),
+            16,
+            12,
+            &mut triangles,
+        )
+        .unwrap();
+        assert!(!handled);
+        assert!(triangles.is_empty());
     }
 
     #[cfg(feature = "gpu-wgpu")]
