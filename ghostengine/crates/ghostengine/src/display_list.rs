@@ -2531,6 +2531,28 @@ impl DisplayList {
                         antialias_scratch,
                     )?;
                 }
+                Command::StrokePath {
+                    geometry,
+                    style,
+                    color,
+                    antialias,
+                    clip,
+                } => {
+                    let Some(effective_clip) = clip.intersection(target_bounds) else {
+                        continue;
+                    };
+                    gpu_append_stroke_path(
+                        geometry,
+                        *style,
+                        *color,
+                        *antialias,
+                        effective_clip,
+                        width,
+                        height,
+                        rectangles,
+                        antialias_scratch,
+                    )?;
+                }
                 _ => return Err(crate::gpu::GpuRenderError::UnsupportedDisplayListCommand),
             }
         }
