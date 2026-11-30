@@ -548,6 +548,8 @@ pub struct GpuOffscreenTarget<'a> {
     texture_vertex_capacity: u64,
     texture_vertex_staging: Vec<u8>,
     texture_cache: HashMap<u64, GpuTextureResource>,
+    // Reuse CPU upload memory when distinct textures enter the GPU cache.
+    texture_upload_staging: Vec<u8>,
     texture_budget_ids: HashSet<u64>,
     texture_cache_lru: VecDeque<u64>,
     texture_cache_bytes: u64,
@@ -965,6 +967,7 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
             texture_vertex_capacity: 9 * 96,
             texture_vertex_staging: Vec::with_capacity(9 * 96),
             texture_cache: HashMap::new(),
+            texture_upload_staging: Vec::new(),
             texture_budget_ids: HashSet::new(),
             texture_cache_lru: VecDeque::new(),
             texture_cache_bytes: 0,
@@ -1454,8 +1457,12 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
     fn ensure_texture_cached(&mut self, texture: &crate::Texture) -> Result<u64, GpuRenderError> {
         let texture_id = texture.gpu_cache_id();
         if self.texture_cache.contains_key(&texture_id) {
-            self.texture_cache_lru.retain(|cached_id| *cached_id != texture_id);
-            self.texture_cache_lru.push_back(texture_id);
+            // The common repeated-draw case is already at the LRU tail; avoid
+            // walking the entire queue just to move an item to its current spot.
+            if self.texture_cache_lru.back() != Some(&texture_id) {
+                self.texture_cache_lru.retain(|cached_id| *cached_id != texture_id);
+                self.texture_cache_lru.push_back(texture_id);
+            }
             return Ok(texture_id);
         }
         let byte_size = u64::from(texture.width())
@@ -1497,12 +1504,16 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
                     requested_bytes: usize::MAX,
                 }
             })?;
-            let mut pixels = Vec::new();
-            pixels.try_reserve_exact(requested_bytes).map_err(|_| {
-                GpuRenderError::AllocationFailed { requested_bytes }
-            })?;
+            // Keep the staging allocation across cache misses. Loading a scene
+            // with many textures should not allocate a fresh RGBA vector for
+            // every upload once the largest texture has warmed this buffer.
+            self.texture_upload_staging.clear();
+            self.texture_upload_staging
+                .try_reserve(requested_bytes)
+                .map_err(|_| GpuRenderError::AllocationFailed { requested_bytes })?;
             for pixel in texture.pixels() {
-                pixels.extend_from_slice(&[pixel.r, pixel.g, pixel.b, pixel.a]);
+                self.texture_upload_staging
+                    .extend_from_slice(&[pixel.r, pixel.g, pixel.b, pixel.a]);
             }
             self.context._queue.write_texture(
                 wgpu::TexelCopyTextureInfo {
@@ -1511,7 +1522,7 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
                     origin: wgpu::Origin3d::ZERO,
                     aspect: wgpu::TextureAspect::All,
                 },
-                &pixels,
+                &self.texture_upload_staging,
                 wgpu::TexelCopyBufferLayout {
                     offset: 0,
                     bytes_per_row: Some(texture.width() * 4),
