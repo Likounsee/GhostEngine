@@ -376,10 +376,7 @@ mod tests {
 
     #[test]
     fn invalid_coordinates_abort_mesh_generation_without_non_finite_vertices() {
-        let path = geometry(&[(
-            &[(0.0, 0.0), (8.0, 0.0), (f32::NAN, 8.0), (0.0, 8.0)],
-            true,
-        )]);
+        let path = geometry(&[(&[(0.0, 0.0), (8.0, 0.0), (f32::NAN, 8.0), (0.0, 8.0)], true)]);
         let triangles = tessellate(&path, FillRule::EvenOdd);
         assert!(triangles.is_empty());
     }
