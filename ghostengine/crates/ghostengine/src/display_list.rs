@@ -3682,14 +3682,15 @@ fn gpu_append_line_pixels(
             .unwrap_or(usize::MAX)
             .saturating_mul(2)
     } else {
-        let Some((x0, y0, x1, y1)) =
-            crate::rasterizer::clip_line(width, height, start, end)
-        else {
+        let Some((x0, y0, x1, y1)) = crate::rasterizer::clip_line(width, height, start, end) else {
             return Ok(());
         };
-        usize::try_from((i64::from(x1) - i64::from(x0)).abs()
-            .saturating_add((i64::from(y1) - i64::from(y0)).abs())
-            .saturating_add(1))
+        usize::try_from(
+            (i64::from(x1) - i64::from(x0))
+                .abs()
+                .saturating_add((i64::from(y1) - i64::from(y0)).abs())
+                .saturating_add(1),
+        )
         .unwrap_or(usize::MAX)
     };
     output.try_reserve(reserve_count).map_err(|_| {
