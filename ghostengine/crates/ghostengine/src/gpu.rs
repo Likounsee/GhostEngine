@@ -314,6 +314,8 @@ pub struct GpuOffscreenTarget<'a> {
     bind_group: wgpu::BindGroup,
     vertex_buffer: wgpu::Buffer,
     vertex_capacity: u64,
+    // Retain CPU-side upload storage between frames to avoid repeated allocations.
+    vertex_staging: Vec<u8>,
     width: u32,
     height: u32,
 }
@@ -502,6 +504,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             bind_group,
             vertex_buffer,
             vertex_capacity,
+            vertex_staging: Vec::new(),
             width,
             height,
         })
@@ -598,8 +601,8 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                     requested_bytes: required_bytes,
                     limit_bytes: max_buffer_size.min(usize::MAX as u64),
                 })?;
-            let mut vertex_bytes = Vec::new();
-            vertex_bytes
+            self.vertex_staging.clear();
+            self.vertex_staging
                 .try_reserve_exact(vertex_capacity)
                 .map_err(|_| GpuRenderError::AllocationFailed {
                     requested_bytes: vertex_capacity,
@@ -628,7 +631,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                         color.blue,
                         color.alpha,
                     ] {
-                        vertex_bytes.extend_from_slice(&value.to_ne_bytes());
+                        self.vertex_staging.extend_from_slice(&value.to_ne_bytes());
                     }
                 }
             }
@@ -648,7 +651,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             }
             self.context
                 ._queue
-                .write_buffer(&self.vertex_buffer, 0, &vertex_bytes);
+                .write_buffer(&self.vertex_buffer, 0, &self.vertex_staging);
         }
 
         let mut encoder =
