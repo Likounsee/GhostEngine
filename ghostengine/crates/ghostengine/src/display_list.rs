@@ -3057,14 +3057,14 @@ fn gpu_flush_gradient_run(
         return Ok(());
     }
     if output.len() == output.capacity() {
-        output.try_reserve(1).map_err(|_| {
-            crate::gpu::GpuRenderError::AllocationFailed {
+        output
+            .try_reserve(1)
+            .map_err(|_| crate::gpu::GpuRenderError::AllocationFailed {
                 requested_bytes: output
                     .len()
                     .saturating_add(1)
                     .saturating_mul(core::mem::size_of::<crate::gpu::GpuRectInstance>()),
-            }
-        })?;
+            })?;
     }
     output.push(crate::gpu::GpuRectInstance::new(
         crate::gpu::GpuRect::new(start_x as f32, y as f32, width as f32, 1.0),
