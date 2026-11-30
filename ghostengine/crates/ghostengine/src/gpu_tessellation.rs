@@ -50,6 +50,17 @@ impl Edge {
 }
 
 fn intersection_y(first: Edge, second: Edge) -> Option<f64> {
+    // Reject non-overlapping edge bounds before doing intersection arithmetic.
+    // Complex paths often contain many edges whose bounding boxes are disjoint;
+    // this keeps the quadratic candidate scan substantially cheaper in practice.
+    if first.y1 <= second.y0
+        || second.y1 <= first.y0
+        || first.x0.max(first.x1) <= second.x0.min(second.x1)
+        || second.x0.max(second.x1) <= first.x0.min(first.x1)
+    {
+        return None;
+    }
+
     let ax = first.x1 - first.x0;
     let ay = first.y1 - first.y0;
     let bx = second.x1 - second.x0;
@@ -100,6 +111,39 @@ pub(crate) struct TessellationScratch {
 }
 
 impl TessellationScratch {
+    /// Returns the logical heap capacity retained by this scratch workspace.
+    #[must_use]
+    pub(crate) fn allocated_bytes(&self) -> usize {
+        self.edges
+            .capacity()
+            .saturating_mul(core::mem::size_of::<Edge>())
+            .saturating_add(
+                self.y_events
+                    .capacity()
+                    .saturating_mul(core::mem::size_of::<f64>()),
+            )
+            .saturating_add(
+                self.active
+                    .capacity()
+                    .saturating_mul(core::mem::size_of::<(f64, usize, i32)>()),
+            )
+            .saturating_add(
+                self.spans
+                    .capacity()
+                    .saturating_mul(core::mem::size_of::<(usize, usize)>()),
+            )
+            .saturating_add(
+                self.mesh
+                    .capacity()
+                    .saturating_mul(core::mem::size_of::<[Vector; 3]>()),
+            )
+    }
+
+    /// Drops all retained allocations.
+    pub(crate) fn release(&mut self) {
+        *self = Self::default();
+    }
+
     /// Tessellates into reusable scratch storage and returns the resulting mesh.
     pub(crate) fn tessellate(
         &mut self,
@@ -256,6 +300,26 @@ mod tests {
         let triangles = tessellate(&path, FillRule::EvenOdd);
         assert_eq!(triangles.len(), 2);
         assert!((area(&triangles) - 48.0).abs() < 1.0e-6);
+    }
+
+    #[test]
+    fn intersection_bounds_reject_disjoint_edges() {
+        let first = Edge::new(Vector::new(0.0, 0.0), Vector::new(4.0, 8.0)).unwrap();
+        let disjoint_x = Edge::new(Vector::new(8.0, 0.0), Vector::new(12.0, 8.0)).unwrap();
+        let disjoint_y = Edge::new(Vector::new(0.0, 10.0), Vector::new(4.0, 18.0)).unwrap();
+        assert_eq!(intersection_y(first, disjoint_x), None);
+        assert_eq!(intersection_y(first, disjoint_y), None);
+    }
+
+    #[test]
+    fn scratch_reports_and_releases_retained_capacity() {
+        let path = geometry(&[(&[(0.0, 0.0), (12.0, 0.0), (12.0, 8.0), (0.0, 8.0)], true)]);
+        let mut scratch = TessellationScratch::default();
+        assert!(scratch.allocated_bytes() == 0);
+        scratch.tessellate(&path, FillRule::EvenOdd);
+        assert!(scratch.allocated_bytes() > 0);
+        scratch.release();
+        assert_eq!(scratch.allocated_bytes(), 0);
     }
 
     #[test]
