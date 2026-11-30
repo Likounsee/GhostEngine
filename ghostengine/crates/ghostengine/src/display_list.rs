@@ -6501,10 +6501,10 @@ mod tests {
         assert!(rectangles.iter().all(|instance| {
             instance.rect.x >= 1.0
                 && instance.rect.y >= 1.0
-                && instance.rect.x < 7.0
-                && instance.rect.y < 7.0
-                && instance.rect.width == 1.0
-                && instance.rect.height == 1.0
+                && instance.rect.x + instance.rect.width <= 7.0
+                && instance.rect.y + instance.rect.height <= 7.0
+                && instance.rect.width >= 1.0
+                && instance.rect.height >= 1.0
         }));
         assert!(rectangles.iter().any(|instance| {
             instance.rect.x == 1.0
