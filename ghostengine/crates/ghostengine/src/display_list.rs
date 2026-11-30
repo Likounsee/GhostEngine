@@ -2587,6 +2587,7 @@ fn gpu_append_path_scanlines(
 
     // Merge identical spans on adjacent rows so large path interiors become
     // taller GPU instances instead of one rectangle per scanline.
+    type ActiveSpan = (u32, u32, usize);
     let active_spans = &mut scratch.active_spans;
     let next_spans = &mut scratch.next_spans;
     active_spans.clear();
@@ -2596,7 +2597,7 @@ fn gpu_append_path_scanlines(
         let sample_y = f64::from(y) + 0.5;
         intersections.clear();
         spans.clear();
-        for &(edge_min_y, edge_max_y, min_x, slope, winding) in &edges {
+        for &(edge_min_y, edge_max_y, min_x, slope, winding) in edges.iter() {
             if edge_min_y <= sample_y && sample_y < edge_max_y {
                 intersections.push((min_x + (sample_y - edge_min_y) * slope, winding));
             }
@@ -2636,7 +2637,7 @@ fn gpu_append_path_scanlines(
 
         next_spans.clear();
         let mut active_index = 0_usize;
-        for &(span_left, span_right) in &spans {
+        for &(span_left, span_right) in spans.iter() {
             let left = ((span_left - 0.5).ceil().max(f64::from(clip.x))) as u32;
             let right = ((span_right - 0.5).ceil().max(f64::from(clip.x))) as u32;
             let left = left.min(clip_right);
@@ -2689,7 +2690,7 @@ fn gpu_append_path_scanlines(
                 next_spans.push((left, right, output_index));
             }
         }
-        core::mem::swap(&mut active_spans, &mut next_spans);
+        core::mem::swap(active_spans, next_spans);
     }
     Ok(())
 }
