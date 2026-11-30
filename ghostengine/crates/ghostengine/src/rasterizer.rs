@@ -999,6 +999,14 @@ impl Gradient {
             sample_gradient_stops(&self.stops, position)
         }
     }
+
+    /// Shares the immutable lookup table with the native GPU gradient path.
+    /// Gradients with duplicate stop positions intentionally return None so
+    /// their exact hard-edge semantics continue through the CPU fallback.
+    #[cfg(feature = "gpu-wgpu")]
+    pub(crate) fn gpu_lookup_table(&self) -> Option<Arc<[Color]>> {
+        self.lookup.clone()
+    }
 }
 
 fn sample_gradient_stops(stops: &[GradientStop], position: f32) -> Color {
