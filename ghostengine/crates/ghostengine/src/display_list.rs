@@ -1948,6 +1948,7 @@ impl DisplayList {
         rectangles: &mut Vec<crate::gpu::GpuRectInstance>,
         triangles: &mut Vec<crate::gpu::GpuTriangle>,
         textures: &mut Vec<crate::gpu::GpuTextureDraw>,
+        gradients: &mut Vec<crate::gpu::GpuGradientDraw>,
         batches: &mut Vec<crate::gpu::GpuDisplayListBatch>,
         tessellation_scratch: &mut crate::gpu_tessellation::TessellationScratch,
         antialias_scratch: &mut GpuAntialiasScratch,
@@ -1955,6 +1956,7 @@ impl DisplayList {
         rectangles.clear();
         triangles.clear();
         textures.clear();
+        gradients.clear();
         batches.clear();
         let target_bounds = Rect::new(0, 0, width, height);
         let mut clear_color = Color::TRANSPARENT;
@@ -1963,12 +1965,14 @@ impl DisplayList {
             let rectangle_start = rectangles.len();
             let triangle_start = triangles.len();
             let texture_start = textures.len();
+            let gradient_start = gradients.len();
             match command {
                 Command::Clear(color) => {
                     clear_color = *color;
                     rectangles.clear();
                     triangles.clear();
                     textures.clear();
+                    gradients.clear();
                     batches.clear();
                 }
                 Command::Line {
@@ -2325,25 +2329,41 @@ impl DisplayList {
                     let dx = end.x - start.x;
                     let dy = end.y - start.y;
                     let length_squared = dx * dx + dy * dy;
-                    gpu_append_gradient_pixels(
-                        *rect,
-                        *transform,
-                        effective_clip,
-                        width,
-                        height,
-                        |point| {
-                            let position = if length_squared <= f32::EPSILON {
-                                0.0
-                            } else {
-                                (((point.x - start.x) * dx + (point.y - start.y) * dy)
-                                    / length_squared)
-                                    .clamp(0.0, 1.0)
-                            };
-                            Some(gradient.sample_raster(position))
-                        },
-                        rectangles,
-                        antialias_scratch,
-                    )?;
+                    let native = dx.is_finite()
+                        && dy.is_finite()
+                        && length_squared.is_finite()
+                        && gpu_append_gradient_draw(
+                            *rect,
+                            *transform,
+                            effective_clip,
+                            width,
+                            height,
+                            [start.x, start.y, end.x, end.y],
+                            crate::gpu::GpuGradientKind::Linear,
+                            gradient,
+                            gradients,
+                        )?;
+                    if !native {
+                        gpu_append_gradient_pixels(
+                            *rect,
+                            *transform,
+                            effective_clip,
+                            width,
+                            height,
+                            |point| {
+                                let position = if length_squared <= f32::EPSILON {
+                                    0.0
+                                } else {
+                                    (((point.x - start.x) * dx + (point.y - start.y) * dy)
+                                        / length_squared)
+                                        .clamp(0.0, 1.0)
+                                };
+                                Some(gradient.sample_raster(position))
+                            },
+                            rectangles,
+                            antialias_scratch,
+                        )?;
+                    }
                 }
                 Command::RadialGradient {
                     rect,
@@ -2360,22 +2380,38 @@ impl DisplayList {
                         continue;
                     };
                     let radius_squared = *radius * *radius;
-                    gpu_append_gradient_pixels(
-                        *rect,
-                        *transform,
-                        effective_clip,
-                        width,
-                        height,
-                        |point| {
-                            let dx = point.x - center.x;
-                            let dy = point.y - center.y;
-                            Some(gradient.sample_radial_raster(
-                                (dx * dx + dy * dy) / radius_squared,
-                            ))
-                        },
-                        rectangles,
-                        antialias_scratch,
-                    )?;
+                    let native = radius_squared.is_finite()
+                        && center.x.is_finite()
+                        && center.y.is_finite()
+                        && gpu_append_gradient_draw(
+                            *rect,
+                            *transform,
+                            effective_clip,
+                            width,
+                            height,
+                            [center.x, center.y, *radius, 0.0],
+                            crate::gpu::GpuGradientKind::Radial,
+                            gradient,
+                            gradients,
+                        )?;
+                    if !native {
+                        gpu_append_gradient_pixels(
+                            *rect,
+                            *transform,
+                            effective_clip,
+                            width,
+                            height,
+                            |point| {
+                                let dx = point.x - center.x;
+                                let dy = point.y - center.y;
+                                Some(gradient.sample_radial_raster(
+                                    (dx * dx + dy * dy) / radius_squared,
+                                ))
+                            },
+                            rectangles,
+                            antialias_scratch,
+                        )?;
+                    }
                 }
                 Command::ConicGradient {
                     rect,
@@ -2391,20 +2427,37 @@ impl DisplayList {
                     let Some(effective_clip) = clip.intersection(target_bounds) else {
                         continue;
                     };
-                    gpu_append_gradient_pixels(
-                        *rect,
-                        *transform,
-                        effective_clip,
-                        width,
-                        height,
-                        |point| {
-                            const TAU: f32 = core::f32::consts::TAU;
-                            let angle = (point.y - center.y).atan2(point.x - center.x);
-                            Some(gradient.sample_raster((angle - start_angle).rem_euclid(TAU) / TAU))
-                        },
-                        rectangles,
-                        antialias_scratch,
-                    )?;
+                    let native = center.x.is_finite()
+                        && center.y.is_finite()
+                        && gpu_append_gradient_draw(
+                            *rect,
+                            *transform,
+                            effective_clip,
+                            width,
+                            height,
+                            [center.x, center.y, *start_angle, 0.0],
+                            crate::gpu::GpuGradientKind::Conic,
+                            gradient,
+                            gradients,
+                        )?;
+                    if !native {
+                        gpu_append_gradient_pixels(
+                            *rect,
+                            *transform,
+                            effective_clip,
+                            width,
+                            height,
+                            |point| {
+                                const TAU: f32 = core::f32::consts::TAU;
+                                let angle = (point.y - center.y).atan2(point.x - center.x);
+                                Some(gradient.sample_raster(
+                                    (angle - start_angle).rem_euclid(TAU) / TAU,
+                                ))
+                            },
+                            rectangles,
+                            antialias_scratch,
+                        )?;
+                    }
                 }
                 Command::StrokePath {
                     geometry,
@@ -2450,6 +2503,13 @@ impl DisplayList {
                 crate::gpu::GpuDisplayListBatch::Textures {
                     start: texture_start,
                     count: textures.len().saturating_sub(texture_start),
+                },
+            )?;
+            gpu_record_display_list_batch(
+                batches,
+                crate::gpu::GpuDisplayListBatch::Gradients {
+                    start: gradient_start,
+                    count: gradients.len().saturating_sub(gradient_start),
                 },
             )?;
         }
@@ -3152,6 +3212,70 @@ fn gpu_append_stroke_path(
 }
 
 #[cfg(feature = "gpu-wgpu")]
+fn gpu_append_gradient_draw(
+    rect: Rect,
+    transform: Transform2D,
+    clip: Rect,
+    width: u32,
+    height: u32,
+    params: [f32; 4],
+    kind: crate::gpu::GpuGradientKind,
+    gradient: &Gradient,
+    output: &mut Vec<crate::gpu::GpuGradientDraw>,
+) -> Result<bool, crate::gpu::GpuRenderError> {
+    let Some(lookup) = gradient.gpu_lookup_table() else {
+        return Ok(false);
+    };
+    if rect.width == 0 || rect.height == 0 || !params.iter().all(|value| value.is_finite()) {
+        return Ok(false);
+    }
+    let Some(inverse) = transform.inverse() else {
+        return Ok(false);
+    };
+    let left_local = rect.x as f32;
+    let top_local = rect.y as f32;
+    let right_local = rect.x.saturating_add(rect.width) as f32;
+    let bottom_local = rect.y.saturating_add(rect.height) as f32;
+    let corners = [
+        transform.transform_point(crate::Vector::new(left_local, top_local)),
+        transform.transform_point(crate::Vector::new(right_local, top_local)),
+        transform.transform_point(crate::Vector::new(right_local, bottom_local)),
+        transform.transform_point(crate::Vector::new(left_local, bottom_local)),
+    ];
+    if corners.iter().any(|point| !point.x.is_finite() || !point.y.is_finite()) {
+        return Ok(false);
+    }
+    let min_x = corners.iter().map(|point| point.x).fold(f32::INFINITY, f32::min);
+    let min_y = corners.iter().map(|point| point.y).fold(f32::INFINITY, f32::min);
+    let max_x = corners.iter().map(|point| point.x).fold(f32::NEG_INFINITY, f32::max);
+    let max_y = corners.iter().map(|point| point.y).fold(f32::NEG_INFINITY, f32::max);
+    let clip_right = clip.x.saturating_add(clip.width).min(width);
+    let clip_bottom = clip.y.saturating_add(clip.height).min(height);
+    let left = min_x.floor().max(clip.x as f32).min(clip_right as f32);
+    let top = min_y.floor().max(clip.y as f32).min(clip_bottom as f32);
+    let right = max_x.ceil().max(clip.x as f32).min(clip_right as f32);
+    let bottom = max_y.ceil().max(clip.y as f32).min(clip_bottom as f32);
+    if right <= left || bottom <= top {
+        return Ok(true);
+    }
+    if output.len() == output.capacity() {
+        output.try_reserve(1).map_err(|_| crate::gpu::GpuRenderError::AllocationFailed {
+            requested_bytes: output.len().saturating_add(1)
+                .saturating_mul(core::mem::size_of::<crate::gpu::GpuGradientDraw>()),
+        })?;
+    }
+    output.push(crate::gpu::GpuGradientDraw {
+        destination: crate::gpu::GpuRect::new(left, top, right - left, bottom - top),
+        inverse_transform: inverse,
+        local_rect: [left_local, top_local, rect.width as f32, rect.height as f32],
+        params,
+        kind,
+        lookup,
+    });
+    Ok(true)
+}
+
+#[cfg(feature = "gpu-wgpu")]
 fn gpu_flush_gradient_run(
     output: &mut Vec<crate::gpu::GpuRectInstance>,
     active_runs: &[(u32, u32, Color, usize)],
@@ -3561,7 +3685,9 @@ fn gpu_record_display_list_batch(
 ) -> Result<(), crate::gpu::GpuRenderError> {
     match batch {
         crate::gpu::GpuDisplayListBatch::Rectangles { count: 0, .. }
-        | crate::gpu::GpuDisplayListBatch::Triangles { count: 0, .. } => return Ok(()),
+        | crate::gpu::GpuDisplayListBatch::Triangles { count: 0, .. }
+        | crate::gpu::GpuDisplayListBatch::Textures { count: 0, .. }
+        | crate::gpu::GpuDisplayListBatch::Gradients { count: 0, .. } => return Ok(()),
         _ => {}
     }
     if let Some(previous) = batches.last_mut() {
@@ -3597,6 +3723,20 @@ fn gpu_record_display_list_batch(
             (
                 crate::gpu::GpuDisplayListBatch::Textures { start, count },
                 crate::gpu::GpuDisplayListBatch::Textures {
+                    start: next_start,
+                    count: next_count,
+                },
+            ) if start.saturating_add(*count) == next_start => {
+                *count = count.checked_add(next_count).ok_or(
+                    crate::gpu::GpuRenderError::AllocationFailed {
+                        requested_bytes: usize::MAX,
+                    },
+                )?;
+                return Ok(());
+            }
+            (
+                crate::gpu::GpuDisplayListBatch::Gradients { start, count },
+                crate::gpu::GpuDisplayListBatch::Gradients {
                     start: next_start,
                     count: next_count,
                 },
