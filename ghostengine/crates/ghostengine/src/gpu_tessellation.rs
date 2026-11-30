@@ -208,7 +208,10 @@ impl TessellationScratch {
                 }
             }
         }
-        self.y_events.sort_by(f64::total_cmp);
+        // Equal event order has no semantic meaning: duplicate Y values
+        // are collapsed immediately, so an unstable in-place sort avoids the
+        // temporary allocation used by the stable slice sort.
+        self.y_events.sort_unstable_by(f64::total_cmp);
         self.y_events.dedup_by(|left, right| *left == *right);
 
         for band_index in 0..self.y_events.len().saturating_sub(1) {
@@ -224,8 +227,10 @@ impl TessellationScratch {
                     self.active.push((edge.x_at(middle), index, edge.winding));
                 }
             }
+            // Equal-X crossings are grouped by the fill-rule sweep below;
+            // their relative order is irrelevant, so keep this hot sort in-place.
             self.active
-                .sort_by(|left, right| left.0.total_cmp(&right.0));
+                .sort_unstable_by(|left, right| left.0.total_cmp(&right.0));
 
             self.spans.clear();
             match fill_rule {
