@@ -521,6 +521,31 @@ fn texture_run_end(textures: &[GpuTextureDraw], start: usize, end: usize) -> usi
     run_end
 }
 
+fn display_list_draw_call_count(
+    textures: &[GpuTextureDraw],
+    batches: &[GpuDisplayListBatch],
+) -> u64 {
+    let mut draw_calls = 0_u64;
+    for batch in batches {
+        match *batch {
+            GpuDisplayListBatch::Rectangles { .. }
+            | GpuDisplayListBatch::Triangles { .. }
+            | GpuDisplayListBatch::Gradients { .. } => {
+                draw_calls = draw_calls.saturating_add(1);
+            }
+            GpuDisplayListBatch::Textures { start, count } => {
+                let end = start + count;
+                let mut index = start;
+                while index < end {
+                    index = texture_run_end(textures, index, end);
+                    draw_calls = draw_calls.saturating_add(1);
+                }
+            }
+        }
+    }
+    draw_calls
+}
+
 fn validate_display_list_batches(
     rectangles_len: usize,
     triangles_len: usize,
@@ -2070,22 +2095,7 @@ struct VertexOutput {
             }
         }
         self.context._queue.submit(Some(encoder.finish()));
-        let mut draw_calls = 0_u64;
-        for batch in batches {
-            match *batch {
-                GpuDisplayListBatch::Rectangles { .. }
-                | GpuDisplayListBatch::Triangles { .. }
-                | GpuDisplayListBatch::Gradients { .. } => draw_calls = draw_calls.saturating_add(1),
-                GpuDisplayListBatch::Textures { start, count } => {
-                    let end = start + count;
-                    let mut index = start;
-                    while index < end {
-                        index = texture_run_end(textures, index, end);
-                        draw_calls = draw_calls.saturating_add(1);
-                    }
-                }
-            }
-        }
+        let draw_calls = display_list_draw_call_count(textures, batches);
         self.last_display_list_stats = GpuFrameStats {
             rectangle_instances: rectangles.len() as u64,
             triangles: triangles.len() as u64,
@@ -3156,6 +3166,36 @@ mod tests {
         assert_eq!(texture_run_end(&draws, 0, draws.len()), 2);
         assert_eq!(texture_run_end(&draws, 2, draws.len()), 3);
         assert_eq!(texture_run_end(&draws, 3, draws.len()), 4);
+    }
+
+    #[test]
+    fn display_list_draw_call_count_accounts_for_adjacent_texture_runs() {
+        use super::{display_list_draw_call_count, GpuDisplayListBatch as Batch, GpuRect, GpuTextureDraw};
+        use crate::{Color, Texture, TextureFilter};
+        use std::sync::Arc;
+
+        let texture = Arc::new(Texture::try_from_pixels(1, 1, &[Color::WHITE]).unwrap());
+        let other = Arc::new(Texture::try_from_pixels(1, 1, &[Color::BLACK]).unwrap());
+        let make_draw = |texture: Arc<Texture>, filter| GpuTextureDraw {
+            texture,
+            source: [0.0, 0.0, 1.0, 1.0],
+            destination: GpuRect::new(0.0, 0.0, 1.0, 1.0),
+            filter,
+        };
+        let textures = [
+            make_draw(Arc::clone(&texture), TextureFilter::Nearest),
+            make_draw(texture, TextureFilter::Nearest),
+            make_draw(other, TextureFilter::Nearest),
+        ];
+        let batches = [
+            Batch::Rectangles { start: 0, count: 2 },
+            Batch::Textures { start: 0, count: 3 },
+            Batch::Triangles { start: 0, count: 1 },
+            Batch::Gradients { start: 0, count: 1 },
+        ];
+
+        // One rectangle draw, two texture runs, one triangle draw and one gradient draw.
+        assert_eq!(display_list_draw_call_count(&textures, &batches), 5);
     }
 
     #[test]
