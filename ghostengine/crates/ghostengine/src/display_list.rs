@@ -2983,6 +2983,7 @@ fn gpu_append_antialiased_path(
     // Merge identical horizontal coverage runs on consecutive rows into
     // taller rectangles. This keeps large flat interiors compact in the GPU
     // batch while preserving per-pixel alpha transitions along curved edges.
+    type ActiveRun = (usize, usize, u8, usize);
     scratch.active_runs.clear();
     scratch.next_runs.clear();
     let active_runs = &mut scratch.active_runs;
