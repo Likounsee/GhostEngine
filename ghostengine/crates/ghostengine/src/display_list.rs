@@ -1944,12 +1944,15 @@ impl DisplayList {
         width: u32,
         height: u32,
         rectangles: &mut Vec<crate::gpu::GpuRectInstance>,
+        antialias_scratch: &mut GpuAntialiasScratch,
     ) -> Result<crate::gpu::GpuColor, crate::gpu::GpuRenderError>
     {
         rectangles.clear();
         let target_bounds = Rect::new(0, 0, width, height);
         let mut clear_color = Color::TRANSPARENT;
-        let mut antialias_scratch = GpuAntialiasScratch::default();
+        antialias_scratch.coverage_rectangles.clear();
+        antialias_scratch.active_runs.clear();
+        antialias_scratch.next_runs.clear();
 
         for command in &self.commands {
             match command {
@@ -2119,6 +2122,19 @@ impl DisplayList {
         }
 
         Ok(crate::gpu::GpuColor::from(clear_color))
+    }
+
+    #[cfg(all(feature = "gpu-wgpu", test))]
+    pub(crate) fn gpu_rect_instances(
+        &self,
+        width: u32,
+        height: u32,
+    ) -> Result<(crate::gpu::GpuColor, Vec<crate::gpu::GpuRectInstance>), crate::gpu::GpuRenderError>
+    {
+        let mut rectangles = Vec::new();
+        let mut scratch = GpuAntialiasScratch::default();
+        let clear = self.gpu_rect_instances_into(width, height, &mut rectangles, &mut scratch)?;
+        Ok((clear, rectangles))
     }
 
     #[cfg(feature = "gpu-wgpu")]
