@@ -1392,10 +1392,7 @@ mod tests {
             super::GpuDisplayListBatch::Rectangles { start: 2, count: 3 },
             super::GpuDisplayListBatch::Triangles { start: 1, count: 2 },
         ];
-        assert_eq!(
-            super::validate_display_list_batches(5, 3, &batches),
-            Ok(())
-        );
+        assert_eq!(super::validate_display_list_batches(5, 3, &batches), Ok(()));
     }
 
     #[test]
