@@ -559,6 +559,43 @@ fn validate_display_list_batches(
     Ok(())
 }
 
+const GPU_MSAA_SAMPLE_COUNT: u32 = 4;
+
+fn select_msaa_sample_count(flags: wgpu::TextureFormatFeatureFlags) -> u32 {
+    if flags.contains(wgpu::TextureFormatFeatureFlags::MULTISAMPLE_X4) {
+        GPU_MSAA_SAMPLE_COUNT
+    } else {
+        1
+    }
+}
+
+fn create_multisample_attachment(
+    context: &GpuContext,
+    width: u32,
+    height: u32,
+    sample_count: u32,
+) -> Option<(wgpu::Texture, wgpu::TextureView)> {
+    if sample_count <= 1 {
+        return None;
+    }
+    let texture = context._device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("GhostEngine 4x multisample 2D attachment"),
+        size: wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        view_formats: &[],
+    });
+    let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+    Some((texture, view))
+}
+
 fn validate_target_dimensions(width: u32, height: u32, limit: u32) -> Result<(), GpuRenderError> {
     if width == 0 || height == 0 {
         return Err(GpuRenderError::InvalidDimensions { width, height });
@@ -590,6 +627,9 @@ pub struct GpuOffscreenTarget<'a> {
     context: &'a GpuContext,
     _texture: wgpu::Texture,
     view: wgpu::TextureView,
+    _multisample_texture: Option<wgpu::Texture>,
+    multisample_view: Option<wgpu::TextureView>,
+    sample_count: u32,
     pipeline: wgpu::RenderPipeline,
     triangle_pipeline: wgpu::RenderPipeline,
     texture_pipeline: wgpu::RenderPipeline,
@@ -668,6 +708,18 @@ impl<'a> GpuOffscreenTarget<'a> {
             view_formats: &[],
         });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let sample_count = select_msaa_sample_count(
+            context
+                ._adapter
+                .get_texture_format_features(wgpu::TextureFormat::Rgba8Unorm)
+                .flags,
+        );
+        let multisample_attachment =
+            create_multisample_attachment(context, width, height, sample_count);
+        let (multisample_texture, multisample_view) = match multisample_attachment {
+            Some((texture, view)) => (Some(texture), Some(view)),
+            None => (None, None),
+        };
 
         let shader = context
             ._device
@@ -818,7 +870,10 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                     conservative: false,
                 },
                 depth_stencil: None,
-                multisample: wgpu::MultisampleState::default(),
+                multisample: wgpu::MultisampleState {
+                    count: sample_count,
+                    ..Default::default()
+                },
                 multiview: None,
                 cache: None,
             });
@@ -904,7 +959,10 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                         conservative: false,
                     },
                     depth_stencil: None,
-                    multisample: wgpu::MultisampleState::default(),
+                    multisample: wgpu::MultisampleState {
+                    count: sample_count,
+                    ..Default::default()
+                },
                     multiview: None,
                     cache: None,
                 });
@@ -998,7 +1056,10 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
                     conservative: false,
                 },
                 depth_stencil: None,
-                multisample: wgpu::MultisampleState::default(),
+                multisample: wgpu::MultisampleState {
+                    count: sample_count,
+                    ..Default::default()
+                },
                 multiview: None,
                 cache: None,
             },
@@ -1165,7 +1226,10 @@ struct VertexOutput {
                     conservative: false,
                 },
                 depth_stencil: None,
-                multisample: wgpu::MultisampleState::default(),
+                multisample: wgpu::MultisampleState {
+                    count: sample_count,
+                    ..Default::default()
+                },
                 multiview: None,
                 cache: None,
             },
@@ -1197,6 +1261,9 @@ struct VertexOutput {
             context,
             _texture: texture,
             view,
+            _multisample_texture: multisample_texture,
+            multisample_view,
+            sample_count,
             pipeline,
             triangle_pipeline,
             texture_pipeline,
@@ -1828,8 +1895,8 @@ struct VertexOutput {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("GhostEngine ordered mixed 2D display-list pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &self.view,
-                    resolve_target: None,
+                    view: self.multisample_view.as_ref().unwrap_or(&self.view),
+                    resolve_target: (self.sample_count > 1).then_some(&self.view),
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color {
                             r: f64::from(clear_color.red),
@@ -2190,8 +2257,8 @@ struct VertexOutput {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("GhostEngine native GPU texture pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &self.view,
-                    resolve_target: None,
+                    view: self.multisample_view.as_ref().unwrap_or(&self.view),
+                    resolve_target: (self.sample_count > 1).then_some(&self.view),
                     ops: wgpu::Operations { load, store: wgpu::StoreOp::Store },
                 })],
                 depth_stencil_attachment: None,
@@ -2287,7 +2354,8 @@ struct VertexOutput {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("GhostEngine batched texture regions pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &self.view, resolve_target: None,
+                    view: self.multisample_view.as_ref().unwrap_or(&self.view),
+                    resolve_target: (self.sample_count > 1).then_some(&self.view),
                     ops: wgpu::Operations { load, store: wgpu::StoreOp::Store },
                 })],
                 depth_stencil_attachment: None, timestamp_writes: None, occlusion_query_set: None,
@@ -2420,8 +2488,8 @@ struct VertexOutput {
             let _pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("GhostEngine target clear pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &self.view,
-                    resolve_target: None,
+                    view: self.multisample_view.as_ref().unwrap_or(&self.view),
+                    resolve_target: (self.sample_count > 1).then_some(&self.view),
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color {
                             r: f64::from(color.red),
@@ -2593,8 +2661,8 @@ struct VertexOutput {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("GhostEngine 2D triangle pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &self.view,
-                    resolve_target: None,
+                    view: self.multisample_view.as_ref().unwrap_or(&self.view),
+                    resolve_target: (self.sample_count > 1).then_some(&self.view),
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color {
                             r: f64::from(clear_color.red),
@@ -2654,6 +2722,12 @@ struct VertexOutput {
                 view_formats: &[],
             });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let multisample_attachment =
+            create_multisample_attachment(self.context, width, height, self.sample_count);
+        let (multisample_texture, multisample_view) = match multisample_attachment {
+            Some((texture, view)) => (Some(texture), Some(view)),
+            None => (None, None),
+        };
         let viewport_bytes = viewport_uniform_bytes(width, height);
         self.context
             ._queue
@@ -2661,6 +2735,8 @@ struct VertexOutput {
 
         self._texture = texture;
         self.view = view;
+        self._multisample_texture = multisample_texture;
+        self.multisample_view = multisample_view;
         self.width = width;
         self.height = height;
         Ok(())
@@ -2670,6 +2746,16 @@ struct VertexOutput {
     #[must_use]
     pub const fn size(&self) -> (u32, u32) {
         (self.width, self.height)
+    }
+
+    /// Returns the active rasterization sample count (4 when supported, otherwise 1).
+    ///
+    /// Four-sample multisampling is selected only when the adapter advertises
+    /// support for the target format. All existing rendering APIs share the
+    /// same attachment and automatically resolve into the regular target.
+    #[must_use]
+    pub const fn antialiasing_sample_count(&self) -> u32 {
+        self.sample_count
     }
 
     /// Clears the target and draws one solid rectangle on the GPU.
@@ -2789,8 +2875,8 @@ struct VertexOutput {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("GhostEngine 2D rectangle pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &self.view,
-                    resolve_target: None,
+                    view: self.multisample_view.as_ref().unwrap_or(&self.view),
+                    resolve_target: (self.sample_count > 1).then_some(&self.view),
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color {
                             r: f64::from(clear_color.red),
