@@ -1945,6 +1945,7 @@ impl DisplayList {
         &self,
         width: u32,
         height: u32,
+        gpu_multisampling: bool,
         rectangles: &mut Vec<crate::gpu::GpuRectInstance>,
         triangles: &mut Vec<crate::gpu::GpuTriangle>,
         textures: &mut Vec<crate::gpu::GpuTextureDraw>,
@@ -1980,7 +1981,13 @@ impl DisplayList {
                         geometry,
                         fill_rule,
                         ..
-                    } if matches!(fill_rule, PathFillRule::EvenOdd | PathFillRule::NonZero) => {
+                    } if matches!(fill_rule, PathFillRule::EvenOdd | PathFillRule::NonZero)
+                        || (gpu_multisampling
+                            && matches!(
+                                fill_rule,
+                                PathFillRule::EvenOddAntialiased
+                                    | PathFillRule::NonZeroAntialiased
+                            )) => {
                         let points = geometry.subpaths.iter().fold(0_usize, |total, path| {
                             total.saturating_add(path.points.len())
                         });
@@ -2235,7 +2242,10 @@ impl DisplayList {
                     if matches!(
                         fill_rule,
                         PathFillRule::EvenOddAntialiased | PathFillRule::NonZeroAntialiased
-                    ) {
+                    ) && !gpu_multisampling
+                    {
+                        // Preserve the established CPU coverage path when the
+                        // adapter cannot multisample this target format.
                         gpu_append_antialiased_path(
                             geometry,
                             *fill_rule,
@@ -2246,6 +2256,47 @@ impl DisplayList {
                             rectangles,
                             antialias_scratch,
                         )?;
+                    } else if matches!(
+                        fill_rule,
+                        PathFillRule::EvenOddAntialiased | PathFillRule::NonZeroAntialiased
+                    ) {
+                        // 4x MSAA computes edge coverage during GPU rasterization.
+                        // Keep the original fill-rule tessellation and clipping;
+                        // only the coverage implementation changes.
+                        let rule = match fill_rule {
+                            PathFillRule::EvenOdd | PathFillRule::EvenOddAntialiased => {
+                                crate::gpu_tessellation::FillRule::EvenOdd
+                            }
+                            PathFillRule::NonZero | PathFillRule::NonZeroAntialiased => {
+                                crate::gpu_tessellation::FillRule::NonZero
+                            }
+                        };
+                        let mesh = tessellation_scratch.tessellate(geometry, rule);
+                        if effective_clip == target_bounds {
+                            triangles.try_reserve(mesh.len()).map_err(|_| {
+                                crate::gpu::GpuRenderError::AllocationFailed {
+                                    requested_bytes: triangles
+                                        .len()
+                                        .saturating_add(mesh.len())
+                                        .saturating_mul(core::mem::size_of::<
+                                            crate::gpu::GpuTriangle,
+                                        >()),
+                                }
+                            })?;
+                            triangles.extend(mesh.iter().copied().map(|points| {
+                                crate::gpu::GpuTriangle::new(
+                                    points,
+                                    crate::gpu::GpuColor::from(*color),
+                                )
+                            }));
+                        } else {
+                            gpu_append_clipped_mesh_triangles(
+                                mesh,
+                                effective_clip,
+                                crate::gpu::GpuColor::from(*color),
+                                triangles,
+                            )?;
+                        }
                     } else if let Some(rect) = gpu_axis_aligned_quad(geometry) {
                         let left = rect.x.max(effective_clip.x as f32);
                         let top = rect.y.max(effective_clip.y as f32);
@@ -8863,6 +8914,7 @@ mod tests {
         list.gpu_mixed_batches_into(
             8,
             8,
+            false,
             &mut rectangles,
             &mut triangles,
             &mut textures,
@@ -8911,6 +8963,7 @@ mod tests {
         list.gpu_mixed_batches_into(
             8,
             8,
+            false,
             &mut rectangles,
             &mut triangles,
             &mut textures,
@@ -9066,6 +9119,7 @@ mod tests {
         list.gpu_mixed_batches_into(
             8,
             8,
+            false,
             &mut rectangles,
             &mut triangles,
             &mut textures,
@@ -9150,6 +9204,7 @@ mod tests {
         list.gpu_mixed_batches_into(
             8,
             8,
+            false,
             &mut rectangles,
             &mut triangles,
             &mut textures,
@@ -9199,6 +9254,7 @@ mod tests {
         list.gpu_mixed_batches_into(
             8,
             8,
+            false,
             &mut rectangles,
             &mut triangles,
             &mut textures,
@@ -9255,6 +9311,7 @@ mod tests {
         list.gpu_mixed_batches_into(
             16,
             16,
+            false,
             &mut rectangles,
             &mut triangles,
             &mut textures,
@@ -9290,6 +9347,7 @@ mod tests {
         list.gpu_mixed_batches_into(
             16,
             16,
+            false,
             &mut rectangles,
             &mut triangles,
             &mut textures,
@@ -9353,6 +9411,7 @@ mod tests {
             .gpu_mixed_batches_into(
                 16,
                 16,
+            false,
                 &mut rectangles,
                 &mut triangles,
                 &mut textures,
@@ -9411,6 +9470,7 @@ mod tests {
         list.gpu_mixed_batches_into(
             8,
             2,
+            false,
             &mut rectangles,
             &mut triangles,
             &mut textures,
