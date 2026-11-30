@@ -1609,7 +1609,6 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
         )
     }
 
-
     /// Releases every cached GPU copy of an immutable texture.
     ///
     /// Call this when a scene or asset collection is unloaded to return the
@@ -2218,7 +2217,12 @@ mod nine_slice_geometry_tests {
         let (patches, count) = build_nine_slice_regions(
             Rect::new(10, 20, 30, 24),
             GpuRect::new(0.0, 0.0, 90.0, 72.0),
-            NineSliceMargins { left: 5, top: 4, right: 7, bottom: 6 },
+            NineSliceMargins {
+                left: 5,
+                top: 4,
+                right: 7,
+                bottom: 6,
+            },
         );
         assert_eq!(count, 9);
         assert_eq!(patches[0].0, 10.0);
@@ -2235,7 +2239,12 @@ mod nine_slice_geometry_tests {
         let (patches, count) = build_nine_slice_regions(
             Rect::new(0, 0, 20, 20),
             GpuRect::new(3.0, 7.0, 8.0, 6.0),
-            NineSliceMargins { left: 6, top: 5, right: 6, bottom: 5 },
+            NineSliceMargins {
+                left: 6,
+                top: 5,
+                right: 6,
+                bottom: 5,
+            },
         );
         assert_eq!(count, 9);
         assert!((patches[0].4.width - 4.0).abs() < f32::EPSILON);
@@ -2251,7 +2260,12 @@ mod nine_slice_geometry_tests {
         let (patches, count) = build_nine_slice_regions(
             Rect::new(0, 0, 10, 10),
             GpuRect::new(0.0, 0.0, 10.0, 10.0),
-            NineSliceMargins { left: 0, top: 0, right: 0, bottom: 0 },
+            NineSliceMargins {
+                left: 0,
+                top: 0,
+                right: 0,
+                bottom: 0,
+            },
         );
         assert_eq!(count, 1);
         assert_eq!(patches[0].4, GpuRect::new(0.0, 0.0, 10.0, 10.0));
