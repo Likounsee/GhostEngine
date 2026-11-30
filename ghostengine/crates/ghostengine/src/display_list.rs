@@ -2324,27 +2324,19 @@ fn gpu_append_clipped_mesh_triangles(
     let top = clip.y as f32;
     let right = clip.x.saturating_add(clip.width) as f32;
     let bottom = clip.y.saturating_add(clip.height) as f32;
-    let mut polygon = Vec::new();
-    let mut next = Vec::new();
-    polygon.try_reserve_exact(8).map_err(|_| {
-        crate::gpu::GpuRenderError::AllocationFailed {
-            requested_bytes: 8_usize.saturating_mul(core::mem::size_of::<crate::Vector>()),
-        }
-    })?;
-    next.try_reserve_exact(8).map_err(|_| {
-        crate::gpu::GpuRenderError::AllocationFailed {
-            requested_bytes: 8_usize.saturating_mul(core::mem::size_of::<crate::Vector>()),
-        }
-    })?;
-
+    // A triangle clipped against a rectangle has at most seven vertices.
+    // Fixed-size scratch keeps this hot path allocation-free per triangle.
     for triangle in mesh {
-        polygon.clear();
-        polygon.extend_from_slice(triangle);
+        let mut polygon = [crate::Vector::new(0.0, 0.0); 8];
+        let mut polygon_len = 3;
+        polygon[..3].copy_from_slice(triangle);
+
         for boundary in 0..4 {
-            if polygon.is_empty() {
+            if polygon_len == 0 {
                 break;
             }
-            next.clear();
+            let mut next = [crate::Vector::new(0.0, 0.0); 8];
+            let mut next_len = 0;
             let inside = |point: crate::Vector| match boundary {
                 0 => point.x >= left,
                 1 => point.x <= right,
@@ -2364,33 +2356,37 @@ fn gpu_append_clipped_mesh_triangles(
                     crate::Vector::new(start.x + (end.x - start.x) * t, y)
                 }
             };
-            let mut previous = *polygon.last().expect("non-empty clipped polygon");
+
+            let mut previous = polygon[polygon_len - 1];
             let mut previous_inside = inside(previous);
-            for current in polygon.iter().copied() {
+            for current in polygon[..polygon_len].iter().copied() {
                 let current_inside = inside(current);
-                if current_inside != previous_inside {
-                    next.push(intersect(previous, current));
+                if current_inside != previous_inside && next_len < next.len() {
+                    next[next_len] = intersect(previous, current);
+                    next_len += 1;
                 }
-                if current_inside {
-                    next.push(current);
+                if current_inside && next_len < next.len() {
+                    next[next_len] = current;
+                    next_len += 1;
                 }
                 previous = current;
                 previous_inside = current_inside;
             }
-            core::mem::swap(&mut polygon, &mut next);
+            polygon = next;
+            polygon_len = next_len;
         }
 
-        if polygon.len() >= 3 {
-            output.try_reserve(polygon.len() - 2).map_err(|_| {
+        if polygon_len >= 3 {
+            output.try_reserve(polygon_len - 2).map_err(|_| {
                 crate::gpu::GpuRenderError::AllocationFailed {
                     requested_bytes: output
                         .len()
-                        .saturating_add(polygon.len() - 2)
+                        .saturating_add(polygon_len - 2)
                         .saturating_mul(core::mem::size_of::<crate::gpu::GpuTriangle>()),
                 }
             })?;
             let first = polygon[0];
-            for index in 1..(polygon.len() - 1) {
+            for index in 1..(polygon_len - 1) {
                 let points = [first, polygon[index], polygon[index + 1]];
                 if points.iter().all(|point| point.x.is_finite() && point.y.is_finite()) {
                     output.push(crate::gpu::GpuTriangle::new(points, color));
