@@ -3241,8 +3241,13 @@ fn gpu_append_native_stroke(
                 else {
                     unreachable!("all native polyline segments were validated before appending");
                 };
-                let mesh = [[a, b, c], [c, b, d]];
-                gpu_append_clipped_mesh_triangles(&mesh, effective_clip, gpu_color, output)?;
+                if effective_clip == target_bounds {
+                    output.push(crate::gpu::GpuTriangle::new([a, b, c], gpu_color));
+                    output.push(crate::gpu::GpuTriangle::new([c, b, d], gpu_color));
+                } else {
+                    let mesh = [[a, b, c], [c, b, d]];
+                    gpu_append_clipped_mesh_triangles(&mesh, effective_clip, gpu_color, output)?;
+                }
             }
             for bend_points in subpath.points.windows(3) {
                 if let Some(bend) =
@@ -7489,7 +7494,7 @@ mod tests {
 
     #[cfg(feature = "gpu-wgpu")]
     #[test]
-    fn gpu_translation_keeps_unsupported_bends_on_coverage_fallback() {
+    fn gpu_translation_supports_multi_bend_and_falls_back_for_unsupported_geometry() {
         let mut path = Path::new();
         path.move_to(crate::Vector::new(2.0, 4.0))
             .line_to(crate::Vector::new(8.0, 4.0))
