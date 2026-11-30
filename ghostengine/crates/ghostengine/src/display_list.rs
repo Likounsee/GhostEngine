@@ -3348,11 +3348,7 @@ fn gpu_closed_contour_self_intersects(points: &[crate::Vector]) -> bool {
         let first_next = (first + 1) % count;
         for second in first + 1..count {
             let second_next = (second + 1) % count;
-            if first == second
-                || first_next == second
-                || second_next == first
-                || (first == 0 && second_next == 0)
-            {
+            if first_next == second || second_next == first {
                 continue;
             }
             if gpu_stroke_segments_intersect(
@@ -3474,9 +3470,9 @@ fn gpu_append_native_closed_stroke(
     Ok(())
 }
 
-/// Counts a butt-capped opaque polyline mesh with one triangle pair per
-/// segment and an additional native join mesh at every genuine direction change.
-/// Straight subdivisions are allowed; reversals and degenerate segments fall back.
+/// Counts an opaque open polyline mesh with one triangle pair per segment,
+/// native joins, and optional round-cap fans. Straight subdivisions are allowed;
+/// reversals and degenerate segments retain the coverage-rasterizer fallback.
 #[cfg(feature = "gpu-wgpu")]
 fn gpu_native_polyline_stroke_triangle_count(
     points: &[crate::Vector],
@@ -8000,6 +7996,53 @@ mod tests {
         .unwrap();
         assert!(!handled, "miter joins beyond their configured limit must fall back");
         assert!(sharp_triangles.is_empty());
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
+    fn gpu_translation_keeps_translucent_native_polyline_candidates_on_coverage_fallback() {
+        let mut path = Path::new();
+        path.move_to(crate::Vector::new(2.0, 4.0))
+            .line_to(crate::Vector::new(8.0, 4.0))
+            .line_to(crate::Vector::new(8.0, 10.0))
+            .line_to(crate::Vector::new(12.0, 12.0));
+        let geometry = path.flatten(0.25).unwrap();
+        let mut triangles = Vec::new();
+        let handled = super::gpu_append_native_stroke(
+            &geometry,
+            StrokeStyle::new(2.0).with_cap(super::StrokeCap::Round),
+            Color::rgba(255, 255, 255, 128),
+            false,
+            Rect::new(0, 0, 16, 16),
+            16,
+            16,
+            &mut triangles,
+        )
+        .unwrap();
+        assert!(!handled, "translucent joins and caps must avoid alpha overdraw");
+        assert!(triangles.is_empty());
+
+        let mut closed = Path::new();
+        closed
+            .move_to(crate::Vector::new(2.0, 2.0))
+            .line_to(crate::Vector::new(14.0, 2.0))
+            .line_to(crate::Vector::new(14.0, 14.0))
+            .line_to(crate::Vector::new(2.0, 14.0))
+            .close();
+        let closed_geometry = closed.flatten(0.25).unwrap();
+        let handled = super::gpu_append_native_stroke(
+            &closed_geometry,
+            StrokeStyle::new(2.0),
+            Color::rgba(255, 255, 255, 128),
+            false,
+            Rect::new(0, 0, 16, 16),
+            16,
+            16,
+            &mut triangles,
+        )
+        .unwrap();
+        assert!(!handled, "translucent closed contours retain coverage rasterization");
+        assert!(triangles.is_empty());
     }
 
     #[cfg(feature = "gpu-wgpu")]
