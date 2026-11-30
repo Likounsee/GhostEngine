@@ -4188,13 +4188,14 @@ mod tests {
             .unwrap();
 
         let (_, rectangles) = list.gpu_rect_instances(8, 8).unwrap();
-        assert_eq!(rectangles.len(), 5);
+        assert_eq!(rectangles.len(), 6);
         let expected = [
             crate::gpu::GpuRect::new(1.0, 1.0, 5.0, 1.0),
             crate::gpu::GpuRect::new(2.0, 2.0, 3.0, 1.0),
             crate::gpu::GpuRect::new(3.0, 3.0, 1.0, 1.0),
             crate::gpu::GpuRect::new(3.0, 4.0, 1.0, 1.0),
             crate::gpu::GpuRect::new(2.0, 5.0, 3.0, 1.0),
+            crate::gpu::GpuRect::new(1.0, 6.0, 5.0, 1.0),
         ];
         for (actual, expected) in rectangles.iter().zip(expected) {
             assert_eq!(actual.rect, expected);
