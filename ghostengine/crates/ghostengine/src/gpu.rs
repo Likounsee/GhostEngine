@@ -266,7 +266,9 @@ impl GpuRectInstance {
 /// Cached immutable GPU copy of a GhostEngine texture.
 struct GpuTextureResource {
     _texture: wgpu::Texture,
-    view: wgpu::TextureView,
+    _view: wgpu::TextureView,
+    nearest_bind_group: wgpu::BindGroup,
+    linear_bind_group: wgpu::BindGroup,
 }
 
 /// One ordered run in a translated display-list batch.
@@ -452,6 +454,7 @@ pub struct GpuOffscreenTarget<'a> {
 
 impl<'a> GpuOffscreenTarget<'a> {
     /// Creates an off-screen target and its solid-rectangle pipeline.
+    #[rustfmt::skip]
     pub fn new(context: &'a GpuContext, width: u32, height: u32) -> Result<Self, GpuRenderError> {
         validate_target_dimensions(
             width,
@@ -1125,6 +1128,7 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
     ///
     /// The first call can clear the target; subsequent calls can pass None to
     /// preserve prior layers. GPU uploads are cached for this target.
+    #[rustfmt::skip]
     pub fn render_texture_region(
         &mut self,
         texture: &crate::Texture,
@@ -1141,7 +1145,8 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
         }
         let source_right = source.x.checked_add(source.width);
         let source_bottom = source.y.checked_add(source.height);
-        if source.width == 0 || source.height == 0
+        if source.width == 0
+            || source.height == 0
             || source_right.is_none_or(|right| right > texture.width())
             || source_bottom.is_none_or(|bottom| bottom > texture.height())
         {
@@ -1150,7 +1155,10 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
 
         let texture_id = texture.gpu_cache_id();
         if !self.texture_cache.contains_key(&texture_id) {
-            let gpu_texture = self.context._device.create_texture(&wgpu::TextureDescriptor {
+            let gpu_texture = self
+                .context
+                ._device
+                .create_texture(&wgpu::TextureDescriptor {
                 label: Some("GhostEngine cached sampled texture"),
                 size: wgpu::Extent3d {
                     width: texture.width(),
@@ -1176,13 +1184,14 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
                 pixels.extend_from_slice(&[pixel.r, pixel.g, pixel.b, pixel.a]);
             }
             self.context._queue.write_texture(
-                wgpu::ImageCopyTexture {
+                wgpu::TexelCopyTextureInfo {
                     texture: &gpu_texture,
                     mip_level: 0,
                     origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
                 },
                 &pixels,
-                wgpu::ImageDataLayout {
+                wgpu::TexelCopyBufferLayout {
                     offset: 0,
                     bytes_per_row: Some(texture.width() * 4),
                     rows_per_image: Some(texture.height()),
@@ -1194,48 +1203,74 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
                 },
             );
             let view = gpu_texture.create_view(&wgpu::TextureViewDescriptor::default());
-            self.texture_cache.insert(texture_id, GpuTextureResource {
-                _texture: gpu_texture,
-                view,
+            let nearest_sampler = self.context._device.create_sampler(&wgpu::SamplerDescriptor {
+                label: Some("GhostEngine nearest texture sampler"),
+                address_mode_u: wgpu::AddressMode::ClampToEdge,
+                address_mode_v: wgpu::AddressMode::ClampToEdge,
+                address_mode_w: wgpu::AddressMode::ClampToEdge,
+                mag_filter: wgpu::FilterMode::Nearest,
+                min_filter: wgpu::FilterMode::Nearest,
+                mipmap_filter: wgpu::FilterMode::Nearest,
+                ..Default::default()
             });
+            let linear_sampler = self.context._device.create_sampler(&wgpu::SamplerDescriptor {
+                label: Some("GhostEngine bilinear texture sampler"),
+                address_mode_u: wgpu::AddressMode::ClampToEdge,
+                address_mode_v: wgpu::AddressMode::ClampToEdge,
+                address_mode_w: wgpu::AddressMode::ClampToEdge,
+                mag_filter: wgpu::FilterMode::Linear,
+                min_filter: wgpu::FilterMode::Linear,
+                mipmap_filter: wgpu::FilterMode::Nearest,
+                ..Default::default()
+            });
+            let create_bind_group = |sampler: &wgpu::Sampler, label| {
+                self.context._device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some(label),
+                    layout: &self.texture_bind_group_layout,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: wgpu::BindingResource::TextureView(&view),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: wgpu::BindingResource::Sampler(sampler),
+                        },
+                    ],
+                })
+            };
+            let nearest_bind_group = create_bind_group(
+                &nearest_sampler,
+                "GhostEngine nearest sampled texture bind group",
+            );
+            let linear_bind_group = create_bind_group(
+                &linear_sampler,
+                "GhostEngine bilinear sampled texture bind group",
+            );
+            self.texture_cache.insert(
+                texture_id,
+                GpuTextureResource {
+                    _texture: gpu_texture,
+                    _view: view,
+                    nearest_bind_group,
+                    linear_bind_group,
+                },
+            );
         }
 
-        let filter_mode = match filter {
-            crate::texture::TextureFilter::Nearest => wgpu::FilterMode::Nearest,
-            crate::texture::TextureFilter::Bilinear => wgpu::FilterMode::Linear,
-        };
-        let sampler = self.context._device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("GhostEngine texture filter sampler"),
-            address_mode_u: wgpu::AddressMode::ClampToEdge,
-            address_mode_v: wgpu::AddressMode::ClampToEdge,
-            address_mode_w: wgpu::AddressMode::ClampToEdge,
-            mag_filter: filter_mode,
-            min_filter: filter_mode,
-            mipmap_filter: wgpu::FilterMode::Nearest,
-            ..Default::default()
-        });
         let cached = self.texture_cache.get(&texture_id).expect("texture cached");
-        let texture_bind_group = self.context._device.create_bind_group(
-            &wgpu::BindGroupDescriptor {
-                label: Some("GhostEngine sampled texture bind group"),
-                layout: &self.texture_bind_group_layout,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::TextureView(&cached.view),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::Sampler(&sampler),
-                    },
-                ],
-            },
-        );
+        let texture_bind_group = match filter {
+            crate::texture::TextureFilter::Nearest => &cached.nearest_bind_group,
+            crate::texture::TextureFilter::Bilinear => &cached.linear_bind_group,
+        };
 
-        let u0 = source.x as f32 / texture.width() as f32;
-        let v0 = source.y as f32 / texture.height() as f32;
-        let u1 = source_right.expect("validated source") as f32 / texture.width() as f32;
-        let v1 = source_bottom.expect("validated source") as f32 / texture.height() as f32;
+        // Sample texel centers so bilinear filtering cannot bleed adjacent atlas entries.
+        let texture_width = texture.width() as f32;
+        let texture_height = texture.height() as f32;
+        let u0 = (source.x as f32 + 0.5) / texture_width;
+        let v0 = (source.y as f32 + 0.5) / texture_height;
+        let u1 = (source_right.expect("validated source") as f32 - 0.5) / texture_width;
+        let v1 = (source_bottom.expect("validated source") as f32 - 0.5) / texture_height;
         let x0 = destination.x;
         let y0 = destination.y;
         let x1 = destination.x + destination.width;
@@ -1278,7 +1313,7 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
             });
             pass.set_pipeline(&self.texture_pipeline);
             pass.set_bind_group(0, &self.bind_group, &[]);
-            pass.set_bind_group(1, &texture_bind_group, &[]);
+            pass.set_bind_group(1, texture_bind_group, &[]);
             pass.set_vertex_buffer(0, self.texture_vertex_buffer.slice(..));
             pass.draw(0..6, 0..1);
         }
