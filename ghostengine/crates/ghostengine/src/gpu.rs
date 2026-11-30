@@ -814,7 +814,7 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
         );
         let texture_vertex_buffer = context._device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("GhostEngine textured quad vertices"),
-            size: 96,
+            size: 9 * 96,
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -837,7 +837,7 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
             texture_pipeline,
             texture_bind_group_layout,
             texture_vertex_buffer,
-            texture_vertex_staging: Vec::with_capacity(96),
+            texture_vertex_staging: Vec::with_capacity(9 * 96),
             texture_cache: HashMap::new(),
             triangle_vertex_buffer,
             triangle_vertex_capacity,
@@ -1191,38 +1191,7 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
         )
     }
 
-    fn render_texture_region_f32(
-        &mut self,
-        texture: &crate::Texture,
-        source_x: f32,
-        source_y: f32,
-        source_width: f32,
-        source_height: f32,
-        destination: GpuRect,
-        filter: crate::texture::TextureFilter,
-        clear_color: Option<GpuColor>,
-    ) -> Result<(), GpuRenderError> {
-        if !destination.is_valid() {
-            return Err(GpuRenderError::InvalidRectangle);
-        }
-        if clear_color.is_some_and(|color| !color.is_valid()) {
-            return Err(GpuRenderError::InvalidColor);
-        }
-        let source_right = source_x + source_width;
-        let source_bottom = source_y + source_height;
-        if ![source_x, source_y, source_width, source_height, source_right, source_bottom]
-            .into_iter()
-            .all(f32::is_finite)
-            || source_x < 0.0
-            || source_y < 0.0
-            || source_width <= 0.0
-            || source_height <= 0.0
-            || source_right > texture.width() as f32
-            || source_bottom > texture.height() as f32
-        {
-            return Err(GpuRenderError::InvalidRectangle);
-        }
-
+    fn ensure_texture_cached(&mut self, texture: &crate::Texture) -> Result<u64, GpuRenderError> {
         let texture_id = texture.gpu_cache_id();
         if !self.texture_cache.contains_key(&texture_id) {
             let gpu_texture = self
@@ -1328,6 +1297,42 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
             );
         }
 
+        Ok(texture_id)
+    }
+
+    fn render_texture_region_f32(
+        &mut self,
+        texture: &crate::Texture,
+        source_x: f32,
+        source_y: f32,
+        source_width: f32,
+        source_height: f32,
+        destination: GpuRect,
+        filter: crate::texture::TextureFilter,
+        clear_color: Option<GpuColor>,
+    ) -> Result<(), GpuRenderError> {
+        if !destination.is_valid() {
+            return Err(GpuRenderError::InvalidRectangle);
+        }
+        if clear_color.is_some_and(|color| !color.is_valid()) {
+            return Err(GpuRenderError::InvalidColor);
+        }
+        let source_right = source_x + source_width;
+        let source_bottom = source_y + source_height;
+        if ![source_x, source_y, source_width, source_height, source_right, source_bottom]
+            .into_iter()
+            .all(f32::is_finite)
+            || source_x < 0.0
+            || source_y < 0.0
+            || source_width <= 0.0
+            || source_height <= 0.0
+            || source_right > texture.width() as f32
+            || source_bottom > texture.height() as f32
+        {
+            return Err(GpuRenderError::InvalidRectangle);
+        }
+
+        let texture_id = self.ensure_texture_cached(texture)?;
         let cached = self.texture_cache.get(&texture_id).expect("texture cached");
         let texture_bind_group = match filter {
             crate::texture::TextureFilter::Nearest => &cached.nearest_bind_group,
@@ -1397,6 +1402,96 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
     /// when the destination is smaller than the combined source borders.
     /// Transparent patches are skipped; the first emitted patch applies the
     /// requested clear operation and later patches preserve earlier content.
+    fn render_texture_regions_f32(
+        &mut self,
+        texture: &crate::Texture,
+        regions: &[(f32, f32, f32, f32, GpuRect)],
+        filter: crate::texture::TextureFilter,
+        clear_color: Option<GpuColor>,
+    ) -> Result<(), GpuRenderError> {
+        if regions.len() > 9 {
+            return Err(GpuRenderError::InvalidBatchRange);
+        }
+        if clear_color.is_some_and(|color| !color.is_valid()) {
+            return Err(GpuRenderError::InvalidColor);
+        }
+        if regions.is_empty() {
+            return match clear_color { Some(color) => self.clear(color), None => Ok(()) };
+        }
+        let texture_width = texture.width() as f32;
+        let texture_height = texture.height() as f32;
+        for &(x, y, width, height, destination) in regions {
+            let right = x + width;
+            let bottom = y + height;
+            if !destination.is_valid()
+                || ![x, y, width, height, right, bottom].into_iter().all(f32::is_finite)
+                || x < 0.0 || y < 0.0 || width <= 0.0 || height <= 0.0
+                || right > texture_width || bottom > texture_height
+            {
+                return Err(GpuRenderError::InvalidRectangle);
+            }
+        }
+        let texture_id = self.ensure_texture_cached(texture)?;
+        self.texture_vertex_staging.clear();
+        for &(source_x, source_y, source_width, source_height, destination) in regions {
+            let source_right = source_x + source_width;
+            let source_bottom = source_y + source_height;
+            let u0 = (source_x + 0.5).min(source_right - 0.5) / texture_width;
+            let v0 = (source_y + 0.5).min(source_bottom - 0.5) / texture_height;
+            let u1 = (source_right - 0.5).max(source_x + 0.5) / texture_width;
+            let v1 = (source_bottom - 0.5).max(source_y + 0.5) / texture_height;
+            let x0 = destination.x;
+            let y0 = destination.y;
+            let x1 = destination.x + destination.width;
+            let y1 = destination.y + destination.height;
+            let vertices = [
+                [x0, y0, u0, v0], [x1, y0, u1, v0], [x0, y1, u0, v1],
+                [x0, y1, u0, v1], [x1, y0, u1, v0], [x1, y1, u1, v1],
+            ];
+            for vertex in vertices {
+                for value in vertex {
+                    self.texture_vertex_staging.extend_from_slice(&value.to_ne_bytes());
+                }
+            }
+        }
+        let cached = self.texture_cache.get(&texture_id).expect("texture cache entry was just ensured");
+        let texture_bind_group = match filter {
+            crate::texture::TextureFilter::Nearest => &cached.nearest_bind_group,
+            crate::texture::TextureFilter::Bilinear => &cached.linear_bind_group,
+        };
+        self.context._queue.write_buffer(&self.texture_vertex_buffer, 0, &self.texture_vertex_staging);
+        let mut encoder = self.context._device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("GhostEngine batched texture regions encoder"),
+        });
+        {
+            let load = match clear_color {
+                Some(color) => wgpu::LoadOp::Clear(wgpu::Color {
+                    r: f64::from(color.red), g: f64::from(color.green),
+                    b: f64::from(color.blue), a: f64::from(color.alpha),
+                }),
+                None => wgpu::LoadOp::Load,
+            };
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("GhostEngine batched texture regions pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &self.view, resolve_target: None,
+                    ops: wgpu::Operations { load, store: wgpu::StoreOp::Store },
+                })],
+                depth_stencil_attachment: None, timestamp_writes: None, occlusion_query_set: None,
+            });
+            pass.set_pipeline(&self.texture_pipeline);
+            pass.set_bind_group(0, &self.bind_group, &[]);
+            pass.set_bind_group(1, texture_bind_group, &[]);
+            pass.set_vertex_buffer(0, self.texture_vertex_buffer.slice(..));
+            for index in 0..regions.len() {
+                let first = (index * 6) as u32;
+                pass.draw(first..first + 6, 0..1);
+            }
+        }
+        self.context._queue.submit(Some(encoder.finish()));
+        Ok(())
+    }
+
     #[rustfmt::skip]
     pub fn render_texture_nine_slice(
         &mut self,
@@ -1424,33 +1519,18 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
         if clear_color.is_some_and(|color| !color.is_valid()) {
             return Err(GpuRenderError::InvalidColor);
         }
-
         let source_x = [source.x, source.x + margins.left, source.x + source.width - margins.right, source.x + source.width];
         let source_y = [source.y, source.y + margins.top, source.y + source.height - margins.bottom, source.y + source.height];
-        let source_left = margins.left as f32;
-        let source_right_margin = margins.right as f32;
-        let source_top = margins.top as f32;
-        let source_bottom_margin = margins.bottom as f32;
-        let horizontal_scale = if source_left + source_right_margin > destination.width {
-            destination.width / (source_left + source_right_margin)
-        } else { 1.0 };
-        let vertical_scale = if source_top + source_bottom_margin > destination.height {
-            destination.height / (source_top + source_bottom_margin)
-        } else { 1.0 };
-        let destination_x = [
-            destination.x,
-            destination.x + source_left * horizontal_scale,
-            destination.x + destination.width - source_right_margin * horizontal_scale,
-            destination.x + destination.width,
-        ];
-        let destination_y = [
-            destination.y,
-            destination.y + source_top * vertical_scale,
-            destination.y + destination.height - source_bottom_margin * vertical_scale,
-            destination.y + destination.height,
-        ];
-
-        let mut pending_clear = clear_color;
+        let left = margins.left as f32;
+        let right = margins.right as f32;
+        let top = margins.top as f32;
+        let bottom = margins.bottom as f32;
+        let scale_x = if left + right > destination.width { destination.width / (left + right) } else { 1.0 };
+        let scale_y = if top + bottom > destination.height { destination.height / (top + bottom) } else { 1.0 };
+        let destination_x = [destination.x, destination.x + left * scale_x, destination.x + destination.width - right * scale_x, destination.x + destination.width];
+        let destination_y = [destination.y, destination.y + top * scale_y, destination.y + destination.height - bottom * scale_y, destination.y + destination.height];
+        let mut patches = [None; 9];
+        let mut patch_count = 0;
         for row in 0..3 {
             for column in 0..3 {
                 let source_width = source_x[column + 1] - source_x[column];
@@ -1460,17 +1540,20 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
                 if source_width == 0 || source_height == 0 || destination_width <= 0.0 || destination_height <= 0.0 {
                     continue;
                 }
-                self.render_texture_region(
-                    texture,
-                    crate::Rect::new(source_x[column], source_y[row], source_width, source_height),
+                patches[patch_count] = Some((
+                    source_x[column] as f32,
+                    source_y[row] as f32,
+                    source_width as f32,
+                    source_height as f32,
                     GpuRect::new(destination_x[column], destination_y[row], destination_width, destination_height),
-                    filter,
-                    pending_clear.take(),
-                )?;
+                ));
+                patch_count += 1;
             }
         }
-        Ok(())
+        let patches: Vec<_> = patches[..patch_count].iter().filter_map(|patch| *patch).collect();
+        self.render_texture_regions_f32(texture, &patches, filter, clear_color)
     }
+
 
     /// Releases every cached GPU copy of an immutable texture.
     ///
