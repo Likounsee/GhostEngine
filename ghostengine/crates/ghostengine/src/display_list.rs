@@ -8541,6 +8541,10 @@ mod tests {
         let transformed_geometry_capacity = scratch.transformed_geometry.allocated_bytes();
         let active_capacity = scratch.active_runs.capacity();
         let next_capacity = scratch.next_runs.capacity();
+        // The clipped antialias region is nine pixels wide, so both
+        // alternating scanline workspaces can hold its worst-case five runs.
+        assert!(active_capacity >= 5);
+        assert!(next_capacity >= 5);
         let edge_capacity = scratch.scanline_edges.capacity();
         let intersection_capacity = scratch.scanline_intersections.capacity();
         let span_capacity = scratch.scanline_spans.capacity();
