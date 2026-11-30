@@ -2247,6 +2247,7 @@ impl DisplayList {
                             Some(gradient.sample(position))
                         },
                         rectangles,
+                        antialias_scratch,
                     )?;
                 }
                 Command::RadialGradient {
@@ -3048,6 +3049,8 @@ fn gpu_append_stroke_path(
 #[cfg(feature = "gpu-wgpu")]
 fn gpu_flush_gradient_run(
     output: &mut Vec<crate::gpu::GpuRectInstance>,
+    active_runs: &[(u32, u32, Color, usize)],
+    next_runs: &mut Vec<(u32, u32, Color, usize)>,
     y: u32,
     start_x: u32,
     width: u32,
@@ -3056,20 +3059,45 @@ fn gpu_flush_gradient_run(
     if width == 0 || color.a == 0 {
         return Ok(());
     }
-    if output.len() == output.capacity() {
-        output
-            .try_reserve(1)
-            .map_err(|_| crate::gpu::GpuRenderError::AllocationFailed {
-                requested_bytes: output
+
+    let output_index = if let Some((_, _, _, output_index)) = active_runs
+        .iter()
+        .find(|(x, run_width, run_color, _)| {
+            *x == start_x && *run_width == width && *run_color == color
+        })
+    {
+        let rectangle = &mut output[*output_index].rect;
+        rectangle.height += 1.0;
+        *output_index
+    } else {
+        if output.len() == output.capacity() {
+            output
+                .try_reserve(1)
+                .map_err(|_| crate::gpu::GpuRenderError::AllocationFailed {
+                    requested_bytes: output
+                        .len()
+                        .saturating_add(1)
+                        .saturating_mul(core::mem::size_of::<crate::gpu::GpuRectInstance>()),
+                })?;
+        }
+        output.push(crate::gpu::GpuRectInstance::new(
+            crate::gpu::GpuRect::new(start_x as f32, y as f32, width as f32, 1.0),
+            crate::gpu::GpuColor::from(color),
+        ));
+        output.len() - 1
+    };
+
+    if next_runs.len() == next_runs.capacity() {
+        next_runs.try_reserve(1).map_err(|_| {
+            crate::gpu::GpuRenderError::AllocationFailed {
+                requested_bytes: next_runs
                     .len()
                     .saturating_add(1)
-                    .saturating_mul(core::mem::size_of::<crate::gpu::GpuRectInstance>()),
-            })?;
+                    .saturating_mul(core::mem::size_of::<(u32, u32, Color, usize)>()),
+            }
+        })?;
     }
-    output.push(crate::gpu::GpuRectInstance::new(
-        crate::gpu::GpuRect::new(start_x as f32, y as f32, width as f32, 1.0),
-        crate::gpu::GpuColor::from(color),
-    ));
+    next_runs.push((start_x, width, color, output_index));
     Ok(())
 }
 
@@ -3082,6 +3110,7 @@ fn gpu_append_gradient_pixels(
     height: u32,
     mut sample: impl FnMut(crate::Vector) -> Option<Color>,
     output: &mut Vec<crate::gpu::GpuRectInstance>,
+    scratch: &mut GpuAntialiasScratch,
 ) -> Result<(), crate::gpu::GpuRenderError> {
     if rect.width == 0 || rect.height == 0 {
         return Ok(());
@@ -3134,7 +3163,10 @@ fn gpu_append_gradient_pixels(
     // Reserving the entire transformed bounds here can allocate width * height
     // instances even when most samples are transparent or outside the shape.
     let local_x_step = inverse.transform_vector(crate::Vector::new(1.0, 0.0));
+    scratch.gradient_active_runs.clear();
+    scratch.gradient_next_runs.clear();
     for y in top..bottom {
+        scratch.gradient_next_runs.clear();
         let mut local =
             inverse.transform_point(crate::Vector::new(left as f32 + 0.5, y as f32 + 0.5));
         let mut run_start = left;
@@ -3158,7 +3190,15 @@ fn gpu_append_gradient_pixels(
                 }
                 (previous, current) => {
                     if let Some(previous) = previous {
-                        gpu_flush_gradient_run(output, y, run_start, run_width, previous)?;
+                        gpu_flush_gradient_run(
+                            output,
+                            &scratch.gradient_active_runs,
+                            &mut scratch.gradient_next_runs,
+                            y,
+                            run_start,
+                            run_width,
+                            previous,
+                        )?;
                     }
                     run_start = x;
                     run_width = u32::from(current.is_some());
@@ -3171,8 +3211,20 @@ fn gpu_append_gradient_pixels(
         }
 
         if let Some(color) = run_color {
-            gpu_flush_gradient_run(output, y, run_start, run_width, color)?;
+            gpu_flush_gradient_run(
+                output,
+                &scratch.gradient_active_runs,
+                &mut scratch.gradient_next_runs,
+                y,
+                run_start,
+                run_width,
+                color,
+            )?;
         }
+        core::mem::swap(
+            &mut scratch.gradient_active_runs,
+            &mut scratch.gradient_next_runs,
+        );
     }
     Ok(())
 }
@@ -3943,6 +3995,8 @@ pub(crate) struct GpuAntialiasScratch {
     active_spans: Vec<(u32, u32, usize)>,
     next_spans: Vec<(u32, u32, usize)>,
     coverage_rectangles: Vec<crate::gpu::GpuRectInstance>,
+    gradient_active_runs: Vec<(u32, u32, Color, usize)>,
+    gradient_next_runs: Vec<(u32, u32, Color, usize)>,
     stroke: StrokeScratch,
 }
 
@@ -6309,6 +6363,7 @@ mod tests {
     #[test]
     fn gpu_gradient_translation_coalesces_identical_horizontal_samples() {
         let mut rectangles = Vec::new();
+        let mut scratch = super::GpuAntialiasScratch::default();
         super::gpu_append_gradient_pixels(
             Rect::new(0, 0, 64, 32),
             Transform2D::IDENTITY,
@@ -6317,10 +6372,12 @@ mod tests {
             32,
             |_| Some(Color::rgba(24, 48, 96, 255)),
             &mut rectangles,
+            &mut scratch,
         )
         .unwrap();
 
-        assert_eq!(rectangles.len(), 32);
+        assert_eq!(rectangles.len(), 1);
+        assert_eq!(rectangles[0].rect.height, 32.0);
         assert!(rectangles.iter().all(|rectangle| {
             rectangle.rect.width == 64.0
                 && rectangle.rect.height == 1.0
@@ -6332,6 +6389,7 @@ mod tests {
     #[test]
     fn gpu_gradient_translation_does_not_reserve_for_transparent_samples() {
         let mut rectangles = Vec::new();
+        let mut scratch = super::GpuAntialiasScratch::default();
         super::gpu_append_gradient_pixels(
             Rect::new(0, 0, 256, 256),
             Transform2D::IDENTITY,
