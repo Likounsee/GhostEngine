@@ -3,6 +3,7 @@ version = 2
 confidence-threshold = 0.93
 include-build = true
 allow = [
+  # CC0 is used by hexf-parse, pulled in through WGPU/Naga.
   "Apache-2.0",
   "Apache-2.0 WITH LLVM-exception",
   "MIT",
