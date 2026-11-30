@@ -2030,11 +2030,24 @@ impl DisplayList {
                     color,
                     fill_rule,
                     clip,
-                } if matches!(fill_rule, PathFillRule::EvenOdd | PathFillRule::NonZero) => {
+                } => {
                     let Some(effective_clip) = clip.intersection(target_bounds) else {
                         continue;
                     };
-                    if let Some(rect) = gpu_axis_aligned_quad(geometry) {
+                    if matches!(
+                        fill_rule,
+                        PathFillRule::EvenOddAntialiased | PathFillRule::NonZeroAntialiased
+                    ) {
+                        gpu_append_antialiased_path(
+                            geometry,
+                            *fill_rule,
+                            effective_clip,
+                            *color,
+                            width,
+                            height,
+                            &mut rectangles,
+                        )?;
+                    } else if let Some(rect) = gpu_axis_aligned_quad(geometry) {
                         let left = rect.x.max(effective_clip.x as f32);
                         let top = rect.y.max(effective_clip.y as f32);
                         let right = (rect.x + rect.width)
@@ -2474,6 +2487,80 @@ fn rounded_rect_path(rect: Rect, radius: u32) -> Path {
         )
         .close();
     path
+}
+
+#[cfg(feature = "gpu-wgpu")]
+fn gpu_append_antialiased_path(
+    geometry: &FlattenedPath,
+    fill_rule: PathFillRule,
+    clip: Rect,
+    color: Color,
+    width: u32,
+    height: u32,
+    output: &mut Vec<crate::gpu::GpuRectInstance>,
+) -> Result<(), crate::gpu::GpuRenderError> {
+    if width == 0 || height == 0 || color.a == 0 {
+        return Ok(());
+    }
+
+    let requested_bytes = (width as usize)
+        .saturating_mul(height as usize)
+        .saturating_mul(core::mem::size_of::<Color>());
+    let mut coverage = Framebuffer::new(width, height, Color::TRANSPARENT).map_err(|_| {
+        crate::gpu::GpuRenderError::AllocationFailed { requested_bytes }
+    })?;
+
+    let result = match fill_rule {
+        PathFillRule::EvenOddAntialiased => {
+            fill_flattened_path_even_odd_aa_clipped(&mut coverage, geometry, color, clip)
+        }
+        PathFillRule::NonZeroAntialiased => {
+            fill_flattened_path_non_zero_aa_clipped(&mut coverage, geometry, color, clip)
+        }
+        PathFillRule::EvenOdd | PathFillRule::NonZero => {
+            return Err(crate::gpu::GpuRenderError::UnsupportedDisplayListCommand);
+        }
+    };
+    result.map_err(|_| crate::gpu::GpuRenderError::AllocationFailed { requested_bytes })?;
+
+    let row_width = width as usize;
+    for (y, row) in coverage.pixels().chunks_exact(row_width).enumerate() {
+        let mut run_start = 0_usize;
+        let mut run_alpha = 0_u8;
+        for x in 0..=row_width {
+            let alpha = row.get(x).map_or(0, |pixel| pixel.a);
+            if alpha == run_alpha {
+                continue;
+            }
+
+            if run_alpha != 0 {
+                output.try_reserve(1).map_err(|_| {
+                    crate::gpu::GpuRenderError::AllocationFailed {
+                        requested_bytes: output
+                            .len()
+                            .saturating_add(1)
+                            .saturating_mul(core::mem::size_of::<crate::gpu::GpuRectInstance>()),
+                    }
+                })?;
+                output.push(crate::gpu::GpuRectInstance::new(
+                    crate::gpu::GpuRect::new(
+                        run_start as f32,
+                        y as f32,
+                        (x - run_start) as f32,
+                        1.0,
+                    ),
+                    crate::gpu::GpuColor::from(Color::rgba(
+                        color.r, color.g, color.b, run_alpha,
+                    )),
+                ));
+            }
+
+            run_start = x;
+            run_alpha = alpha;
+        }
+    }
+
+    Ok(())
 }
 
 #[cfg(test)]
@@ -4097,6 +4184,39 @@ mod tests {
             rectangles[0].rect,
             crate::gpu::GpuRect::new(2.0, 3.0, 5.0, 5.0)
         );
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
+    fn gpu_translation_preserves_antialiased_path_coverage() {
+        let mut path = Path::new();
+        path.move_to(crate::Vector::new(1.25, 1.25))
+            .line_to(crate::Vector::new(6.25, 1.25))
+            .line_to(crate::Vector::new(6.25, 6.25))
+            .line_to(crate::Vector::new(1.25, 6.25))
+            .close();
+        let mut list = DisplayList::new();
+        list.fill_path_aa(
+            path,
+            Transform2D::IDENTITY,
+            Color::rgba(40, 120, 220, 200),
+            0.2,
+        )
+        .unwrap();
+
+        let (_, rectangles) = list.gpu_rect_instances(8, 8).unwrap();
+        assert!(!rectangles.is_empty());
+        assert!(rectangles
+            .iter()
+            .any(|rectangle| rectangle.color.alpha > 0.0 && rectangle.color.alpha < 1.0));
+        assert!(rectangles
+            .iter()
+            .any(|rectangle| rectangle.color.alpha == 200.0 / 255.0));
+        assert!(rectangles
+            .iter()
+            .all(|rectangle| rectangle.color.red == 40.0 / 255.0
+                && rectangle.color.green == 120.0 / 255.0
+                && rectangle.color.blue == 220.0 / 255.0));
     }
 
     #[cfg(feature = "gpu-wgpu")]
