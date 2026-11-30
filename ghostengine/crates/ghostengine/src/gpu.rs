@@ -321,6 +321,17 @@ fn validate_target_dimensions(
     Ok(())
 }
 
+/// Encodes the viewport uniform without allocating a temporary heap buffer.
+fn viewport_uniform_bytes(width: u32, height: u32) -> [u8; 16] {
+    let values = [width as f32, height as f32, 0.0_f32, 0.0_f32];
+    let mut bytes = [0_u8; 16];
+    for (index, value) in values.into_iter().enumerate() {
+        let offset = index * 4;
+        bytes[offset..offset + 4].copy_from_slice(&value.to_ne_bytes());
+    }
+    bytes
+}
+
 /// An off-screen RGBA8 render target with a first hardware-accelerated 2D
 /// primitive pipeline. The target stays on the GPU; no CPU readback is done.
 pub struct GpuOffscreenTarget<'a> {
@@ -444,8 +455,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let viewport = [width as f32, height as f32, 0.0_f32, 0.0_f32];
-        let viewport_bytes: Vec<u8> = viewport.into_iter().flat_map(f32::to_ne_bytes).collect();
+        let viewport_bytes = viewport_uniform_bytes(width, height);
         context
             ._queue
             .write_buffer(&uniform_buffer, 0, &viewport_bytes);
@@ -747,7 +757,18 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
 
 #[cfg(test)]
 mod tests {
-    use super::{GpuColor, GpuRect};
+    use super::{viewport_uniform_bytes, GpuColor, GpuRect};
+
+    #[test]
+    fn viewport_uniform_uses_expected_native_float_layout() {
+        let bytes = viewport_uniform_bytes(1280, 720);
+        let values: Vec<f32> = bytes
+            .chunks_exact(4)
+            .map(|chunk| f32::from_ne_bytes(chunk.try_into().expect("four-byte float")))
+            .collect();
+
+        assert_eq!(values, [1280.0, 720.0, 0.0, 0.0]);
+    }
 
     #[test]
     fn target_dimensions_reject_zero_extent() {
