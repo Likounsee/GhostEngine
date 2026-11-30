@@ -938,8 +938,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                 view_formats: &[],
             });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let viewport = [width as f32, height as f32, 0.0_f32, 0.0_f32];
-        let viewport_bytes: Vec<u8> = viewport.into_iter().flat_map(f32::to_ne_bytes).collect();
+        let viewport_bytes = viewport_uniform_bytes(width, height);
         self.context
             ._queue
             .write_buffer(&self._uniform_buffer, 0, &viewport_bytes);
