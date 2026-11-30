@@ -2241,7 +2241,7 @@ impl DisplayList {
                                 &mut triangles,
                             )?;
                         }
-                    } else if effective_clip == target_bounds {
+                    } else {
                         let rule = match fill_rule {
                             PathFillRule::EvenOdd => crate::gpu_tessellation::FillRule::EvenOdd,
                             PathFillRule::NonZero => crate::gpu_tessellation::FillRule::NonZero,
@@ -2249,32 +2249,25 @@ impl DisplayList {
                             | PathFillRule::NonZeroAntialiased => unreachable!(),
                         };
                         let mesh = crate::gpu_tessellation::tessellate(geometry, rule);
-                        triangles.try_reserve(mesh.len()).map_err(|_| {
-                            crate::gpu::GpuRenderError::AllocationFailed {
-                                requested_bytes: triangles
-                                    .len()
-                                    .saturating_add(mesh.len())
-                                    .saturating_mul(core::mem::size_of::<
-                                        crate::gpu::GpuTriangle,
-                                    >()),
-                            }
-                        })?;
-                        triangles.extend(mesh.into_iter().map(|points| {
-                            crate::gpu::GpuTriangle::new(points, gpu_color)
-                        }));
-                    } else {
-                        let mut spans = Vec::new();
-                        gpu_append_path_scanlines(
-                            geometry,
-                            *fill_rule,
-                            effective_clip,
-                            *color,
-                            &mut spans,
-                        )?;
-                        for rectangle in spans {
-                            gpu_append_rect_triangles(
-                                rectangle.rect,
-                                rectangle.color,
+                        if effective_clip == target_bounds {
+                            triangles.try_reserve(mesh.len()).map_err(|_| {
+                                crate::gpu::GpuRenderError::AllocationFailed {
+                                    requested_bytes: triangles
+                                        .len()
+                                        .saturating_add(mesh.len())
+                                        .saturating_mul(core::mem::size_of::<
+                                            crate::gpu::GpuTriangle,
+                                        >()),
+                                }
+                            })?;
+                            triangles.extend(mesh.into_iter().map(|points| {
+                                crate::gpu::GpuTriangle::new(points, gpu_color)
+                            }));
+                        } else {
+                            gpu_append_clipped_mesh_triangles(
+                                &mesh,
+                                effective_clip,
+                                gpu_color,
                                 &mut triangles,
                             )?;
                         }
@@ -2318,6 +2311,94 @@ impl DisplayList {
             None => Some(Rect::new(0, 0, u32::MAX, u32::MAX)),
         }
     }
+}
+
+#[cfg(feature = "gpu-wgpu")]
+fn gpu_append_clipped_mesh_triangles(
+    mesh: &[[crate::Vector; 3]],
+    clip: Rect,
+    color: crate::gpu::GpuColor,
+    output: &mut Vec<crate::gpu::GpuTriangle>,
+) -> Result<(), crate::gpu::GpuRenderError> {
+    let left = clip.x as f32;
+    let top = clip.y as f32;
+    let right = clip.x.saturating_add(clip.width) as f32;
+    let bottom = clip.y.saturating_add(clip.height) as f32;
+    let mut polygon = Vec::new();
+    let mut next = Vec::new();
+    polygon.try_reserve_exact(8).map_err(|_| {
+        crate::gpu::GpuRenderError::AllocationFailed {
+            requested_bytes: 8_usize.saturating_mul(core::mem::size_of::<crate::Vector>()),
+        }
+    })?;
+    next.try_reserve_exact(8).map_err(|_| {
+        crate::gpu::GpuRenderError::AllocationFailed {
+            requested_bytes: 8_usize.saturating_mul(core::mem::size_of::<crate::Vector>()),
+        }
+    })?;
+
+    for triangle in mesh {
+        polygon.clear();
+        polygon.extend_from_slice(triangle);
+        for boundary in 0..4 {
+            if polygon.is_empty() {
+                break;
+            }
+            next.clear();
+            let inside = |point: crate::Vector| match boundary {
+                0 => point.x >= left,
+                1 => point.x <= right,
+                2 => point.y >= top,
+                _ => point.y <= bottom,
+            };
+            let intersect = |start: crate::Vector, end: crate::Vector| {
+                if boundary < 2 {
+                    let x = if boundary == 0 { left } else { right };
+                    let delta = end.x - start.x;
+                    let t = if delta == 0.0 { 0.0 } else { (x - start.x) / delta };
+                    crate::Vector::new(x, start.y + (end.y - start.y) * t)
+                } else {
+                    let y = if boundary == 2 { top } else { bottom };
+                    let delta = end.y - start.y;
+                    let t = if delta == 0.0 { 0.0 } else { (y - start.y) / delta };
+                    crate::Vector::new(start.x + (end.x - start.x) * t, y)
+                }
+            };
+            let mut previous = *polygon.last().expect("non-empty clipped polygon");
+            let mut previous_inside = inside(previous);
+            for current in polygon.iter().copied() {
+                let current_inside = inside(current);
+                if current_inside != previous_inside {
+                    next.push(intersect(previous, current));
+                }
+                if current_inside {
+                    next.push(current);
+                }
+                previous = current;
+                previous_inside = current_inside;
+            }
+            core::mem::swap(&mut polygon, &mut next);
+        }
+
+        if polygon.len() >= 3 {
+            output.try_reserve(polygon.len() - 2).map_err(|_| {
+                crate::gpu::GpuRenderError::AllocationFailed {
+                    requested_bytes: output
+                        .len()
+                        .saturating_add(polygon.len() - 2)
+                        .saturating_mul(core::mem::size_of::<crate::gpu::GpuTriangle>()),
+                }
+            })?;
+            let first = polygon[0];
+            for index in 1..(polygon.len() - 1) {
+                let points = [first, polygon[index], polygon[index + 1]];
+                if points.iter().all(|point| point.x.is_finite() && point.y.is_finite()) {
+                    output.push(crate::gpu::GpuTriangle::new(points, color));
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 #[cfg(feature = "gpu-wgpu")]
