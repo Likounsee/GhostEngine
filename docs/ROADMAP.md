@@ -42,18 +42,24 @@ Finish one complete, reliable and reusable 2D engine. There is **no separate 2D 
 ### 2D V1 exit criteria
 2D V1 is complete when the documented 2D feature set is implemented, supported CPU paths pass correctness/bounds/memory-safety tests, headless rendering works without a display server or GPU, an independent Rust consumer can integrate the public crate and render/present a frame without private APIs, the common host API and native adapter pass the Windows/Linux/macOS CI matrix (with platform limitations explicit), examples exercise text/images/vector/UI/input/presentation, package/license checks pass, performance baselines are recorded, and no known critical correctness or safety defects remain. Physical Windows/Linux smoke tests remain release-validation evidence. macOS remains covered by hosted CI; physical runtime behavior is unverified because no Mac is available and is not a maintainer-side V1 blocker. Full production migration of consumer applications is not required.
 
-## 2. Hardware acceleration — directly after 2D V1
+## 2. Hardware acceleration — active 2D development track
 
-This is the next major phase, **not 2D V2**. Keep the CPU renderer fully supported as fallback and correctness reference.
+The optional WGPU-backed off-screen renderer already exists and is being extended. This is an active implementation phase, not a claim that GPU acceleration is complete. Keep the CPU renderer fully supported as fallback and correctness reference.
 
-- Define a GhostEngine-owned backend abstraction and resource model.
-- Evaluate GPU APIs and platform/driver coverage for Windows, Linux and macOS.
-- Implement device discovery, capabilities, resource lifetime, command submission, synchronization, presentation and device-loss handling.
-- Implement GPU rendering for the established 2D command/resource model.
-- Compare GPU output with CPU reference output and validate on real devices.
-- Benchmark end-to-end workloads, including uploads, synchronization and presentation.
+Implemented foundations include adapter/device creation, capability-gated MSAA, persistent GPU buffers, ordered mixed display-list batches, rectangle instances, triangle meshes, cached texture sampling and nine-slice, shader-evaluated gradients, GPU path tessellation, selected native stroke meshes, and CPU fallback paths for unsupported cases. See [GPU_ACCELERATION.md](GPU_ACCELERATION.md) for the source-backed coverage matrix.
 
-No GPU support or performance claim is complete until it works on real hardware and passes correctness tests.
+### Remaining GPU exit criteria
+- [ ] Define and validate a stable backend lifecycle, including device loss, resource recreation and shutdown.
+- [ ] Complete GPU coverage for the supported 2D command/resource model; explicitly document every CPU fallback and its cost.
+- [ ] Resolve antialiasing semantics so explicitly non-antialiased operations are not unintentionally changed by a globally multisampled target.
+- [ ] Reduce measured CPU preparation, allocation and upload overhead without regressing correctness.
+- [ ] Add GPU-vs-CPU pixel/reference tests for supported operations and fallback-equivalence tests for unsupported operations.
+- [ ] Validate texture formats, limits, MSAA and shader behavior across representative integrated and discrete GPUs on Windows, Linux and macOS where hardware is available.
+- [ ] Add repeatable GPU benchmarks separating translation, upload, submission, synchronization and presentation costs.
+- [ ] Implement or explicitly scope native surface presentation; off-screen rendering alone is not a complete application GPU path.
+- [ ] Obtain exact-HEAD CI and real-device validation evidence before making compatibility or performance claims.
+
+No GPU support or performance claim is complete until it works on real hardware and passes correctness tests. The CPU renderer remains a supported fallback; enabling the optional GPU feature must not make it mandatory.
 
 ## 3. 3D rendering — after hardware acceleration
 
