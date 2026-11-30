@@ -869,7 +869,8 @@ pub struct GradientStop {
 /// stop RGB values cannot create colored fringes in linear, radial, or conic fills.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Gradient {
-    stops: Vec<GradientStop>,
+    // Gradient clones share immutable stop data and precomputed sampling tables.
+    stops: Arc<[GradientStop]>,
     // Fallibly allocated lookup tables accelerate per-pixel raster sampling.
     // They are only used when stops are strictly increasing, so hard edges remain exact.
     lookup: Option<Arc<[Color]>>,
@@ -941,7 +942,7 @@ impl Gradient {
             None
         };
         Ok(Self {
-            stops,
+            stops: Arc::from(stops.into_boxed_slice()),
             lookup,
             radial_lookup,
         })
@@ -6441,6 +6442,8 @@ mod tests {
     fn cloning_gradient_shares_precomputed_lookup_tables() {
         let original = test_gradient();
         let cloned = original.clone();
+        assert!(std::sync::Arc::ptr_eq(&original.stops, &cloned.stops));
+
         let original_linear = original.lookup.as_ref().unwrap();
         let cloned_linear = cloned.lookup.as_ref().unwrap();
         let original_radial = original.radial_lookup.as_ref().unwrap();
