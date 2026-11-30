@@ -4176,6 +4176,33 @@ mod tests {
 
     #[cfg(feature = "gpu-wgpu")]
     #[test]
+    fn gpu_translation_scan_converts_self_intersecting_even_odd_paths() {
+        let mut path = Path::new();
+        path.move_to(crate::Vector::new(1.0, 1.0))
+            .line_to(crate::Vector::new(7.0, 7.0))
+            .line_to(crate::Vector::new(1.0, 7.0))
+            .line_to(crate::Vector::new(7.0, 1.0))
+            .close();
+        let mut list = DisplayList::new();
+        list.fill_path(path, Transform2D::IDENTITY, Color::GREEN, 0.25)
+            .unwrap();
+
+        let (_, rectangles) = list.gpu_rect_instances(8, 8).unwrap();
+        assert_eq!(rectangles.len(), 5);
+        let expected = [
+            crate::gpu::GpuRect::new(1.0, 1.0, 5.0, 1.0),
+            crate::gpu::GpuRect::new(2.0, 2.0, 3.0, 1.0),
+            crate::gpu::GpuRect::new(3.0, 3.0, 1.0, 1.0),
+            crate::gpu::GpuRect::new(3.0, 4.0, 1.0, 1.0),
+            crate::gpu::GpuRect::new(2.0, 5.0, 3.0, 1.0),
+        ];
+        for (actual, expected) in rectangles.iter().zip(expected) {
+            assert_eq!(actual.rect, expected);
+        }
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
     fn gpu_translation_respects_non_zero_winding_for_nested_contours() {
         let mut path = Path::new();
         path.move_to(crate::Vector::new(1.0, 1.0))
