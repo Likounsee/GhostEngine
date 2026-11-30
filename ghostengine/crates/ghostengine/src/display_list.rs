@@ -3063,16 +3063,14 @@ fn gpu_flush_gradient_run(
         return Ok(());
     }
 
-    while *active_cursor < active_runs.len()
-        && active_runs[*active_cursor].0 < start_x
-    {
+    while *active_cursor < active_runs.len() && active_runs[*active_cursor].0 < start_x {
         *active_cursor += 1;
     }
-    let output_index = if let Some((_, _, _, output_index)) =
-        active_runs.get(*active_cursor).filter(|(x, run_width, run_color, _)| {
+    let output_index = if let Some((_, _, _, output_index)) = active_runs
+        .get(*active_cursor)
+        .filter(|(x, run_width, run_color, _)| {
             *x == start_x && *run_width == width && *run_color == color
-        })
-    {
+        }) {
         let rectangle = &mut output[*output_index].rect;
         rectangle.height += 1.0;
         *active_cursor += 1;
@@ -3096,14 +3094,14 @@ fn gpu_flush_gradient_run(
     };
 
     if next_runs.len() == next_runs.capacity() {
-        next_runs.try_reserve(1).map_err(|_| {
-            crate::gpu::GpuRenderError::AllocationFailed {
+        next_runs
+            .try_reserve(1)
+            .map_err(|_| crate::gpu::GpuRenderError::AllocationFailed {
                 requested_bytes: next_runs
                     .len()
                     .saturating_add(1)
                     .saturating_mul(core::mem::size_of::<(u32, u32, Color, usize)>()),
-            }
-        })?;
+            })?;
     }
     next_runs.push((start_x, width, color, output_index));
     Ok(())
@@ -6407,7 +6405,13 @@ mod tests {
             Rect::new(0, 0, 8, 2),
             8,
             2,
-            |point| Some(if point.y < 1.0 { Color::RED } else { Color::BLUE }),
+            |point| {
+                Some(if point.y < 1.0 {
+                    Color::RED
+                } else {
+                    Color::BLUE
+                })
+            },
             &mut rectangles,
             &mut scratch,
         )
