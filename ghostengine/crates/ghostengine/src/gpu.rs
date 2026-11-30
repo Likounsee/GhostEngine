@@ -2906,9 +2906,21 @@ struct VertexOutput {
 #[cfg(test)]
 mod tests {
     use super::{
-        validate_display_list_batches, viewport_uniform_bytes, GpuColor, GpuDisplayListBatch,
-        GpuRect,
+        select_msaa_sample_count, validate_display_list_batches, viewport_uniform_bytes,
+        GpuColor, GpuDisplayListBatch, GpuRect,
     };
+
+    #[test]
+    fn multisampling_uses_four_samples_only_when_the_target_format_supports_it() {
+        assert_eq!(
+            select_msaa_sample_count(wgpu::TextureFormatFeatureFlags::MULTISAMPLE_X4),
+            4
+        );
+        assert_eq!(
+            select_msaa_sample_count(wgpu::TextureFormatFeatureFlags::empty()),
+            1
+        );
+    }
 
     #[test]
     fn texture_lru_touch_keeps_recent_tail_and_moves_older_entries_once() {
