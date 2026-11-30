@@ -1186,6 +1186,14 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
                 limit_bytes: max_buffer_size,
             });
         }
+        // Validate draw indices before opening the pass so no fallible
+        // conversion can bypass restoration of the temporary cache budget.
+        let texture_vertex_count_u32 = u32::try_from(texture_vertex_count).map_err(|_| {
+            GpuRenderError::BatchTooLarge {
+                requested_bytes: texture_bytes,
+                limit_bytes: max_buffer_size,
+            }
+        })?;
         let original_texture_budget = self.texture_cache_budget_bytes;
         self.texture_budget_ids.clear();
         self.texture_budget_ids.try_reserve(textures.len()).map_err(|_| {
@@ -1272,7 +1280,13 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
             self.set_texture_cache_budget_bytes(original_texture_budget);
             return Err(error);
         }
-
+        // All referenced textures must remain resident throughout this pass.
+        if textures.iter().any(|draw| {
+            !self.texture_cache.contains_key(&draw.texture.gpu_cache_id())
+        }) {
+            self.set_texture_cache_budget_bytes(original_texture_budget);
+            return Err(GpuRenderError::InvalidBatchRange);
+        }
 
         let mut encoder =
             self.context
@@ -1304,17 +1318,10 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
             for batch in batches {
                 match *batch {
                     GpuDisplayListBatch::Rectangles { start, count } => {
-                        let start =
-                            u32::try_from(start).map_err(|_| GpuRenderError::BatchTooLarge {
-                                requested_bytes: rectangle_bytes,
-                                limit_bytes: max_buffer_size,
-                            })?;
-                        let end = u32::try_from(start as usize + count).map_err(|_| {
-                            GpuRenderError::BatchTooLarge {
-                                requested_bytes: rectangle_bytes,
-                                limit_bytes: max_buffer_size,
-                            }
-                        })?;
+                        // Complete-range validation and rectangle_count prove
+                        // these indices fit in u32.
+                        let start = start as u32;
+                        let end = (start as usize + count) as u32;
                         pass.set_pipeline(&self.pipeline);
                         pass.set_vertex_buffer(0, self.vertex_buffer.slice(..));
                         pass.draw(0..6, start..end);
@@ -1331,37 +1338,17 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
                                 crate::texture::TextureFilter::Bilinear => &cached.linear_bind_group,
                             };
                             pass.set_bind_group(1, bind_group, &[]);
-                            let first = u32::try_from(index * 6).map_err(|_| {
-                                GpuRenderError::BatchTooLarge {
-                                    requested_bytes: texture_bytes,
-                                    limit_bytes: max_buffer_size,
-                                }
-                            })?;
+                            // The total texture vertex count was checked above.
+                            let first = (index as u32) * 6;
+                            debug_assert!(first + 6 <= texture_vertex_count_u32);
                             pass.draw(first..first + 6, 0..1);
                         }
                     }
                     GpuDisplayListBatch::Triangles { start, count } => {
-                        let first = start.checked_mul(3).ok_or(GpuRenderError::BatchTooLarge {
-                            requested_bytes: triangle_bytes,
-                            limit_bytes: max_buffer_size,
-                        })?;
-                        let end = start
-                            .checked_add(count)
-                            .and_then(|value| value.checked_mul(3))
-                            .ok_or(GpuRenderError::BatchTooLarge {
-                                requested_bytes: triangle_bytes,
-                                limit_bytes: max_buffer_size,
-                            })?;
-                        let first =
-                            u32::try_from(first).map_err(|_| GpuRenderError::BatchTooLarge {
-                                requested_bytes: triangle_bytes,
-                                limit_bytes: max_buffer_size,
-                            })?;
-                        let end =
-                            u32::try_from(end).map_err(|_| GpuRenderError::BatchTooLarge {
-                                requested_bytes: triangle_bytes,
-                                limit_bytes: max_buffer_size,
-                            })?;
+                        // triangle_vertex_count was checked before the pass;
+                        // validated contiguous ranges therefore fit in u32.
+                        let first = (start * 3) as u32;
+                        let end = ((start + count) * 3) as u32;
                         pass.set_pipeline(&self.triangle_pipeline);
                         pass.set_vertex_buffer(0, self.triangle_vertex_buffer.slice(..));
                         pass.draw(first..end, 0..1);
