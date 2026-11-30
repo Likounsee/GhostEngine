@@ -4501,14 +4501,6 @@ fn gpu_append_stroke_path(
                         ),
                         crate::gpu::GpuColor::from(pixel),
                     ));
-                    next_runs.try_reserve(1).map_err(|_| {
-                        crate::gpu::GpuRenderError::AllocationFailed {
-                            requested_bytes: next_runs
-                                .len()
-                                .saturating_add(1)
-                                .saturating_mul(core::mem::size_of::<ActiveRun>()),
-                        }
-                    })?;
                     next_runs.push((run_start, run_width, run_alpha, output_index));
                 }
             }
