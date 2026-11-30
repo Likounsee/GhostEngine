@@ -6841,4 +6841,72 @@ mod tests {
             [crate::gpu::GpuDisplayListBatch::Rectangles { start: 0, count: 1 }]
         );
     }
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
+    fn gpu_translation_keeps_texture_rectangles_and_texture_layers_ordered() {
+        use crate::{Texture, TextureFilter};
+        use crate::gpu::GpuDisplayListBatch as Batch;
+        use std::sync::Arc;
+
+        let texture = Arc::new(
+            Texture::try_from_pixels(2, 1, &[Color::RED, Color::BLUE]).unwrap(),
+        );
+        let mut list = DisplayList::new();
+        list.push_clip(Rect::new(1, 0, 1, 1));
+        assert!(list
+            .try_draw_texture_region(
+                Arc::clone(&texture),
+                Rect::new(0, 0, 2, 1),
+                Rect::new(0, 0, 2, 1),
+                TextureFilter::Nearest,
+            )
+            .unwrap());
+        list.pop_clip();
+        list.try_fill_rect(Rect::new(2, 0, 1, 1), Color::GREEN)
+            .unwrap();
+        assert!(list
+            .try_draw_texture_region(
+                texture,
+                Rect::new(0, 0, 2, 1),
+                Rect::new(3, 0, 2, 1),
+                TextureFilter::Bilinear,
+            )
+            .unwrap());
+
+        let mut rectangles = Vec::new();
+        let mut triangles = Vec::new();
+        let mut textures = Vec::new();
+        let mut batches = Vec::new();
+        let mut tessellation_scratch = crate::gpu_tessellation::TessellationScratch::default();
+        let mut antialias_scratch = super::GpuAntialiasScratch::default();
+        list.gpu_mixed_batches_into(
+            8,
+            2,
+            &mut rectangles,
+            &mut triangles,
+            &mut textures,
+            &mut batches,
+            &mut tessellation_scratch,
+            &mut antialias_scratch,
+        )
+        .unwrap();
+
+        assert!(triangles.is_empty());
+        assert_eq!(rectangles.len(), 1);
+        assert_eq!(textures.len(), 2);
+        assert_eq!(
+            textures[0].source,
+            [1.0, 0.0, 1.0, 1.0],
+            "clipping must crop the source instead of stretching it",
+        );
+        assert_eq!(
+            batches,
+            [
+                Batch::Textures { start: 0, count: 1 },
+                Batch::Rectangles { start: 0, count: 1 },
+                Batch::Textures { start: 1, count: 1 },
+            ],
+        );
+    }
+
 }
