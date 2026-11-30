@@ -1943,10 +1943,8 @@ impl DisplayList {
         &self,
         width: u32,
         height: u32,
-    ) -> Result<
-        (crate::gpu::GpuColor, Vec<crate::gpu::GpuRectInstance>),
-        crate::gpu::GpuRenderError,
-    > {
+    ) -> Result<(crate::gpu::GpuColor, Vec<crate::gpu::GpuRectInstance>), crate::gpu::GpuRenderError>
+    {
         let target_bounds = Rect::new(0, 0, width, height);
         let mut clear_color = Color::TRANSPARENT;
         let mut rectangles = Vec::new();
@@ -1970,9 +1968,10 @@ impl DisplayList {
                             continue;
                         }
                         let left = start.x.min(end.x).max(0);
-                        let right = start.x.max(end.x).min(
-                            width.saturating_sub(1).min(i32::MAX as u32) as i32,
-                        );
+                        let right = start
+                            .x
+                            .max(end.x)
+                            .min(width.saturating_sub(1).min(i32::MAX as u32) as i32);
                         if left > right {
                             continue;
                         }
@@ -1987,9 +1986,10 @@ impl DisplayList {
                             continue;
                         }
                         let top = start.y.min(end.y).max(0);
-                        let bottom = start.y.max(end.y).min(
-                            height.saturating_sub(1).min(i32::MAX as u32) as i32,
-                        );
+                        let bottom = start
+                            .y
+                            .max(end.y)
+                            .min(height.saturating_sub(1).min(i32::MAX as u32) as i32);
                         if top > bottom {
                             continue;
                         }
@@ -2071,10 +2071,9 @@ impl DisplayList {
                         };
                         rectangles.try_reserve(1).map_err(|_| {
                             crate::gpu::GpuRenderError::AllocationFailed {
-                                requested_bytes: rectangles
-                                    .len()
-                                    .saturating_add(1)
-                                    .saturating_mul(core::mem::size_of::<crate::gpu::GpuRectInstance>()),
+                                requested_bytes: rectangles.len().saturating_add(1).saturating_mul(
+                                    core::mem::size_of::<crate::gpu::GpuRectInstance>(),
+                                ),
                             }
                         })?;
                         rectangles.push(crate::gpu::GpuRectInstance::new(
@@ -2317,7 +2316,7 @@ fn rounded_rect_path(rect: Rect, radius: u32) -> Path {
 #[cfg(test)]
 mod tests {
     use super::DisplayList;
-    use crate::{Color, Framebuffer, Point, Rect, StrokeStyle, Transform2D};
+    use crate::{Color, Framebuffer, Path, Point, Rect, StrokeStyle, Transform2D};
 
     #[test]
     fn fallible_rect_and_texture_recording_preserves_order_and_rejects_invalid_regions() {
@@ -3961,5 +3960,4 @@ mod tests {
             crate::gpu::GpuRect::new(3.0, 1.0, 1.0, 6.0)
         );
     }
-
 }
