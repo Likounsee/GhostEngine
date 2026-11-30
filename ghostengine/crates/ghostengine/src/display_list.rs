@@ -7305,6 +7305,51 @@ mod tests {
 
     #[cfg(feature = "gpu-wgpu")]
     #[test]
+    fn gpu_translation_keeps_unsupported_bends_on_coverage_fallback() {
+        let mut path = Path::new();
+        path.move_to(crate::Vector::new(2.0, 4.0))
+            .line_to(crate::Vector::new(8.0, 4.0))
+            .line_to(crate::Vector::new(8.0, 10.0))
+            .line_to(crate::Vector::new(12.0, 12.0));
+        let geometry = path.flatten(0.25).unwrap();
+        let mut triangles = Vec::new();
+        let handled = super::gpu_append_native_stroke(
+            &geometry,
+            StrokeStyle::new(2.0),
+            Color::WHITE,
+            false,
+            Rect::new(0, 0, 16, 16),
+            16,
+            16,
+            &mut triangles,
+        )
+        .unwrap();
+
+        assert!(!handled, "multi-bend paths remain on the established coverage path");
+        assert!(triangles.is_empty());
+
+        let mut sharp = Path::new();
+        sharp.move_to(crate::Vector::new(2.0, 4.0))
+            .line_to(crate::Vector::new(8.0, 4.0))
+            .line_to(crate::Vector::new(2.1, 4.1));
+        let sharp_geometry = sharp.flatten(0.25).unwrap();
+        let handled = super::gpu_append_native_stroke(
+            &sharp_geometry,
+            StrokeStyle::new(2.0).with_join(crate::StrokeJoin::Miter).with_miter_limit(1.0),
+            Color::WHITE,
+            false,
+            Rect::new(0, 0, 16, 16),
+            16,
+            16,
+            &mut triangles,
+        )
+        .unwrap();
+        assert!(!handled, "miter joins beyond their configured limit must fall back");
+        assert!(triangles.is_empty());
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
     fn gpu_translation_keeps_non_collinear_round_strokes_on_coverage_fallback() {
         let mut path = Path::new();
         path.move_to(crate::Vector::new(2.0, 4.0))
