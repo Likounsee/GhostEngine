@@ -183,6 +183,12 @@ impl Texture {
         }
     }
 
+    /// Stable process-local identity for the GPU renderer's immutable texture cache.
+    #[cfg(feature = "gpu-wgpu")]
+    pub(crate) const fn gpu_cache_id(&self) -> u64 {
+        self.id
+    }
+
     /// Returns true when every texel has fully opaque alpha.
     ///
     /// This property is computed once at construction and allows renderers to
