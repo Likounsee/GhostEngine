@@ -1002,6 +1002,7 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
         result
     }
 
+    #[rustfmt::skip]
     fn render_mixed_batches(
         &mut self,
         rectangles: &[GpuRectInstance],
@@ -2280,6 +2281,27 @@ mod tests {
             super::GpuDisplayListBatch::Triangles { start: 1, count: 2 },
         ];
         assert_eq!(super::validate_display_list_batches(5, 3, 0, &batches), Ok(()));
+    }
+
+    #[test]
+    fn display_list_batch_validation_accepts_ordered_texture_ranges() {
+        use super::GpuDisplayListBatch as Batch;
+        let batches = [
+            Batch::Textures { start: 0, count: 2 },
+            Batch::Rectangles { start: 0, count: 1 },
+            Batch::Textures { start: 2, count: 1 },
+        ];
+        assert_eq!(super::validate_display_list_batches(1, 0, 3, &batches), Ok(()));
+    }
+
+    #[test]
+    fn display_list_batch_validation_rejects_texture_gaps() {
+        use super::{GpuDisplayListBatch as Batch, GpuRenderError};
+        let batches = [Batch::Textures { start: 1, count: 1 }];
+        assert_eq!(
+            super::validate_display_list_batches(0, 0, 2, &batches),
+            Err(GpuRenderError::InvalidBatchRange)
+        );
     }
 
     #[test]
