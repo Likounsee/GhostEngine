@@ -4,7 +4,7 @@
 //! adapter metadata rather than WGPU types. WGPU remains an implementation
 //! detail of the GPU backend.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::fmt;
 
 /// Preference used when selecting a compatible graphics adapter.
@@ -265,6 +265,7 @@ impl GpuRectInstance {
 
 /// Cached immutable GPU copy of a GhostEngine texture.
 struct GpuTextureResource {
+    byte_size: u64,
     _texture: wgpu::Texture,
     _view: wgpu::TextureView,
     nearest_bind_group: wgpu::BindGroup,
@@ -506,6 +507,9 @@ pub struct GpuOffscreenTarget<'a> {
     texture_vertex_buffer: wgpu::Buffer,
     texture_vertex_staging: Vec<u8>,
     texture_cache: HashMap<u64, GpuTextureResource>,
+    texture_cache_lru: VecDeque<u64>,
+    texture_cache_bytes: u64,
+    texture_cache_budget_bytes: u64,
     triangle_vertex_buffer: wgpu::Buffer,
     triangle_vertex_capacity: u64,
     triangle_vertex_staging: Vec<u8>,
@@ -917,6 +921,9 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
             texture_vertex_buffer,
             texture_vertex_staging: Vec::with_capacity(9 * 96),
             texture_cache: HashMap::new(),
+            texture_cache_lru: VecDeque::new(),
+            texture_cache_bytes: 0,
+            texture_cache_budget_bytes: 256 * 1024 * 1024,
             triangle_vertex_buffer,
             triangle_vertex_capacity,
             triangle_vertex_staging: Vec::new(),
@@ -1272,7 +1279,28 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
     #[rustfmt::skip]
     fn ensure_texture_cached(&mut self, texture: &crate::Texture) -> Result<u64, GpuRenderError> {
         let texture_id = texture.gpu_cache_id();
-        if !self.texture_cache.contains_key(&texture_id) {
+        if self.texture_cache.contains_key(&texture_id) {
+            self.texture_cache_lru.retain(|cached_id| *cached_id != texture_id);
+            self.texture_cache_lru.push_back(texture_id);
+            return Ok(texture_id);
+        }
+        let byte_size = u64::from(texture.width())
+            .checked_mul(u64::from(texture.height()))
+            .and_then(|pixels| pixels.checked_mul(4))
+            .ok_or(GpuRenderError::AllocationFailed {
+                requested_bytes: usize::MAX,
+            })?;
+        while self.texture_cache_bytes.saturating_add(byte_size)
+            > self.texture_cache_budget_bytes
+        {
+            let Some(evicted_id) = self.texture_cache_lru.pop_front() else {
+                break;
+            };
+            if let Some(evicted) = self.texture_cache.remove(&evicted_id) {
+                self.texture_cache_bytes = self.texture_cache_bytes.saturating_sub(evicted.byte_size);
+            }
+        }
+        {
             let gpu_texture = self
                 .context
                 ._device
@@ -1368,12 +1396,15 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
             self.texture_cache.insert(
                 texture_id,
                 GpuTextureResource {
+                    byte_size,
                     _texture: gpu_texture,
                     _view: view,
                     nearest_bind_group,
                     linear_bind_group,
                 },
             );
+            self.texture_cache_bytes = self.texture_cache_bytes.saturating_add(byte_size);
+            self.texture_cache_lru.push_back(texture_id);
         }
 
         Ok(texture_id)
@@ -1616,6 +1647,37 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
     /// entire lifetime.
     pub fn clear_texture_cache(&mut self) {
         self.texture_cache.clear();
+        self.texture_cache_lru.clear();
+        self.texture_cache_bytes = 0;
+    }
+
+    /// Sets the maximum retained GPU texture-cache size in bytes.
+    ///
+    /// Least-recently-used entries are evicted immediately when the new budget
+    /// is lower than the current cache footprint. A single texture larger than
+    /// the budget may remain cached until another texture is uploaded.
+    pub fn set_texture_cache_budget_bytes(&mut self, budget_bytes: u64) {
+        self.texture_cache_budget_bytes = budget_bytes;
+        while self.texture_cache_bytes > budget_bytes {
+            let Some(evicted_id) = self.texture_cache_lru.pop_front() else {
+                break;
+            };
+            if let Some(evicted) = self.texture_cache.remove(&evicted_id) {
+                self.texture_cache_bytes = self.texture_cache_bytes.saturating_sub(evicted.byte_size);
+            }
+        }
+    }
+
+    /// Returns the approximate GPU bytes retained by cached RGBA8 textures.
+    #[must_use]
+    pub const fn cached_texture_bytes(&self) -> u64 {
+        self.texture_cache_bytes
+    }
+
+    /// Returns the configured GPU texture-cache budget.
+    #[must_use]
+    pub const fn texture_cache_budget_bytes(&self) -> u64 {
+        self.texture_cache_budget_bytes
     }
 
     /// Returns the number of cached texture resources owned by this target.
