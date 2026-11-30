@@ -6510,6 +6510,7 @@ mod tests {
 
         let mut rectangles = Vec::new();
         let mut triangles = Vec::new();
+        let mut textures = Vec::new();
         let mut batches = Vec::new();
         let mut tessellation_scratch = crate::gpu_tessellation::TessellationScratch::default();
         let mut antialias_scratch = super::GpuAntialiasScratch::default();
@@ -6518,6 +6519,7 @@ mod tests {
             8,
             &mut rectangles,
             &mut triangles,
+            &mut textures,
             &mut batches,
             &mut tessellation_scratch,
             &mut antialias_scratch,
@@ -6661,6 +6663,7 @@ mod tests {
         );
         let mut rectangles = Vec::new();
         let mut triangles = Vec::new();
+        let mut textures = Vec::new();
         let mut batches = Vec::new();
         let mut tessellation_scratch = crate::gpu_tessellation::TessellationScratch::default();
         let mut antialias_scratch = super::GpuAntialiasScratch::default();
@@ -6669,6 +6672,7 @@ mod tests {
             8,
             &mut rectangles,
             &mut triangles,
+            &mut textures,
             &mut batches,
             &mut tessellation_scratch,
             &mut antialias_scratch,
@@ -6713,6 +6717,7 @@ mod tests {
 
         let mut rectangles = Vec::new();
         let mut triangles = Vec::new();
+        let mut textures = Vec::new();
         let mut batches = Vec::new();
         let mut tessellation_scratch = crate::gpu_tessellation::TessellationScratch::default();
         let mut antialias_scratch = super::GpuAntialiasScratch::default();
@@ -6721,6 +6726,7 @@ mod tests {
             8,
             &mut rectangles,
             &mut triangles,
+            &mut textures,
             &mut batches,
             &mut tessellation_scratch,
             &mut antialias_scratch,
@@ -6765,6 +6771,7 @@ mod tests {
 
         let mut rectangles = Vec::new();
         let mut triangles = Vec::new();
+        let mut textures = Vec::new();
         let mut batches = Vec::new();
         let mut tessellation_scratch = crate::gpu_tessellation::TessellationScratch::default();
         let mut antialias_scratch = super::GpuAntialiasScratch::default();
@@ -6773,6 +6780,7 @@ mod tests {
             16,
             &mut rectangles,
             &mut triangles,
+            &mut textures,
             &mut batches,
             &mut tessellation_scratch,
             &mut antialias_scratch,
@@ -6808,6 +6816,7 @@ mod tests {
 
         let mut rectangles = Vec::new();
         let mut triangles = Vec::new();
+        let mut textures = Vec::new();
         let mut batches = Vec::new();
         let mut tessellation_scratch = crate::gpu_tessellation::TessellationScratch::default();
         let mut antialias_scratch = super::GpuAntialiasScratch::default();
