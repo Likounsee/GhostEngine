@@ -2301,9 +2301,7 @@ mod tests {
         use crate::{Color, Texture, TextureFilter};
         use std::sync::Arc;
 
-        let texture = Arc::new(
-            Texture::try_from_pixels(2, 1, &[Color::RED, Color::BLUE]).unwrap(),
-        );
+        let texture = Arc::new(Texture::try_from_pixels(2, 1, &[Color::RED, Color::BLUE]).unwrap());
         let other = Arc::new(Texture::try_from_pixels(1, 1, &[Color::WHITE]).unwrap());
         let make_draw = |texture: Arc<Texture>, filter| GpuTextureDraw {
             texture,
