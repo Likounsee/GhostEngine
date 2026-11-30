@@ -371,6 +371,8 @@ pub struct GpuOffscreenTarget<'a> {
     triangle_vertex_staging: Vec<u8>,
     // Retain translated display-list geometry across frames.
     display_list_triangles: Vec<GpuTriangle>,
+    // Reuse the compact rectangle batch produced from display lists.
+    display_list_rectangles: Vec<GpuRectInstance>,
     // Reuse direct-path tessellation and triangle staging across calls.
     path_triangles: Vec<GpuTriangle>,
     path_tessellation_scratch: crate::gpu_tessellation::TessellationScratch,
@@ -668,6 +670,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             triangle_vertex_capacity,
             triangle_vertex_staging: Vec::new(),
             display_list_triangles: Vec::new(),
+            display_list_rectangles: Vec::new(),
             path_triangles: Vec::new(),
             path_tessellation_scratch: crate::gpu_tessellation::TessellationScratch::default(),
             antialias_scratch: crate::display_list::GpuAntialiasScratch::default(),
@@ -693,11 +696,15 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         &mut self,
         display_list: &crate::DisplayList,
     ) -> Result<(), GpuRenderError> {
-        match display_list.gpu_rect_instances(self.width, self.height) {
-            Ok((clear_color, rectangles)) => self.render_rects(&rectangles, clear_color),
+        let mut rectangles = core::mem::take(&mut self.display_list_rectangles);
+        let rectangle_result =
+            display_list.gpu_rect_instances_into(self.width, self.height, &mut rectangles);
+        let result = match rectangle_result {
+            Ok(clear_color) => self.render_rects(&rectangles, clear_color),
             Err(GpuRenderError::UnsupportedDisplayListCommand) => {
+                rectangles.clear();
                 let mut triangles = core::mem::take(&mut self.display_list_triangles);
-                let result = display_list
+                let triangle_result = display_list
                     .gpu_triangles_into_with_scratch(
                         self.width,
                         self.height,
@@ -707,10 +714,12 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                     )
                     .and_then(|clear_color| self.render_triangles(&triangles, clear_color));
                 self.display_list_triangles = triangles;
-                result
+                triangle_result
             }
             Err(error) => Err(error),
-        }
+        };
+        self.display_list_rectangles = rectangles;
+        result
     }
 
     /// Clears the target and draws tessellated path triangles on the GPU.
