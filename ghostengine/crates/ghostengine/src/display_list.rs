@@ -6549,6 +6549,83 @@ mod tests {
 
     #[cfg(feature = "gpu-wgpu")]
     #[test]
+    fn gpu_translation_skips_degenerate_butt_stroke_subpaths() {
+        let geometry = crate::path::FlattenedPath {
+            subpaths: vec![
+                crate::path::FlattenedSubpath {
+                    points: vec![crate::Vector::new(3.0, 3.0)],
+                    closed: false,
+                },
+                crate::path::FlattenedSubpath {
+                    points: vec![
+                        crate::Vector::new(5.0, 5.0),
+                        crate::Vector::new(5.0, 5.0),
+                    ],
+                    closed: false,
+                },
+                crate::path::FlattenedSubpath {
+                    points: vec![
+                        crate::Vector::new(2.0, 4.0),
+                        crate::Vector::new(8.0, 4.0),
+                    ],
+                    closed: false,
+                },
+            ],
+        };
+        let mut triangles = Vec::new();
+        let handled = super::gpu_append_native_stroke(
+            &geometry,
+            StrokeStyle::new(2.0),
+            Color::WHITE,
+            false,
+            Rect::new(0, 0, 16, 12),
+            16,
+            12,
+            &mut triangles,
+        )
+        .unwrap();
+
+        assert!(handled);
+        assert_eq!(triangles.len(), 2);
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
+    fn gpu_translation_handles_only_degenerate_butt_stroke_subpaths_without_draws() {
+        let geometry = crate::path::FlattenedPath {
+            subpaths: vec![
+                crate::path::FlattenedSubpath {
+                    points: Vec::new(),
+                    closed: false,
+                },
+                crate::path::FlattenedSubpath {
+                    points: vec![
+                        crate::Vector::new(5.0, 5.0),
+                        crate::Vector::new(5.0, 5.0),
+                    ],
+                    closed: false,
+                },
+            ],
+        };
+        let mut triangles = Vec::new();
+        let handled = super::gpu_append_native_stroke(
+            &geometry,
+            StrokeStyle::new(2.0),
+            Color::WHITE,
+            false,
+            Rect::new(0, 0, 16, 12),
+            16,
+            12,
+            &mut triangles,
+        )
+        .unwrap();
+
+        assert!(handled);
+        assert!(triangles.is_empty());
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
     fn gpu_translation_keeps_non_collinear_strokes_on_coverage_fallback() {
         let mut path = Path::new();
         path.move_to(crate::Vector::new(2.0, 4.0))
