@@ -6485,6 +6485,65 @@ mod tests {
 
     #[cfg(feature = "gpu-wgpu")]
     #[test]
+    fn gpu_translation_coalesces_collinear_multi_segment_strokes() {
+        let mut path = Path::new();
+        path.move_to(crate::Vector::new(2.0, 4.0))
+            .line_to(crate::Vector::new(6.0, 4.0))
+            .line_to(crate::Vector::new(6.0, 4.0))
+            .line_to(crate::Vector::new(10.0, 4.0));
+        let geometry = path.flatten(0.25).unwrap();
+        let mut triangles = Vec::new();
+        let handled = super::gpu_append_native_stroke(
+            &geometry,
+            StrokeStyle::new(2.0),
+            Color::WHITE,
+            false,
+            Rect::new(0, 0, 16, 12),
+            16,
+            12,
+            &mut triangles,
+        )
+        .unwrap();
+
+        assert!(handled);
+        assert_eq!(triangles.len(), 2);
+        assert_eq!(
+            triangles[0].points,
+            [
+                crate::Vector::new(2.0, 5.0),
+                crate::Vector::new(2.0, 3.0),
+                crate::Vector::new(10.0, 5.0),
+            ]
+        );
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
+    fn gpu_translation_keeps_non_collinear_strokes_on_coverage_fallback() {
+        let mut path = Path::new();
+        path.move_to(crate::Vector::new(2.0, 4.0))
+            .line_to(crate::Vector::new(8.0, 4.0))
+            .line_to(crate::Vector::new(8.0, 9.0));
+        let geometry = path.flatten(0.25).unwrap();
+        let mut triangles = Vec::new();
+        let handled = super::gpu_append_native_stroke(
+            &geometry,
+            StrokeStyle::new(2.0),
+            Color::WHITE,
+            false,
+            Rect::new(0, 0, 16, 12),
+            16,
+            12,
+            &mut triangles,
+        )
+        .unwrap();
+
+        assert!(!handled);
+        assert!(triangles.is_empty());
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
     fn gpu_translation_clips_simple_strokes_on_native_triangle_path() {
         let mut path = Path::new();
         path.move_to(crate::Vector::new(2.0, 4.0))
