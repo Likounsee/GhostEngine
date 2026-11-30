@@ -2196,9 +2196,10 @@ impl DisplayList {
                             continue;
                         }
                         let left = start.x.min(end.x).max(0);
-                        let right = start.x.max(end.x).min(
-                            width.saturating_sub(1).min(i32::MAX as u32) as i32,
-                        );
+                        let right = start
+                            .x
+                            .max(end.x)
+                            .min(width.saturating_sub(1).min(i32::MAX as u32) as i32);
                         if left > right {
                             continue;
                         }
@@ -2213,9 +2214,10 @@ impl DisplayList {
                             continue;
                         }
                         let top = start.y.min(end.y).max(0);
-                        let bottom = start.y.max(end.y).min(
-                            height.saturating_sub(1).min(i32::MAX as u32) as i32,
-                        );
+                        let bottom = start
+                            .y
+                            .max(end.y)
+                            .min(height.saturating_sub(1).min(i32::MAX as u32) as i32);
                         if top > bottom {
                             continue;
                         }
@@ -2302,8 +2304,9 @@ impl DisplayList {
                         let rule = match fill_rule {
                             PathFillRule::EvenOdd => crate::gpu_tessellation::FillRule::EvenOdd,
                             PathFillRule::NonZero => crate::gpu_tessellation::FillRule::NonZero,
-                            PathFillRule::EvenOddAntialiased
-                            | PathFillRule::NonZeroAntialiased => unreachable!(),
+                            PathFillRule::EvenOddAntialiased | PathFillRule::NonZeroAntialiased => {
+                                unreachable!()
+                            }
                         };
                         let mesh = tessellation_scratch.tessellate(geometry, rule);
                         if effective_clip == target_bounds {
@@ -2317,9 +2320,11 @@ impl DisplayList {
                                         >()),
                                 }
                             })?;
-                            triangles.extend(mesh.iter().copied().map(|points| {
-                                crate::gpu::GpuTriangle::new(points, gpu_color)
-                            }));
+                            triangles.extend(
+                                mesh.iter()
+                                    .copied()
+                                    .map(|points| crate::gpu::GpuTriangle::new(points, gpu_color)),
+                            );
                         } else {
                             gpu_append_clipped_mesh_triangles(
                                 mesh,
@@ -2404,12 +2409,20 @@ fn gpu_append_clipped_mesh_triangles(
                 if boundary < 2 {
                     let x = if boundary == 0 { left } else { right };
                     let delta = end.x - start.x;
-                    let t = if delta == 0.0 { 0.0 } else { (x - start.x) / delta };
+                    let t = if delta == 0.0 {
+                        0.0
+                    } else {
+                        (x - start.x) / delta
+                    };
                     crate::Vector::new(x, start.y + (end.y - start.y) * t)
                 } else {
                     let y = if boundary == 2 { top } else { bottom };
                     let delta = end.y - start.y;
-                    let t = if delta == 0.0 { 0.0 } else { (y - start.y) / delta };
+                    let t = if delta == 0.0 {
+                        0.0
+                    } else {
+                        (y - start.y) / delta
+                    };
                     crate::Vector::new(start.x + (end.x - start.x) * t, y)
                 }
             };
@@ -2445,7 +2458,10 @@ fn gpu_append_clipped_mesh_triangles(
             let first = polygon[0];
             for index in 1..(polygon_len - 1) {
                 let points = [first, polygon[index], polygon[index + 1]];
-                if points.iter().all(|point| point.x.is_finite() && point.y.is_finite()) {
+                if points
+                    .iter()
+                    .all(|point| point.x.is_finite() && point.y.is_finite())
+                {
                     output.push(crate::gpu::GpuTriangle::new(points, color));
                 }
             }
@@ -2469,14 +2485,14 @@ fn gpu_append_rect_triangles(
     let bottom_right = crate::Vector::new(right, bottom);
     let bottom_left = crate::Vector::new(left, bottom);
 
-    output.try_reserve(2).map_err(|_| {
-        crate::gpu::GpuRenderError::AllocationFailed {
+    output
+        .try_reserve(2)
+        .map_err(|_| crate::gpu::GpuRenderError::AllocationFailed {
             requested_bytes: output
                 .len()
                 .saturating_add(2)
                 .saturating_mul(core::mem::size_of::<crate::gpu::GpuTriangle>()),
-        }
-    })?;
+        })?;
     output.push(crate::gpu::GpuTriangle::new(
         [top_left, top_right, bottom_right],
         color,
@@ -2989,14 +3005,14 @@ fn gpu_append_antialiased_path(
         }
         None => {
             scratch.coverage = Some(
-                Framebuffer::new(local_clip.width, local_clip.height, Color::TRANSPARENT)
-                    .map_err(|_| crate::gpu::GpuRenderError::AllocationFailed {
-                        requested_bytes,
-                    })?,
+                Framebuffer::new(local_clip.width, local_clip.height, Color::TRANSPARENT).map_err(
+                    |_| crate::gpu::GpuRenderError::AllocationFailed { requested_bytes },
+                )?,
             );
-            scratch.coverage.as_mut().ok_or(
-                crate::gpu::GpuRenderError::AllocationFailed { requested_bytes },
-            )?
+            scratch
+                .coverage
+                .as_mut()
+                .ok_or(crate::gpu::GpuRenderError::AllocationFailed { requested_bytes })?
         }
     };
 
@@ -4730,9 +4746,10 @@ mod tests {
         assert!(!triangles.is_empty());
         assert!(triangles.iter().all(|triangle| {
             triangle.color == crate::gpu::GpuColor::from(Color::BLUE)
-                && triangle.points.iter().all(|point| {
-                    (2.0..=5.0).contains(&point.x) && (3.0..=5.0).contains(&point.y)
-                })
+                && triangle
+                    .points
+                    .iter()
+                    .all(|point| (2.0..=5.0).contains(&point.x) && (3.0..=5.0).contains(&point.y))
         }));
     }
 
@@ -4862,13 +4879,8 @@ mod tests {
             .line_to(crate::Vector::new(4.0, 8.0))
             .line_to(crate::Vector::new(1.0, 8.0))
             .close();
-        list.fill_path(
-            concave_path,
-            Transform2D::IDENTITY,
-            Color::GREEN,
-            0.2,
-        )
-        .unwrap();
+        list.fill_path(concave_path, Transform2D::IDENTITY, Color::GREEN, 0.2)
+            .unwrap();
 
         let mut rectangles = Vec::new();
         let mut scratch = super::GpuAntialiasScratch::default();
@@ -4940,8 +4952,7 @@ mod tests {
         .unwrap();
 
         let mut triangles = Vec::new();
-        let mut tessellation_scratch =
-            crate::gpu_tessellation::TessellationScratch::default();
+        let mut tessellation_scratch = crate::gpu_tessellation::TessellationScratch::default();
         let mut antialias_scratch = super::GpuAntialiasScratch::default();
 
         list.gpu_triangles_into_with_scratch(
