@@ -6846,13 +6846,11 @@ mod tests {
     #[cfg(feature = "gpu-wgpu")]
     #[test]
     fn gpu_translation_keeps_texture_rectangles_and_texture_layers_ordered() {
-        use crate::{Texture, TextureFilter};
         use crate::gpu::GpuDisplayListBatch as Batch;
+        use crate::{Texture, TextureFilter};
         use std::sync::Arc;
 
-        let texture = Arc::new(
-            Texture::try_from_pixels(2, 1, &[Color::RED, Color::BLUE]).unwrap(),
-        );
+        let texture = Arc::new(Texture::try_from_pixels(2, 1, &[Color::RED, Color::BLUE]).unwrap());
         let mut list = DisplayList::new();
         list.push_clip(Rect::new(1, 0, 1, 1));
         assert!(list
