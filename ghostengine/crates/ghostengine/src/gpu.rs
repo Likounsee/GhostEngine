@@ -367,7 +367,7 @@ struct Params {
 var<uniform> params: Params;
 
 struct VertexInput {
-    @location(0) position: vec2<f32>,
+    @location(0) rect: vec4<f32>,
     @location(1) color: vec4<f32>,
 };
 
@@ -377,10 +377,22 @@ struct VertexOutput {
 };
 
 @vertex
-fn vs_main(input: VertexInput) -> VertexOutput {
+fn vs_main(
+    @builtin(vertex_index) vertex_index: u32,
+    input: VertexInput
+) -> VertexOutput {
+    let corners = array<vec2<f32>, 6>(
+        vec2<f32>(0.0, 0.0),
+        vec2<f32>(1.0, 0.0),
+        vec2<f32>(0.0, 1.0),
+        vec2<f32>(0.0, 1.0),
+        vec2<f32>(1.0, 0.0),
+        vec2<f32>(1.0, 1.0)
+    );
+    let pixel_position = input.rect.xy + corners[vertex_index] * input.rect.zw;
     let clip = vec2<f32>(
-        (input.position.x / params.viewport.x) * 2.0 - 1.0,
-        1.0 - (input.position.y / params.viewport.y) * 2.0
+        (pixel_position.x / params.viewport.x) * 2.0 - 1.0,
+        1.0 - (pixel_position.y / params.viewport.y) * 2.0
     );
 
     var output: VertexOutput;
@@ -427,10 +439,10 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             ._queue
             .write_buffer(&uniform_buffer, 0, &viewport_bytes);
 
-        const VERTEX_STRIDE: u64 = 24;
-        let vertex_capacity = VERTEX_STRIDE * 6;
+        const INSTANCE_STRIDE: u64 = 32;
+        let vertex_capacity = INSTANCE_STRIDE;
         let vertex_buffer = context._device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("GhostEngine solid rectangle vertices"),
+            label: Some("GhostEngine rectangle instances"),
             size: vertex_capacity,
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
@@ -454,7 +466,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                     bind_group_layouts: &[&bind_group_layout],
                     push_constant_ranges: &[],
                 });
-        let vertex_attributes = wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x4];
+        let vertex_attributes = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4];
         let pipeline = context
             ._device
             .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -465,8 +477,8 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                     entry_point: Some("vs_main"),
                     compilation_options: wgpu::PipelineCompilationOptions::default(),
                     buffers: &[wgpu::VertexBufferLayout {
-                        array_stride: VERTEX_STRIDE,
-                        step_mode: wgpu::VertexStepMode::Vertex,
+                        array_stride: INSTANCE_STRIDE,
+                        step_mode: wgpu::VertexStepMode::Instance,
                         attributes: &vertex_attributes,
                     }],
                 },
@@ -567,21 +579,19 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             }
         }
 
-        const VERTEX_STRIDE: u64 = 24;
-        const VERTICES_PER_RECTANGLE: u64 = 6;
-        let vertex_count = (rectangles.len() as u64)
-            .checked_mul(VERTICES_PER_RECTANGLE)
-            .ok_or(GpuRenderError::BatchTooLarge {
+        const INSTANCE_STRIDE: u64 = 32;
+        let instance_count = u64::try_from(rectangles.len()).map_err(|_| {
+            GpuRenderError::BatchTooLarge {
                 requested_bytes: u64::MAX,
                 limit_bytes: self.context._device.limits().max_buffer_size,
-            })?;
-        let required_bytes =
-            vertex_count
-                .checked_mul(VERTEX_STRIDE)
-                .ok_or(GpuRenderError::BatchTooLarge {
-                    requested_bytes: u64::MAX,
-                    limit_bytes: self.context._device.limits().max_buffer_size,
-                })?;
+            }
+        })?;
+        let required_bytes = instance_count.checked_mul(INSTANCE_STRIDE).ok_or(
+            GpuRenderError::BatchTooLarge {
+                requested_bytes: u64::MAX,
+                limit_bytes: self.context._device.limits().max_buffer_size,
+            },
+        )?;
         let max_buffer_size = self.context._device.limits().max_buffer_size;
         if required_bytes > max_buffer_size {
             return Err(GpuRenderError::BatchTooLarge {
@@ -589,8 +599,8 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                 limit_bytes: max_buffer_size,
             });
         }
-        let vertex_count =
-            u32::try_from(vertex_count).map_err(|_| GpuRenderError::BatchTooLarge {
+        let instance_count =
+            u32::try_from(instance_count).map_err(|_| GpuRenderError::BatchTooLarge {
                 requested_bytes: required_bytes,
                 limit_bytes: max_buffer_size,
             })?;
@@ -609,30 +619,18 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                 })?;
             for instance in rectangles {
                 let rect = instance.rect;
-                let left = rect.x;
-                let top = rect.y;
-                let right = rect.x + rect.width;
-                let bottom = rect.y + rect.height;
                 let color = instance.color;
-                let vertices = [
-                    [left, top],
-                    [right, top],
-                    [left, bottom],
-                    [left, bottom],
-                    [right, top],
-                    [right, bottom],
-                ];
-                for position in vertices {
-                    for value in [
-                        position[0],
-                        position[1],
-                        color.red,
-                        color.green,
-                        color.blue,
-                        color.alpha,
-                    ] {
-                        self.vertex_staging.extend_from_slice(&value.to_ne_bytes());
-                    }
+                for value in [
+                    rect.x,
+                    rect.y,
+                    rect.width,
+                    rect.height,
+                    color.red,
+                    color.green,
+                    color.blue,
+                    color.alpha,
+                ] {
+                    self.vertex_staging.extend_from_slice(&value.to_ne_bytes());
                 }
             }
 
@@ -682,9 +680,9 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             });
             pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, &self.bind_group, &[]);
-            if vertex_count > 0 {
+            if instance_count > 0 {
                 pass.set_vertex_buffer(0, self.vertex_buffer.slice(..));
-                pass.draw(0..vertex_count, 0..1);
+                pass.draw(0..6, 0..instance_count);
             }
         }
         self.context._queue.submit(Some(encoder.finish()));
