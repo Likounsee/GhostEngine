@@ -2278,6 +2278,7 @@ impl DisplayList {
                             )
                         },
                         rectangles,
+                        antialias_scratch,
                     )?;
                 }
                 Command::ConicGradient {
@@ -2306,6 +2307,7 @@ impl DisplayList {
                             Some(gradient.sample((angle - start_angle).rem_euclid(TAU) / TAU))
                         },
                         rectangles,
+                        antialias_scratch,
                     )?;
                 }
                 Command::StrokePath {
@@ -6361,7 +6363,7 @@ mod tests {
 
     #[cfg(feature = "gpu-wgpu")]
     #[test]
-    fn gpu_gradient_translation_coalesces_identical_horizontal_samples() {
+    fn gpu_gradient_translation_coalesces_identical_samples_across_rows() {
         let mut rectangles = Vec::new();
         let mut scratch = super::GpuAntialiasScratch::default();
         super::gpu_append_gradient_pixels(
@@ -6380,7 +6382,7 @@ mod tests {
         assert_eq!(rectangles[0].rect.height, 32.0);
         assert!(rectangles.iter().all(|rectangle| {
             rectangle.rect.width == 64.0
-                && rectangle.rect.height == 1.0
+                && rectangle.rect.height == 32.0
                 && rectangle.color == crate::gpu::GpuColor::from(Color::rgba(24, 48, 96, 255))
         }));
     }
@@ -6398,6 +6400,7 @@ mod tests {
             256,
             |_| None,
             &mut rectangles,
+            &mut scratch,
         )
         .unwrap();
 
