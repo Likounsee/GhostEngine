@@ -6742,6 +6742,35 @@ mod tests {
 
     #[cfg(feature = "gpu-wgpu")]
     #[test]
+    fn gpu_translation_builds_finite_round_capsules_for_reversed_diagonal_paths() {
+        let mut path = Path::new();
+        path.move_to(crate::Vector::new(14.0, 12.0))
+            .line_to(crate::Vector::new(8.0, 8.0))
+            .line_to(crate::Vector::new(2.0, 4.0));
+        let geometry = path.flatten(0.25).unwrap();
+        let mut triangles = Vec::new();
+        let handled = super::gpu_append_native_stroke(
+            &geometry,
+            StrokeStyle::new(3.0).with_cap(super::StrokeCap::Round),
+            Color::rgba(80, 120, 200, 160),
+            false,
+            Rect::new(0, 0, 20, 18),
+            20,
+            18,
+            &mut triangles,
+        )
+        .unwrap();
+
+        assert!(handled);
+        assert_eq!(triangles.len(), super::GPU_ROUND_CAP_SEGMENTS * 2 + 2);
+        assert!(triangles.iter().all(|triangle| {
+            triangle.points.iter().all(|point| point.x.is_finite() && point.y.is_finite())
+                && triangle.color == crate::gpu::GpuColor::from(Color::rgba(80, 120, 200, 160))
+        }));
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
     fn gpu_translation_clips_native_round_capsule_mesh() {
         let mut path = Path::new();
         path.move_to(crate::Vector::new(2.0, 6.0))
