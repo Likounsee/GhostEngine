@@ -159,7 +159,8 @@ impl TessellationScratch {
                     self.active.push((edge.x_at(middle), index, edge.winding));
                 }
             }
-            self.active.sort_by(|left, right| left.0.total_cmp(&right.0));
+            self.active
+                .sort_by(|left, right| left.0.total_cmp(&right.0));
 
             self.spans.clear();
             match fill_rule {
