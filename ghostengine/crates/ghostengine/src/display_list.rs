@@ -2007,7 +2007,15 @@ impl DisplayList {
                             {
                                 return total;
                             }
-                            let count = if style.cap == StrokeCap::Round {
+                            let count = if path.closed {
+                                gpu_native_closed_stroke_triangle_count(
+                                    &path.points,
+                                    radius,
+                                    *style,
+                                    *color,
+                                )
+                                .unwrap_or(0)
+                            } else if style.cap == StrokeCap::Round {
                                 gpu_native_collinear_stroke_capsule_basis(&path.points, radius)
                                     .map_or(0, |_| gpu_round_cap_segments(radius) * 2 + 2)
                             } else if gpu_native_collinear_stroke_quad(
@@ -3111,10 +3119,11 @@ impl DisplayList {
     }
 }
 
-/// Emits non-antialiased collinear strokes as native GPU triangles.
+/// Emits supported non-antialiased strokes as native GPU triangles.
 ///
-/// Butt and square caps use a two-triangle quad; round caps use a convex
-/// capsule mesh. Non-collinear paths, closed contours and antialiasing retain
+/// Open collinear strokes support all cap styles; opaque open polylines support
+/// butt caps and native joins. Simple opaque closed contours support native
+/// joins independent of cap style. Unsupported geometry and antialiasing retain
 /// the existing coverage-rasterizer fallback.
 #[cfg(feature = "gpu-wgpu")]
 #[allow(clippy::too_many_arguments)]
@@ -3307,6 +3316,9 @@ fn gpu_native_closed_stroke_triangle_count(
         return None;
     }
     let mut triangles = count.checked_mul(2)?;
+    let join_style = StrokeStyle::new(style.width)
+        .with_join(style.join)
+        .with_miter_limit(style.miter_limit);
     for index in 0..count {
         let next = (index + 1) % count;
         if gpu_native_collinear_stroke_quad(
@@ -3326,7 +3338,7 @@ fn gpu_native_closed_stroke_triangle_count(
         let previous = (index + count - 1) % count;
         let next = (index + 1) % count;
         let bend_points = [points[previous], points[index], points[next]];
-        if let Some(bend) = gpu_native_single_bend_stroke(&bend_points, radius, style, color) {
+        if let Some(bend) = gpu_native_single_bend_stroke(&bend_points, radius, join_style, color) {
             triangles = triangles.checked_add(bend.triangle_count.checked_sub(4)?)?;
         } else if !gpu_native_straight_stroke_triplet(&bend_points) {
             return None;
@@ -3422,6 +3434,9 @@ fn gpu_append_native_closed_stroke(
     output: &mut Vec<crate::gpu::GpuTriangle>,
 ) -> Result<(), crate::gpu::GpuRenderError> {
     let count = points.len();
+    let join_style = StrokeStyle::new(radius * 2.0)
+        .with_join(style.join)
+        .with_miter_limit(style.miter_limit);
     for index in 0..count {
         let next = (index + 1) % count;
         let Some([a, b, c, d]) = gpu_native_collinear_stroke_quad(
@@ -3438,7 +3453,7 @@ fn gpu_append_native_closed_stroke(
         let previous = (index + count - 1) % count;
         let next = (index + 1) % count;
         let bend_points = [points[previous], points[index], points[next]];
-        if let Some(bend) = gpu_native_single_bend_stroke(&bend_points, radius, style, Color::WHITE) {
+        if let Some(bend) = gpu_native_single_bend_stroke(&bend_points, radius, join_style, Color::WHITE) {
             gpu_append_native_bend_stroke(
                 &bend_points,
                 bend,
@@ -7760,15 +7775,15 @@ mod tests {
             .close();
         let geometry = path.flatten(0.25).unwrap();
         assert!(geometry.subpaths[0].closed);
-        for (join, expected) in [
-            (crate::StrokeJoin::Bevel, 12),
-            (crate::StrokeJoin::Miter, 16),
-            (crate::StrokeJoin::Round, 16),
+        for (cap, join, expected) in [
+            (super::StrokeCap::Butt, crate::StrokeJoin::Bevel, 12),
+            (super::StrokeCap::Square, crate::StrokeJoin::Miter, 16),
+            (super::StrokeCap::Round, crate::StrokeJoin::Round, 16),
         ] {
             let mut triangles = Vec::new();
             let handled = super::gpu_append_native_stroke(
                 &geometry,
-                StrokeStyle::new(2.0).with_join(join),
+                StrokeStyle::new(2.0).with_cap(cap).with_join(join),
                 Color::WHITE,
                 false,
                 Rect::new(0, 0, 16, 16),
@@ -7778,7 +7793,7 @@ mod tests {
             )
             .unwrap();
             assert!(handled, "simple closed contours should use native GPU geometry");
-            assert_eq!(triangles.len(), expected, "join {join:?}");
+            assert_eq!(triangles.len(), expected, "cap {cap:?}, join {join:?}");
             assert!(triangles.iter().flat_map(|triangle| triangle.points).all(
                 |point| point.x.is_finite() && point.y.is_finite()
             ));
