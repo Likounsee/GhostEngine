@@ -3,6 +3,8 @@
 //! Lines are clipped before rasterization; rectangles use half-open bounds;
 //! triangles sample pixel centers and use a top-left edge rule.
 
+use std::sync::Arc;
+
 use crate::{
     simd::{blend_opaque_quad, blend_variable_opaque_quad},
     Color, Framebuffer, Point, Rect,
@@ -870,10 +872,10 @@ pub struct Gradient {
     stops: Vec<GradientStop>,
     // Fallibly allocated lookup tables accelerate per-pixel raster sampling.
     // They are only used when stops are strictly increasing, so hard edges remain exact.
-    lookup: Option<Vec<Color>>,
+    lookup: Option<Arc<[Color]>>,
     // Radial gradients can index directly with normalized squared distance,
     // avoiding a square root for every destination pixel.
-    radial_lookup: Option<Vec<Color>>,
+    radial_lookup: Option<Arc<[Color]>>,
 }
 
 /// Errors produced by fallible rasterizer operations.
@@ -917,7 +919,7 @@ impl Gradient {
                 let position = index as f32 / (LOOKUP_SIZE - 1) as f32;
                 lookup.push(sample_gradient_stops(&stops, position));
             }
-            Some(lookup)
+            Some(Arc::from(lookup.into_boxed_slice()))
         } else {
             None
         };
@@ -934,7 +936,7 @@ impl Gradient {
                 let squared_position = index as f32 / (RADIAL_LOOKUP_SIZE - 1) as f32;
                 radial_lookup.push(sample_gradient_stops(&stops, squared_position.sqrt()));
             }
-            Some(radial_lookup)
+            Some(Arc::from(radial_lookup.into_boxed_slice()))
         } else {
             None
         };
@@ -6431,8 +6433,21 @@ mod tests {
     #[test]
     fn gradient_lookup_tables_keep_expected_sizes() {
         let gradient = test_gradient();
-        assert_eq!(gradient.lookup.as_ref().map(Vec::len), Some(4096));
-        assert_eq!(gradient.radial_lookup.as_ref().map(Vec::len), Some(65_536));
+        assert_eq!(gradient.lookup.as_ref().map(|table| table.len()), Some(4096));
+        assert_eq!(gradient.radial_lookup.as_ref().map(|table| table.len()), Some(65_536));
+    }
+
+    #[test]
+    fn cloning_gradient_shares_precomputed_lookup_tables() {
+        let original = test_gradient();
+        let cloned = original.clone();
+        let original_linear = original.lookup.as_ref().unwrap();
+        let cloned_linear = cloned.lookup.as_ref().unwrap();
+        let original_radial = original.radial_lookup.as_ref().unwrap();
+        let cloned_radial = cloned.radial_lookup.as_ref().unwrap();
+
+        assert!(Arc::ptr_eq(original_linear, cloned_linear));
+        assert!(Arc::ptr_eq(original_radial, cloned_radial));
     }
 
     #[test]
