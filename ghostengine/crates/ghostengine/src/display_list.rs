@@ -1948,6 +1948,7 @@ impl DisplayList {
         let target_bounds = Rect::new(0, 0, width, height);
         let mut clear_color = Color::TRANSPARENT;
         let mut rectangles = Vec::new();
+        let mut antialias_scratch = GpuAntialiasScratch::default();
 
         for command in &self.commands {
             match command {
@@ -2046,6 +2047,7 @@ impl DisplayList {
                             width,
                             height,
                             &mut rectangles,
+                            &mut antialias_scratch,
                         )?;
                     } else if let Some(rect) = gpu_axis_aligned_quad(geometry) {
                         let left = rect.x.max(effective_clip.x as f32);
@@ -2156,6 +2158,7 @@ impl DisplayList {
     ) -> Result<crate::gpu::GpuColor, crate::gpu::GpuRenderError> {
         let target_bounds = Rect::new(0, 0, width, height);
         let mut clear_color = Color::TRANSPARENT;
+        let mut antialias_scratch = GpuAntialiasScratch::default();
         triangles.clear();
 
         for command in &self.commands {
@@ -2248,6 +2251,7 @@ impl DisplayList {
                             width,
                             height,
                             &mut coverage,
+                            &mut antialias_scratch,
                         )?;
                         for rectangle in coverage {
                             gpu_append_rect_triangles(
@@ -2869,6 +2873,14 @@ fn rounded_rect_path(rect: Rect, radius: u32) -> Path {
 }
 
 #[cfg(feature = "gpu-wgpu")]
+#[derive(Default)]
+pub(crate) struct GpuAntialiasScratch {
+    coverage: Option<Framebuffer>,
+    active_runs: Vec<(usize, usize, u8, usize)>,
+    next_runs: Vec<(usize, usize, u8, usize)>,
+}
+
+#[cfg(feature = "gpu-wgpu")]
 fn gpu_append_antialiased_path(
     geometry: &FlattenedPath,
     fill_rule: PathFillRule,
@@ -2877,6 +2889,7 @@ fn gpu_append_antialiased_path(
     width: u32,
     height: u32,
     output: &mut Vec<crate::gpu::GpuRectInstance>,
+    scratch: &mut GpuAntialiasScratch,
 ) -> Result<(), crate::gpu::GpuRenderError> {
     if width == 0 || height == 0 || clip.width == 0 || clip.height == 0 || color.a == 0 {
         return Ok(());
@@ -2926,8 +2939,23 @@ fn gpu_append_antialiased_path(
     let requested_bytes = (local_clip.width as usize)
         .saturating_mul(local_clip.height as usize)
         .saturating_mul(core::mem::size_of::<Color>());
-    let mut coverage = Framebuffer::new(local_clip.width, local_clip.height, Color::TRANSPARENT)
-        .map_err(|_| crate::gpu::GpuRenderError::AllocationFailed { requested_bytes })?;
+    let coverage = match scratch.coverage.as_mut() {
+        Some(coverage) => {
+            coverage
+                .resize_and_clear(local_clip.width, local_clip.height, Color::TRANSPARENT)
+                .map_err(|_| crate::gpu::GpuRenderError::AllocationFailed { requested_bytes })?;
+            coverage
+        }
+        None => {
+            scratch.coverage = Some(
+                Framebuffer::new(local_clip.width, local_clip.height, Color::TRANSPARENT)
+                    .map_err(|_| crate::gpu::GpuRenderError::AllocationFailed {
+                        requested_bytes,
+                    })?,
+            );
+            scratch.coverage.as_mut().expect("coverage was initialized")
+        }
+    };
 
     let result = match fill_rule {
         PathFillRule::EvenOddAntialiased => fill_flattened_path_even_odd_aa_clipped(
@@ -2951,9 +2979,10 @@ fn gpu_append_antialiased_path(
     // Merge identical horizontal coverage runs on consecutive rows into
     // taller rectangles. This keeps large flat interiors compact in the GPU
     // batch while preserving per-pixel alpha transitions along curved edges.
-    type ActiveRun = (usize, usize, u8, usize);
-    let mut active_runs: Vec<ActiveRun> = Vec::new();
-    let mut next_runs: Vec<ActiveRun> = Vec::new();
+    scratch.active_runs.clear();
+    scratch.next_runs.clear();
+    let active_runs = &mut scratch.active_runs;
+    let next_runs = &mut scratch.next_runs;
     let row_width = local_clip.width as usize;
 
     for (y, row) in coverage.pixels().chunks_exact(row_width).enumerate() {
@@ -3030,7 +3059,7 @@ fn gpu_append_antialiased_path(
             run_alpha = alpha;
         }
 
-        core::mem::swap(&mut active_runs, &mut next_runs);
+        core::mem::swap(active_runs, next_runs);
     }
 
     Ok(())
