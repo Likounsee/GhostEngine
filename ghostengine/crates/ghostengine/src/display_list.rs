@@ -4128,12 +4128,15 @@ mod tests {
             .unwrap();
 
         let (_, rectangles) = list.gpu_rect_instances(8, 8).unwrap();
-        assert_eq!(rectangles.len(), 6);
-        assert!(rectangles.iter().all(|rectangle| rectangle.rect.width == 6.0));
-        assert_eq!(rectangles[0].rect.y, 1.0);
-        assert_eq!(rectangles[2].rect.y, 3.0);
-        assert_eq!(rectangles[3].rect.y, 4.0);
-        assert_eq!(rectangles[5].rect.y, 6.0);
+        assert_eq!(rectangles.len(), 8);
+        assert_eq!(rectangles[0].rect, crate::gpu::GpuRect::new(1.0, 1.0, 6.0, 1.0));
+        assert_eq!(rectangles[1].rect, crate::gpu::GpuRect::new(1.0, 2.0, 6.0, 1.0));
+        assert_eq!(rectangles[2].rect, crate::gpu::GpuRect::new(1.0, 3.0, 2.0, 1.0));
+        assert_eq!(rectangles[3].rect, crate::gpu::GpuRect::new(5.0, 3.0, 2.0, 1.0));
+        assert_eq!(rectangles[4].rect, crate::gpu::GpuRect::new(1.0, 4.0, 2.0, 1.0));
+        assert_eq!(rectangles[5].rect, crate::gpu::GpuRect::new(5.0, 4.0, 2.0, 1.0));
+        assert_eq!(rectangles[6].rect, crate::gpu::GpuRect::new(1.0, 5.0, 6.0, 1.0));
+        assert_eq!(rectangles[7].rect, crate::gpu::GpuRect::new(1.0, 6.0, 6.0, 1.0));
     }
 
     #[cfg(feature = "gpu-wgpu")]
