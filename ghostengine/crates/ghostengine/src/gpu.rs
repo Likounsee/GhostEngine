@@ -2691,7 +2691,10 @@ struct VertexOutput {
 
 #[cfg(test)]
 mod tests {
-    use super::{viewport_uniform_bytes, GpuColor, GpuRect};
+    use super::{
+        validate_display_list_batches, viewport_uniform_bytes, GpuColor, GpuDisplayListBatch,
+        GpuRect,
+    };
 
     #[test]
     fn texture_lru_touch_keeps_recent_tail_and_moves_older_entries_once() {
