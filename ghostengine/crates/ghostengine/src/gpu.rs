@@ -303,6 +303,24 @@ impl fmt::Display for GpuRenderError {
 
 impl std::error::Error for GpuRenderError {}
 
+fn validate_target_dimensions(
+    width: u32,
+    height: u32,
+    limit: u32,
+) -> Result<(), GpuRenderError> {
+    if width == 0 || height == 0 {
+        return Err(GpuRenderError::InvalidDimensions { width, height });
+    }
+    if width > limit || height > limit {
+        return Err(GpuRenderError::DimensionsExceedDeviceLimit {
+            width,
+            height,
+            limit,
+        });
+    }
+    Ok(())
+}
+
 /// An off-screen RGBA8 render target with a first hardware-accelerated 2D
 /// primitive pipeline. The target stays on the GPU; no CPU readback is done.
 pub struct GpuOffscreenTarget<'a> {
@@ -323,18 +341,11 @@ pub struct GpuOffscreenTarget<'a> {
 impl<'a> GpuOffscreenTarget<'a> {
     /// Creates an off-screen target and its solid-rectangle pipeline.
     pub fn new(context: &'a GpuContext, width: u32, height: u32) -> Result<Self, GpuRenderError> {
-        if width == 0 || height == 0 {
-            return Err(GpuRenderError::InvalidDimensions { width, height });
-        }
-
-        let limit = context._device.limits().max_texture_dimension_2d;
-        if width > limit || height > limit {
-            return Err(GpuRenderError::DimensionsExceedDeviceLimit {
-                width,
-                height,
-                limit,
-            });
-        }
+        validate_target_dimensions(
+            width,
+            height,
+            context._device.limits().max_texture_dimension_2d,
+        )?;
 
         let texture = context._device.create_texture(&wgpu::TextureDescriptor {
             label: Some("GhostEngine 2D off-screen target"),
@@ -545,18 +556,11 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     /// queue, pipeline, bind group, and reusable instance buffer remain intact.
     /// The operation validates dimensions before changing the current target.
     pub fn resize(&mut self, width: u32, height: u32) -> Result<(), GpuRenderError> {
-        if width == 0 || height == 0 {
-            return Err(GpuRenderError::InvalidDimensions { width, height });
-        }
-
-        let limit = self.context._device.limits().max_texture_dimension_2d;
-        if width > limit || height > limit {
-            return Err(GpuRenderError::DimensionsExceedDeviceLimit {
-                width,
-                height,
-                limit,
-            });
-        }
+        validate_target_dimensions(
+            width,
+            height,
+            self.context._device.limits().max_texture_dimension_2d,
+        )?;
 
         if (width, height) == (self.width, self.height) {
             return Ok(());
@@ -744,6 +748,49 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
 #[cfg(test)]
 mod tests {
     use super::{GpuColor, GpuRect};
+
+    #[test]
+    fn target_dimensions_reject_zero_extent() {
+        assert_eq!(
+            super::validate_target_dimensions(0, 480, 4096),
+            Err(super::GpuRenderError::InvalidDimensions {
+                width: 0,
+                height: 480,
+            })
+        );
+        assert_eq!(
+            super::validate_target_dimensions(640, 0, 4096),
+            Err(super::GpuRenderError::InvalidDimensions {
+                width: 640,
+                height: 0,
+            })
+        );
+    }
+
+    #[test]
+    fn target_dimensions_reject_extent_above_device_limit() {
+        assert_eq!(
+            super::validate_target_dimensions(4097, 480, 4096),
+            Err(super::GpuRenderError::DimensionsExceedDeviceLimit {
+                width: 4097,
+                height: 480,
+                limit: 4096,
+            })
+        );
+        assert_eq!(
+            super::validate_target_dimensions(640, 4097, 4096),
+            Err(super::GpuRenderError::DimensionsExceedDeviceLimit {
+                width: 640,
+                height: 4097,
+                limit: 4096,
+            })
+        );
+    }
+
+    #[test]
+    fn target_dimensions_accept_device_limit_boundary() {
+        assert_eq!(super::validate_target_dimensions(4096, 4096, 4096), Ok(()));
+    }
 
     #[test]
     fn rgba8_channels_are_normalized() {
