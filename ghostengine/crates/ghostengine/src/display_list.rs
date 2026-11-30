@@ -2994,11 +2994,12 @@ impl DisplayList {
     }
 }
 
-/// Emits butt-capped, non-antialiased collinear strokes as native GPU triangles.
+/// Emits non-antialiased collinear strokes with butt or square caps as native GPU triangles.
 ///
 /// A flattened subpath may contain any number of connected points: when all
 /// segments lie on the same line, their union is one continuous stroke and can
-/// be emitted as a single quad. Non-collinear paths, closed contours, caps and
+/// be emitted as a single quad. Square caps extend that quad by half the stroke
+/// width at each endpoint. Non-collinear paths, closed contours, round caps and
 /// antialiasing retain the existing coverage-rasterizer fallback.
 #[cfg(feature = "gpu-wgpu")]
 #[allow(clippy::too_many_arguments)]
@@ -3020,7 +3021,7 @@ fn gpu_append_native_stroke(
         return Ok(true);
     };
     if antialias
-        || style.cap != StrokeCap::Butt
+        || !matches!(style.cap, StrokeCap::Butt | StrokeCap::Square)
         || !style.width.is_finite()
         || style.width <= 0.0
         || (style.join == crate::StrokeJoin::Miter
@@ -3034,7 +3035,7 @@ fn gpu_append_native_stroke(
     let mut triangle_count = 0_usize;
     let mut drawable_subpaths = 0_usize;
     // Validate and count before mutating the output, keeping fallback atomic.
-    // Empty and zero-length butt-capped contours have no visible geometry.
+    // Empty and zero-length contours have no visible geometry for these caps.
     for subpath in &geometry.subpaths {
         if subpath.points.len() < 2 || gpu_stroke_subpath_is_degenerate(&subpath.points) {
             continue;
@@ -3086,8 +3087,23 @@ fn gpu_append_native_stroke(
         let dx = end.x - start.x;
         let dy = end.y - start.y;
         let inverse_length = dx.mul_add(dx, dy * dy).sqrt().recip();
-        let normal_x = -dy * inverse_length * radius;
-        let normal_y = dx * inverse_length * radius;
+        let unit_x = dx * inverse_length;
+        let unit_y = dy * inverse_length;
+        let cap_extension = if style.cap == StrokeCap::Square {
+            radius
+        } else {
+            0.0
+        };
+        let start = crate::Vector::new(
+            start.x - unit_x * cap_extension,
+            start.y - unit_y * cap_extension,
+        );
+        let end = crate::Vector::new(
+            end.x + unit_x * cap_extension,
+            end.y + unit_y * cap_extension,
+        );
+        let normal_x = -unit_y * radius;
+        let normal_y = unit_x * radius;
         let a = crate::Vector::new(start.x + normal_x, start.y + normal_y);
         let b = crate::Vector::new(start.x - normal_x, start.y - normal_y);
         let c = crate::Vector::new(end.x + normal_x, end.y + normal_y);
@@ -6513,6 +6529,59 @@ mod tests {
                 crate::Vector::new(10.0, 5.0),
             ]
         );
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
+    fn gpu_translation_uses_native_triangles_for_square_capped_collinear_strokes() {
+        let mut path = Path::new();
+        path.move_to(crate::Vector::new(2.0, 4.0))
+            .line_to(crate::Vector::new(10.0, 4.0));
+        let geometry = path.flatten(0.25).unwrap();
+        let mut triangles = Vec::new();
+        let handled = super::gpu_append_native_stroke(
+            &geometry,
+            StrokeStyle::new(2.0).with_cap(super::StrokeCap::Square),
+            Color::WHITE,
+            false,
+            Rect::new(0, 0, 16, 12),
+            16,
+            12,
+            &mut triangles,
+        )
+        .unwrap();
+
+        assert!(handled);
+        assert_eq!(triangles.len(), 2);
+        let points: Vec<_> = triangles.iter().flat_map(|triangle| triangle.points).collect();
+        assert!(points.iter().any(|point| *point == crate::Vector::new(1.0, 5.0)));
+        assert!(points.iter().any(|point| *point == crate::Vector::new(1.0, 3.0)));
+        assert!(points.iter().any(|point| *point == crate::Vector::new(11.0, 5.0)));
+        assert!(points.iter().any(|point| *point == crate::Vector::new(11.0, 3.0)));
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
+    fn gpu_translation_keeps_round_capped_collinear_strokes_on_coverage_fallback() {
+        let mut path = Path::new();
+        path.move_to(crate::Vector::new(2.0, 4.0))
+            .line_to(crate::Vector::new(10.0, 4.0));
+        let geometry = path.flatten(0.25).unwrap();
+        let mut triangles = Vec::new();
+        let handled = super::gpu_append_native_stroke(
+            &geometry,
+            StrokeStyle::new(2.0).with_cap(super::StrokeCap::Round),
+            Color::WHITE,
+            false,
+            Rect::new(0, 0, 16, 12),
+            16,
+            12,
+            &mut triangles,
+        )
+        .unwrap();
+
+        assert!(!handled);
+        assert!(triangles.is_empty());
     }
 
     #[cfg(feature = "gpu-wgpu")]
