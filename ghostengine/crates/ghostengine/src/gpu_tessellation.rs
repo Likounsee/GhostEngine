@@ -384,6 +384,35 @@ mod tests {
     }
 
     #[test]
+    fn separated_contours_keep_exact_area_with_x_sorted_intersection_candidates() {
+        let path = FlattenedPath {
+            subpaths: (0..32)
+                .map(|index| {
+                    let left = index as f32 * 20.0;
+                    FlattenedSubpath {
+                        points: vec![
+                            Vector::new(left, 0.0),
+                            Vector::new(left + 4.0, 0.0),
+                            Vector::new(left + 4.0, 4.0),
+                            Vector::new(left, 4.0),
+                        ],
+                        closed: true,
+                    }
+                })
+                .collect(),
+        };
+        let mut scratch = TessellationScratch::default();
+        let triangles = scratch.tessellate(&path, FillRule::EvenOdd);
+
+        assert!((area(triangles) - 32.0 * 16.0).abs() < 1.0e-6);
+        assert!(scratch.x_order.windows(2).all(|pair| {
+            let first = scratch.edges[pair[0]];
+            let second = scratch.edges[pair[1]];
+            first.x0.min(first.x1) <= second.x0.min(second.x1)
+        }));
+    }
+
+    #[test]
     fn concave_contour_is_split_without_filling_its_notch() {
         let path = geometry(&[(
             &[
