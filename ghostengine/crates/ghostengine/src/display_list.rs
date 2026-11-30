@@ -2126,20 +2126,27 @@ fn gpu_append_path_scanlines(
         .subpaths
         .iter()
         .filter(|subpath| subpath.closed && subpath.points.len() >= 3)
-        .try_fold(0_usize, |total, subpath| total.checked_add(subpath.points.len()))
+        .try_fold(0_usize, |total, subpath| {
+            total.checked_add(subpath.points.len())
+        })
         .ok_or(crate::gpu::GpuRenderError::AllocationFailed {
             requested_bytes: usize::MAX,
         })?;
     let mut edges = Vec::new();
     edges.try_reserve_exact(edge_capacity).map_err(|_| {
         crate::gpu::GpuRenderError::AllocationFailed {
-            requested_bytes: edge_capacity.saturating_mul(core::mem::size_of::<(f64, f64, f64, f64, i32)>()),
+            requested_bytes: edge_capacity
+                .saturating_mul(core::mem::size_of::<(f64, f64, f64, f64, i32)>()),
         }
     })?;
 
     let mut min_y = f32::INFINITY;
     let mut max_y = f32::NEG_INFINITY;
-    for subpath in geometry.subpaths.iter().filter(|subpath| subpath.closed && subpath.points.len() >= 3) {
+    for subpath in geometry
+        .subpaths
+        .iter()
+        .filter(|subpath| subpath.closed && subpath.points.len() >= 3)
+    {
         for index in 0..subpath.points.len() {
             let a = subpath.points[index];
             let b = subpath.points[(index + 1) % subpath.points.len()];
@@ -2174,16 +2181,20 @@ fn gpu_append_path_scanlines(
     let mut intersections = Vec::new();
     intersections.try_reserve_exact(edges.len()).map_err(|_| {
         crate::gpu::GpuRenderError::AllocationFailed {
-            requested_bytes: edges.len().saturating_mul(core::mem::size_of::<(f64, i32)>()),
+            requested_bytes: edges
+                .len()
+                .saturating_mul(core::mem::size_of::<(f64, i32)>()),
         }
     })?;
     let gpu_color = crate::gpu::GpuColor::from(color);
     let mut spans = Vec::new();
-    spans.try_reserve_exact(edges.len() / 2 + 1).map_err(|_| {
-        crate::gpu::GpuRenderError::AllocationFailed {
-            requested_bytes: edges.len().saturating_mul(core::mem::size_of::<(f64, f64)>()),
-        }
-    })?;
+    spans
+        .try_reserve_exact(edges.len() / 2 + 1)
+        .map_err(|_| crate::gpu::GpuRenderError::AllocationFailed {
+            requested_bytes: edges
+                .len()
+                .saturating_mul(core::mem::size_of::<(f64, f64)>()),
+        })?;
 
     for y in first_y..last_y {
         let sample_y = f64::from(y) + 0.5;
@@ -2227,7 +2238,7 @@ fn gpu_append_path_scanlines(
             }
         }
 
-        for (left, right) in spans {
+        for &(left, right) in &spans {
             let left = ((left - 0.5).ceil().max(f64::from(clip.x))) as u32;
             let right = ((right - 0.5).ceil().max(f64::from(clip.x))) as u32;
             let left = left.min(clip_right);
@@ -2235,7 +2246,9 @@ fn gpu_append_path_scanlines(
             if left < right {
                 output.try_reserve(1).map_err(|_| {
                     crate::gpu::GpuRenderError::AllocationFailed {
-                        requested_bytes: output.len().saturating_add(1)
+                        requested_bytes: output
+                            .len()
+                            .saturating_add(1)
                             .saturating_mul(core::mem::size_of::<crate::gpu::GpuRectInstance>()),
                     }
                 })?;
