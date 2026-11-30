@@ -3046,6 +3046,34 @@ fn gpu_append_stroke_path(
 }
 
 #[cfg(feature = "gpu-wgpu")]
+fn gpu_flush_gradient_run(
+    output: &mut Vec<crate::gpu::GpuRectInstance>,
+    y: u32,
+    start_x: u32,
+    width: u32,
+    color: Color,
+) -> Result<(), crate::gpu::GpuRenderError> {
+    if width == 0 || color.a == 0 {
+        return Ok(());
+    }
+    if output.len() == output.capacity() {
+        output.try_reserve(1).map_err(|_| {
+            crate::gpu::GpuRenderError::AllocationFailed {
+                requested_bytes: output
+                    .len()
+                    .saturating_add(1)
+                    .saturating_mul(core::mem::size_of::<crate::gpu::GpuRectInstance>()),
+            }
+        })?;
+    }
+    output.push(crate::gpu::GpuRectInstance::new(
+        crate::gpu::GpuRect::new(start_x as f32, y as f32, width as f32, 1.0),
+        crate::gpu::GpuColor::from(color),
+    ));
+    Ok(())
+}
+
+#[cfg(feature = "gpu-wgpu")]
 fn gpu_append_gradient_pixels(
     rect: Rect,
     transform: Transform2D,
@@ -3109,35 +3137,41 @@ fn gpu_append_gradient_pixels(
     for y in top..bottom {
         let mut local =
             inverse.transform_point(crate::Vector::new(left as f32 + 0.5, y as f32 + 0.5));
+        let mut run_start = left;
+        let mut run_width = 0_u32;
+        let mut run_color = None;
+
         for x in left..right {
-            if local.x >= left_local
+            let color = if local.x >= left_local
                 && local.y >= top_local
                 && local.x < right_local
                 && local.y < bottom_local
             {
-                if let Some(color) = sample(local) {
-                    if color.a != 0 {
-                        if output.len() == output.capacity() {
-                            output.try_reserve(1).map_err(|_| {
-                                crate::gpu::GpuRenderError::AllocationFailed {
-                                    requested_bytes: output
-                                        .len()
-                                        .saturating_add(1)
-                                        .saturating_mul(core::mem::size_of::<
-                                            crate::gpu::GpuRectInstance,
-                                        >()),
-                                }
-                            })?;
-                        }
-                        output.push(crate::gpu::GpuRectInstance::new(
-                            crate::gpu::GpuRect::new(x as f32, y as f32, 1.0, 1.0),
-                            crate::gpu::GpuColor::from(color),
-                        ));
+                sample(local).filter(|color| color.a != 0)
+            } else {
+                None
+            };
+
+            match (run_color, color) {
+                (Some(previous), Some(current)) if previous == current => {
+                    run_width = run_width.saturating_add(1);
+                }
+                (previous, current) => {
+                    if let Some(previous) = previous {
+                        gpu_flush_gradient_run(output, y, run_start, run_width, previous)?;
                     }
+                    run_start = x;
+                    run_width = u32::from(current.is_some());
+                    run_color = current;
                 }
             }
+
             local.x += local_x_step.x;
             local.y += local_x_step.y;
+        }
+
+        if let Some(color) = run_color {
+            gpu_flush_gradient_run(output, y, run_start, run_width, color)?;
         }
     }
     Ok(())
@@ -6269,6 +6303,29 @@ mod tests {
             }]
         );
         assert!(antialias_scratch.stroke.allocated_bytes() > 0);
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
+    fn gpu_gradient_translation_coalesces_identical_horizontal_samples() {
+        let mut rectangles = Vec::new();
+        super::gpu_append_gradient_pixels(
+            Rect::new(0, 0, 64, 32),
+            Transform2D::IDENTITY,
+            Rect::new(0, 0, 64, 32),
+            64,
+            32,
+            |_| Some(Color::rgba(24, 48, 96, 255)),
+            &mut rectangles,
+        )
+        .unwrap();
+
+        assert_eq!(rectangles.len(), 32);
+        assert!(rectangles.iter().all(|rectangle| {
+            rectangle.rect.width == 64.0
+                && rectangle.rect.height == 1.0
+                && rectangle.color == crate::gpu::GpuColor::from(Color::rgba(24, 48, 96, 255))
+        }));
     }
 
     #[cfg(feature = "gpu-wgpu")]
