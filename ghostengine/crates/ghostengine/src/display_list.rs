@@ -7952,6 +7952,12 @@ mod tests {
 
             assert!(handled, "multi-bend open polylines should use the native mesh");
             assert_eq!(triangles.len(), expected_triangles, "cap {cap:?}, join {join:?}");
+            if cap == super::StrokeCap::Square {
+                assert!(
+                    triangles[0].points[0].x < 2.0,
+                    "square caps extend the first segment by half the stroke width"
+                );
+            }
         }
 
         let mut reversal = Path::new();
@@ -8149,7 +8155,7 @@ mod tests {
         .is_none());
         assert!(!super::gpu_native_round_cap_bounds_are_finite(
             crate::Vector::new(f32::MAX, 0.0),
-            1.0,
+            f32::MAX * 0.5,
         ));
     }
 
