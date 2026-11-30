@@ -2745,18 +2745,27 @@ fn gpu_append_gradient_pixels(
     let top = min_y.floor().max(clip.y as f32).min(clip_bottom as f32) as u32;
     let right = max_x.ceil().max(clip.x as f32).min(clip_right as f32) as u32;
     let bottom = max_y.ceil().max(clip.y as f32).min(clip_bottom as f32) as u32;
-    if left >= right || top >= bottom { return Ok(()); }
+    if left >= right || top >= bottom {
+        return Ok(());
+    }
     let count = (right - left) as usize * (bottom - top) as usize;
-    output.try_reserve(count).map_err(|_| crate::gpu::GpuRenderError::AllocationFailed {
-        requested_bytes: output.len().saturating_add(count)
-            .saturating_mul(core::mem::size_of::<crate::gpu::GpuRectInstance>()),
-    })?;
+    output
+        .try_reserve(count)
+        .map_err(|_| crate::gpu::GpuRenderError::AllocationFailed {
+            requested_bytes: output
+                .len()
+                .saturating_add(count)
+                .saturating_mul(core::mem::size_of::<crate::gpu::GpuRectInstance>()),
+        })?;
     let local_x_step = inverse.transform_vector(crate::Vector::new(1.0, 0.0));
     for y in top..bottom {
-        let mut local = inverse.transform_point(crate::Vector::new(left as f32 + 0.5, y as f32 + 0.5));
+        let mut local =
+            inverse.transform_point(crate::Vector::new(left as f32 + 0.5, y as f32 + 0.5));
         for x in left..right {
-            if local.x >= left_local && local.y >= top_local
-                && local.x < right_local && local.y < bottom_local
+            if local.x >= left_local
+                && local.y >= top_local
+                && local.x < right_local
+                && local.y < bottom_local
             {
                 if let Some(color) = sample(local) {
                     if color.a != 0 {
@@ -3729,6 +3738,7 @@ fn gpu_append_antialiased_path(
 #[cfg(test)]
 mod tests {
     use super::DisplayList;
+    use crate::rasterizer::Gradient;
     use crate::{Color, Framebuffer, Path, Point, Rect, StrokeStyle, Transform2D};
 
     #[test]
@@ -5818,14 +5828,22 @@ mod tests {
         let mut tessellation_scratch = crate::gpu_tessellation::TessellationScratch::default();
         let mut antialias_scratch = super::GpuAntialiasScratch::default();
         list.gpu_mixed_batches_into(
-            8, 8, &mut rectangles, &mut triangles, &mut batches,
-            &mut tessellation_scratch, &mut antialias_scratch,
-        ).unwrap();
+            8,
+            8,
+            &mut rectangles,
+            &mut triangles,
+            &mut batches,
+            &mut tessellation_scratch,
+            &mut antialias_scratch,
+        )
+        .unwrap();
         assert!(triangles.is_empty());
         assert!(!rectangles.is_empty());
         assert!(rectangles.iter().all(|instance| {
-            instance.rect.x >= 2.0 && instance.rect.y >= 2.0
-                && instance.rect.x < 5.0 && instance.rect.y < 5.0
+            instance.rect.x >= 2.0
+                && instance.rect.y >= 2.0
+                && instance.rect.x < 5.0
+                && instance.rect.y < 5.0
                 && instance.color.green == 1.0
         }));
     }
@@ -5834,20 +5852,35 @@ mod tests {
     #[test]
     fn gpu_mixed_translation_supports_all_gradient_kinds_and_clips_pixels() {
         let gradient = Gradient::new(vec![
-            crate::rasterizer::GradientStop { position: 0.0, color: Color::RED },
-            crate::rasterizer::GradientStop { position: 1.0, color: Color::BLUE },
-        ]).unwrap();
+            crate::rasterizer::GradientStop {
+                position: 0.0,
+                color: Color::RED,
+            },
+            crate::rasterizer::GradientStop {
+                position: 1.0,
+                color: Color::BLUE,
+            },
+        ])
+        .unwrap();
         let mut list = DisplayList::new();
         list.push_clip(Rect::new(1, 1, 6, 6));
         list.fill_linear_gradient(
-            Rect::new(0, 0, 4, 4), crate::Vector::new(0.0, 0.0),
-            crate::Vector::new(4.0, 0.0), gradient.clone(),
+            Rect::new(0, 0, 4, 4),
+            crate::Vector::new(0.0, 0.0),
+            crate::Vector::new(4.0, 0.0),
+            gradient.clone(),
         );
         list.fill_radial_gradient(
-            Rect::new(2, 2, 4, 4), crate::Vector::new(4.0, 4.0), 3.0, gradient.clone(),
+            Rect::new(2, 2, 4, 4),
+            crate::Vector::new(4.0, 4.0),
+            3.0,
+            gradient.clone(),
         );
         list.fill_conic_gradient(
-            Rect::new(3, 3, 4, 4), crate::Vector::new(5.0, 5.0), 0.0, gradient,
+            Rect::new(3, 3, 4, 4),
+            crate::Vector::new(5.0, 5.0),
+            0.0,
+            gradient,
         );
         let mut rectangles = Vec::new();
         let mut triangles = Vec::new();
@@ -5861,17 +5894,26 @@ mod tests {
         assert!(triangles.is_empty());
         assert!(!rectangles.is_empty());
         assert!(rectangles.iter().all(|instance| {
-            instance.rect.x >= 1.0 && instance.rect.y >= 1.0
-                && instance.rect.x < 7.0 && instance.rect.y < 7.0
-                && instance.rect.width == 1.0 && instance.rect.height == 1.0
+            instance.rect.x >= 1.0
+                && instance.rect.y >= 1.0
+                && instance.rect.x < 7.0
+                && instance.rect.y < 7.0
+                && instance.rect.width == 1.0
+                && instance.rect.height == 1.0
         }));
         assert!(rectangles.iter().any(|instance| {
-            instance.rect.x == 1.0 && instance.rect.y == 1.0
-                && instance.color.red > 0.0 && instance.color.blue > 0.0
+            instance.rect.x == 1.0
+                && instance.rect.y == 1.0
+                && instance.color.red > 0.0
+                && instance.color.blue > 0.0
         }));
-        assert_eq!(batches, [crate::gpu::GpuDisplayListBatch::Rectangles {
-            start: 0, count: rectangles.len(),
-        }]);
+        assert_eq!(
+            batches,
+            [crate::gpu::GpuDisplayListBatch::Rectangles {
+                start: 0,
+                count: rectangles.len(),
+            }]
+        );
     }
 
     #[cfg(feature = "gpu-wgpu")]
