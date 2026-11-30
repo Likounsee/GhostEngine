@@ -4448,21 +4448,15 @@ mod tests {
             .unwrap();
 
         let (_, rectangles) = list.gpu_rect_instances(8, 8).unwrap();
-        assert_eq!(rectangles.len(), 5);
-        for (index, rectangle) in rectangles.iter().enumerate() {
-            assert_eq!(rectangle.rect.y, index as f32 + 1.0);
-            if index < 2 {
-                assert_eq!(
-                    rectangle.rect,
-                    crate::gpu::GpuRect::new(1.0, index as f32 + 1.0, 5.0, 1.0)
-                );
-            } else {
-                assert_eq!(
-                    rectangle.rect,
-                    crate::gpu::GpuRect::new(1.0, index as f32 + 1.0, 2.0, 1.0)
-                );
-            }
-        }
+        assert_eq!(rectangles.len(), 2);
+        assert_eq!(
+            rectangles[0].rect,
+            crate::gpu::GpuRect::new(1.0, 1.0, 5.0, 2.0)
+        );
+        assert_eq!(
+            rectangles[1].rect,
+            crate::gpu::GpuRect::new(1.0, 3.0, 2.0, 3.0)
+        );
     }
 
     #[cfg(feature = "gpu-wgpu")]
@@ -4484,39 +4478,16 @@ mod tests {
             .unwrap();
 
         let (_, rectangles) = list.gpu_rect_instances(8, 8).unwrap();
-        assert_eq!(rectangles.len(), 8);
-        assert_eq!(
-            rectangles[0].rect,
-            crate::gpu::GpuRect::new(1.0, 1.0, 6.0, 1.0)
-        );
-        assert_eq!(
-            rectangles[1].rect,
-            crate::gpu::GpuRect::new(1.0, 2.0, 6.0, 1.0)
-        );
-        assert_eq!(
-            rectangles[2].rect,
-            crate::gpu::GpuRect::new(1.0, 3.0, 2.0, 1.0)
-        );
-        assert_eq!(
-            rectangles[3].rect,
-            crate::gpu::GpuRect::new(5.0, 3.0, 2.0, 1.0)
-        );
-        assert_eq!(
-            rectangles[4].rect,
-            crate::gpu::GpuRect::new(1.0, 4.0, 2.0, 1.0)
-        );
-        assert_eq!(
-            rectangles[5].rect,
-            crate::gpu::GpuRect::new(5.0, 4.0, 2.0, 1.0)
-        );
-        assert_eq!(
-            rectangles[6].rect,
-            crate::gpu::GpuRect::new(1.0, 5.0, 6.0, 1.0)
-        );
-        assert_eq!(
-            rectangles[7].rect,
-            crate::gpu::GpuRect::new(1.0, 6.0, 6.0, 1.0)
-        );
+        assert_eq!(rectangles.len(), 4);
+        let expected = [
+            crate::gpu::GpuRect::new(1.0, 1.0, 6.0, 2.0),
+            crate::gpu::GpuRect::new(1.0, 3.0, 2.0, 2.0),
+            crate::gpu::GpuRect::new(5.0, 3.0, 2.0, 2.0),
+            crate::gpu::GpuRect::new(1.0, 5.0, 6.0, 2.0),
+        ];
+        for (actual, expected) in rectangles.iter().zip(expected) {
+            assert_eq!(actual.rect, expected);
+        }
     }
 
     #[cfg(feature = "gpu-wgpu")]
@@ -4533,12 +4504,11 @@ mod tests {
             .unwrap();
 
         let (_, rectangles) = list.gpu_rect_instances(8, 8).unwrap();
-        assert_eq!(rectangles.len(), 6);
+        assert_eq!(rectangles.len(), 5);
         let expected = [
             crate::gpu::GpuRect::new(1.0, 1.0, 5.0, 1.0),
             crate::gpu::GpuRect::new(2.0, 2.0, 3.0, 1.0),
-            crate::gpu::GpuRect::new(3.0, 3.0, 1.0, 1.0),
-            crate::gpu::GpuRect::new(3.0, 4.0, 1.0, 1.0),
+            crate::gpu::GpuRect::new(3.0, 3.0, 1.0, 2.0),
             crate::gpu::GpuRect::new(2.0, 5.0, 3.0, 1.0),
             crate::gpu::GpuRect::new(1.0, 6.0, 5.0, 1.0),
         ];
@@ -4566,13 +4536,11 @@ mod tests {
             .unwrap();
 
         let (_, rectangles) = list.gpu_rect_instances(8, 8).unwrap();
-        assert_eq!(rectangles.len(), 6);
-        for (index, rectangle) in rectangles.iter().enumerate() {
-            assert_eq!(
-                rectangle.rect,
-                crate::gpu::GpuRect::new(1.0, index as f32 + 1.0, 6.0, 1.0)
-            );
-        }
+        assert_eq!(rectangles.len(), 1);
+        assert_eq!(
+            rectangles[0].rect,
+            crate::gpu::GpuRect::new(1.0, 1.0, 6.0, 6.0)
+        );
     }
 
     #[cfg(feature = "gpu-wgpu")]
