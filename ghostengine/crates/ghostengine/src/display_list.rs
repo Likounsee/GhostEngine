@@ -8937,6 +8937,68 @@ mod tests {
 
     #[cfg(feature = "gpu-wgpu")]
     #[test]
+    fn gpu_multisampling_tessellates_antialiased_non_zero_paths_on_the_gpu() {
+        let mut path = Path::new();
+        path.move_to(crate::Vector::new(0.25, 0.25))
+            .line_to(crate::Vector::new(7.75, 0.25))
+            .line_to(crate::Vector::new(7.75, 7.75))
+            .line_to(crate::Vector::new(0.25, 7.75))
+            .close();
+        // Reverse winding preserves the inner hole with the non-zero rule.
+        path.move_to(crate::Vector::new(2.0, 2.0))
+            .line_to(crate::Vector::new(2.0, 6.0))
+            .line_to(crate::Vector::new(6.0, 6.0))
+            .line_to(crate::Vector::new(6.0, 2.0))
+            .close();
+
+        let mut list = DisplayList::new();
+        list.push_clip(Rect::new(1, 1, 6, 6));
+        list.fill_path_non_zero_aa(
+            path,
+            Transform2D::IDENTITY,
+            Color::rgba(30, 180, 90, 220),
+            0.2,
+        )
+        .unwrap();
+
+        let mut rectangles = Vec::new();
+        let mut triangles = Vec::new();
+        let mut textures = Vec::new();
+        let mut gradients = Vec::new();
+        let mut batches = Vec::new();
+        let mut tessellation_scratch = crate::gpu_tessellation::TessellationScratch::default();
+        let mut antialias_scratch = super::GpuAntialiasScratch::default();
+        list.gpu_mixed_batches_into(
+            8,
+            8,
+            true,
+            &mut rectangles,
+            &mut triangles,
+            &mut textures,
+            &mut gradients,
+            &mut batches,
+            &mut tessellation_scratch,
+            &mut antialias_scratch,
+        )
+        .unwrap();
+
+        assert!(rectangles.is_empty());
+        assert!(!triangles.is_empty());
+        assert!(triangles.iter().all(|triangle| {
+            triangle.color.alpha == 220.0 / 255.0
+                && triangle.points.iter().all(|point| {
+                    point.x >= 1.0 && point.x <= 7.0 && point.y >= 1.0 && point.y <= 7.0
+                })
+        }));
+        assert!(batches.iter().any(|batch| matches!(
+            batch,
+            crate::gpu::GpuDisplayListBatch::Triangles { .. }
+        )));
+        assert!(antialias_scratch.coverage.is_none());
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
     fn gpu_mixed_translation_supports_styled_stroke_paths_with_antialiasing_and_clipping() {
         let mut path = Path::new();
         path.move_to(crate::Vector::new(1.0, 1.0))
