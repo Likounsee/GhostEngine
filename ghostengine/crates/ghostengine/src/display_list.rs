@@ -2835,7 +2835,7 @@ fn gpu_append_antialiased_path(
             &local_geometry,
             color,
             local_clip,
-        )
+        ),
         PathFillRule::EvenOdd | PathFillRule::NonZero => {
             return Err(crate::gpu::GpuRenderError::UnsupportedDisplayListCommand);
         }
