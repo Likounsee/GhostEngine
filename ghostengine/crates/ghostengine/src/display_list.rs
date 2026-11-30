@@ -4477,14 +4477,6 @@ fn gpu_append_stroke_path(
                 );
                 if let Some(output_index) = matching_output {
                     output[output_index].rect.height += 1.0;
-                    next_runs.try_reserve(1).map_err(|_| {
-                        crate::gpu::GpuRenderError::AllocationFailed {
-                            requested_bytes: next_runs
-                                .len()
-                                .saturating_add(1)
-                                .saturating_mul(core::mem::size_of::<ActiveRun>()),
-                        }
-                    })?;
                     next_runs.push((run_start, run_width, run_alpha, output_index));
                 } else {
                     let pixel = row[run_start];
@@ -5868,9 +5860,33 @@ fn gpu_append_antialiased_path(
     let active_runs = &mut scratch.active_runs;
     let next_runs = &mut scratch.next_runs;
     let row_width = local_clip.width as usize;
+    // A row of N pixels contains at most ceil(N / 2) non-empty runs.
+    // Reserve that bound once per workspace instead of asking Vec to reserve
+    // for every individual run in the hot scanline loop.
+    let max_row_runs = row_width.saturating_add(1) / 2;
+    active_runs
+        .try_reserve(max_row_runs)
+        .map_err(|_| crate::gpu::GpuRenderError::AllocationFailed {
+            requested_bytes: max_row_runs.saturating_mul(core::mem::size_of::<ActiveRun>()),
+        })?;
+    next_runs
+        .try_reserve(max_row_runs)
+        .map_err(|_| crate::gpu::GpuRenderError::AllocationFailed {
+            requested_bytes: max_row_runs.saturating_mul(core::mem::size_of::<ActiveRun>()),
+        })?;
 
     for (y, row) in coverage.pixels().chunks_exact(row_width).enumerate() {
         next_runs.clear();
+        // Ensure this row can append its worst-case number of runs without
+        // repeated fallible reserve calls while pixels are being scanned.
+        output.try_reserve(max_row_runs).map_err(|_| {
+            crate::gpu::GpuRenderError::AllocationFailed {
+                requested_bytes: output
+                    .len()
+                    .saturating_add(max_row_runs)
+                    .saturating_mul(core::mem::size_of::<crate::gpu::GpuRectInstance>()),
+            }
+        })?;
         let mut run_start = 0_usize;
         let mut run_alpha = 0_u8;
         let mut active_index = 0_usize;
@@ -5894,27 +5910,8 @@ fn gpu_append_antialiased_path(
                 );
                 if let Some(output_index) = matching_output {
                     output[output_index].rect.height += 1.0;
-                    next_runs.try_reserve(1).map_err(|_| {
-                        crate::gpu::GpuRenderError::AllocationFailed {
-                            requested_bytes: next_runs
-                                .len()
-                                .saturating_add(1)
-                                .saturating_mul(core::mem::size_of::<ActiveRun>()),
-                        }
-                    })?;
                     next_runs.push((run_start, run_width, run_alpha, output_index));
                 } else {
-                    output.try_reserve(1).map_err(|_| {
-                        crate::gpu::GpuRenderError::AllocationFailed {
-                            requested_bytes:
-                                output
-                                    .len()
-                                    .saturating_add(1)
-                                    .saturating_mul(
-                                        core::mem::size_of::<crate::gpu::GpuRectInstance>(),
-                                    ),
-                        }
-                    })?;
                     let output_index = output.len();
                     output.push(crate::gpu::GpuRectInstance::new(
                         crate::gpu::GpuRect::new(
