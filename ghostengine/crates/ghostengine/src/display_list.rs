@@ -3157,8 +3157,10 @@ fn gpu_append_native_stroke(
             gpu_round_cap_segments(radius) * 2 + 2
         } else if gpu_native_collinear_stroke_quad(&subpath.points, radius, style.cap).is_some() {
             2
-        } else if let Some(bend) = gpu_native_single_bend_stroke(&subpath.points, radius, style, color) {
-            bend.triangle_count
+        } else if let Some(triangles) =
+            gpu_native_polyline_stroke_triangle_count(&subpath.points, radius, style, color)
+        {
+            triangles
         } else {
             return Ok(false);
         };
@@ -3228,21 +3230,86 @@ fn gpu_append_native_stroke(
                 gpu_append_clipped_mesh_triangles(&mesh, effective_clip, gpu_color, output)?;
             }
         } else {
-            let Some(bend) = gpu_native_single_bend_stroke(&subpath.points, radius, style, color)
-            else {
-                unreachable!("all drawable native bend strokes were validated before appending");
-            };
-            gpu_append_native_bend_stroke(
-                &subpath.points,
-                bend,
-                effective_clip,
-                target_bounds,
-                gpu_color,
-                output,
-            )?;
+            for segment in subpath.points.windows(2) {
+                let Some([a, b, c, d]) =
+                    gpu_native_collinear_stroke_quad(segment, radius, StrokeCap::Butt)
+                else {
+                    unreachable!("all native polyline segments were validated before appending");
+                };
+                let mesh = [[a, b, c], [c, b, d]];
+                gpu_append_clipped_mesh_triangles(&mesh, effective_clip, gpu_color, output)?;
+            }
+            for bend_points in subpath.points.windows(3) {
+                if let Some(bend) =
+                    gpu_native_single_bend_stroke(bend_points, radius, style, color)
+                {
+                    gpu_append_native_bend_stroke(
+                        bend_points,
+                        bend,
+                        effective_clip,
+                        target_bounds,
+                        gpu_color,
+                        output,
+                    )?;
+                }
+            }
         }
     }
     Ok(true)
+}
+
+/// Counts a butt-capped opaque polyline mesh with one triangle pair per
+/// segment and an additional native join mesh at every genuine direction change.
+/// Straight subdivisions are allowed; reversals and degenerate segments fall back.
+#[cfg(feature = "gpu-wgpu")]
+fn gpu_native_polyline_stroke_triangle_count(
+    points: &[crate::Vector],
+    radius: f32,
+    style: StrokeStyle,
+    color: Color,
+) -> Option<usize> {
+    if points.len() < 3 || style.cap != StrokeCap::Butt || color.a != u8::MAX {
+        return None;
+    }
+    let mut triangles = points.len().checked_sub(1)?.checked_mul(2)?;
+    for segment in points.windows(2) {
+        if gpu_native_collinear_stroke_quad(segment, radius, StrokeCap::Butt).is_none() {
+            return None;
+        }
+    }
+    for bend_points in points.windows(3) {
+        if let Some(bend) = gpu_native_single_bend_stroke(bend_points, radius, style, color) {
+            triangles = triangles.checked_add(bend.triangle_count.checked_sub(4)?)?;
+        } else if !gpu_native_straight_stroke_triplet(bend_points) {
+            return None;
+        }
+    }
+    Some(triangles)
+}
+
+#[cfg(feature = "gpu-wgpu")]
+fn gpu_native_straight_stroke_triplet(points: &[crate::Vector]) -> bool {
+    if points.len() != 3 {
+        return false;
+    }
+    let first = crate::Vector::new(points[1].x - points[0].x, points[1].y - points[0].y);
+    let second = crate::Vector::new(points[2].x - points[1].x, points[2].y - points[1].y);
+    let first_length = first.x.mul_add(first.x, first.y * first.y).sqrt();
+    let second_length = second.x.mul_add(second.x, second.y * second.y).sqrt();
+    if !first_length.is_finite()
+        || !second_length.is_finite()
+        || first_length <= f32::EPSILON
+        || second_length <= f32::EPSILON
+    {
+        return false;
+    }
+    let first_x = first.x / first_length;
+    let first_y = first.y / first_length;
+    let second_x = second.x / second_length;
+    let second_y = second.y / second_length;
+    let cross = first_x.mul_add(second_y, -first_y * second_x);
+    let dot = first_x.mul_add(second_x, first_y * second_y);
+    cross.is_finite() && dot.is_finite() && cross.abs() <= 1.0e-4 && dot > 0.0
 }
 
 #[cfg(feature = "gpu-wgpu")]
