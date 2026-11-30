@@ -3449,7 +3449,12 @@ fn gpu_append_native_closed_stroke(
             unreachable!("all closed contour edges were validated before appending");
         };
         let mesh = [[a, b, c], [c, b, d]];
-        gpu_append_clipped_mesh_triangles(&mesh, clip, color, output)?;
+        if clip == target_bounds {
+            output.push(crate::gpu::GpuTriangle::new(mesh[0], color));
+            output.push(crate::gpu::GpuTriangle::new(mesh[1], color));
+        } else {
+            gpu_append_clipped_mesh_triangles(&mesh, clip, color, output)?;
+        }
     }
     for index in 0..count {
         let previous = (index + count - 1) % count;
@@ -7890,15 +7895,15 @@ mod tests {
             .line_to(crate::Vector::new(8.0, 10.0))
             .line_to(crate::Vector::new(12.0, 12.0));
         let geometry = path.flatten(0.25).unwrap();
-        for (join, expected_triangles) in [
-            (crate::StrokeJoin::Bevel, 8),
-            (crate::StrokeJoin::Miter, 10),
-            (crate::StrokeJoin::Round, 10),
+        for (cap, join, expected_triangles) in [
+            (super::StrokeCap::Butt, crate::StrokeJoin::Bevel, 8),
+            (super::StrokeCap::Square, crate::StrokeJoin::Miter, 10),
+            (super::StrokeCap::Round, crate::StrokeJoin::Round, 18),
         ] {
             let mut triangles = Vec::new();
             let handled = super::gpu_append_native_stroke(
                 &geometry,
-                StrokeStyle::new(2.0).with_join(join),
+                StrokeStyle::new(2.0).with_cap(cap).with_join(join),
                 Color::WHITE,
                 false,
                 Rect::new(0, 0, 16, 16),
@@ -7909,7 +7914,7 @@ mod tests {
             .unwrap();
 
             assert!(handled, "multi-bend open polylines should use the native mesh");
-            assert_eq!(triangles.len(), expected_triangles, "join {join:?}");
+            assert_eq!(triangles.len(), expected_triangles, "cap {cap:?}, join {join:?}");
         }
 
         let mut reversal = Path::new();
