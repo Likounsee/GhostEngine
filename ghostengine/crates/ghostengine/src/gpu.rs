@@ -168,7 +168,7 @@ impl GpuRect {
         }
     }
 
-    fn is_valid(self) -> bool {
+    pub(crate) fn is_valid(self) -> bool {
         [self.x, self.y, self.width, self.height]
             .into_iter()
             .all(f32::is_finite)
@@ -1113,104 +1113,6 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
                 .write_buffer(&self.vertex_buffer, 0, &self.vertex_staging);
         }
 
-        let texture_vertex_count = u64::try_from(textures.len())
-            .ok()
-            .and_then(|count| count.checked_mul(6))
-            .ok_or(GpuRenderError::BatchTooLarge {
-                requested_bytes: u64::MAX,
-                limit_bytes: max_buffer_size,
-            })?;
-        let texture_bytes = texture_vertex_count
-            .checked_mul(TEXTURE_VERTEX_STRIDE)
-            .ok_or(GpuRenderError::BatchTooLarge {
-                requested_bytes: u64::MAX,
-                limit_bytes: max_buffer_size,
-            })?;
-        if texture_bytes > max_buffer_size {
-            return Err(GpuRenderError::BatchTooLarge {
-                requested_bytes: texture_bytes,
-                limit_bytes: max_buffer_size,
-            });
-        }
-        let original_texture_budget = self.texture_cache_budget_bytes;
-        let required_texture_budget = textures.iter().try_fold(0_u64, |total, draw| {
-            let bytes = u64::from(draw.texture.width())
-                .checked_mul(u64::from(draw.texture.height()))?
-                .checked_mul(4)?;
-            total.checked_add(bytes)
-        }).ok_or(GpuRenderError::BatchTooLarge {
-            requested_bytes: u64::MAX,
-            limit_bytes: max_buffer_size,
-        })?;
-        self.texture_cache_budget_bytes = original_texture_budget.max(required_texture_budget);
-        let texture_result = (|| {
-            self.texture_vertex_staging.clear();
-            let texture_capacity = usize::try_from(texture_bytes).map_err(|_| {
-                GpuRenderError::BatchTooLarge {
-                    requested_bytes: texture_bytes,
-                    limit_bytes: max_buffer_size.min(usize::MAX as u64),
-                }
-            })?;
-            self.texture_vertex_staging.try_reserve(texture_capacity).map_err(|_| {
-                GpuRenderError::AllocationFailed { requested_bytes: texture_capacity }
-            })?;
-            for draw in textures {
-                let texture_id = self.ensure_texture_cached(&draw.texture)?;
-                let [source_x, source_y, source_width, source_height] = draw.source;
-                let source_right = source_x + source_width;
-                let source_bottom = source_y + source_height;
-                if !draw.destination.is_valid()
-                    || ![source_x, source_y, source_width, source_height, source_right, source_bottom]
-                        .into_iter().all(f32::is_finite)
-                    || source_x < 0.0 || source_y < 0.0 || source_width <= 0.0 || source_height <= 0.0
-                    || source_right > draw.texture.width() as f32
-                    || source_bottom > draw.texture.height() as f32
-                {
-                    return Err(GpuRenderError::InvalidRectangle);
-                }
-                let _ = texture_id;
-                let u0 = (source_x + 0.5).min(source_right - 0.5) / draw.texture.width() as f32;
-                let v0 = (source_y + 0.5).min(source_bottom - 0.5) / draw.texture.height() as f32;
-                let u1 = (source_right - 0.5).max(source_x + 0.5) / draw.texture.width() as f32;
-                let v1 = (source_bottom - 0.5).max(source_y + 0.5) / draw.texture.height() as f32;
-                let x0 = draw.destination.x;
-                let y0 = draw.destination.y;
-                let x1 = x0 + draw.destination.width;
-                let y1 = y0 + draw.destination.height;
-                for vertex in [
-                    [x0, y0, u0, v0], [x1, y0, u1, v0], [x0, y1, u0, v1],
-                    [x0, y1, u0, v1], [x1, y0, u1, v0], [x1, y1, u1, v1],
-                ] {
-                    for value in vertex {
-                        self.texture_vertex_staging.extend_from_slice(&value.to_ne_bytes());
-                    }
-                }
-            }
-            if texture_bytes > self.texture_vertex_capacity {
-                let new_capacity = texture_bytes.checked_next_power_of_two()
-                    .unwrap_or(texture_bytes).min(max_buffer_size);
-                self.texture_vertex_buffer = self.context._device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("GhostEngine expanded display-list texture buffer"),
-                    size: new_capacity,
-                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                });
-                self.texture_vertex_capacity = new_capacity;
-            }
-            if texture_bytes > 0 {
-                self.context._queue.write_buffer(
-                    &self.texture_vertex_buffer,
-                    0,
-                    &self.texture_vertex_staging,
-                );
-            }
-            Ok(())
-        })();
-        if let Err(error) = texture_result {
-            self.set_texture_cache_budget_bytes(original_texture_budget);
-            return Err(error);
-        }
-
         if triangle_vertex_count > 0 {
             let capacity =
                 usize::try_from(triangle_bytes).map_err(|_| GpuRenderError::BatchTooLarge {
@@ -1258,6 +1160,104 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
                 &self.triangle_vertex_staging,
             );
         }
+
+        let texture_vertex_count = u64::try_from(textures.len())
+            .ok()
+            .and_then(|count| count.checked_mul(6))
+            .ok_or(GpuRenderError::BatchTooLarge {
+                requested_bytes: u64::MAX,
+                limit_bytes: max_buffer_size,
+            })?;
+        let texture_bytes = texture_vertex_count
+            .checked_mul(TEXTURE_VERTEX_STRIDE)
+            .ok_or(GpuRenderError::BatchTooLarge {
+                requested_bytes: u64::MAX,
+                limit_bytes: max_buffer_size,
+            })?;
+        if texture_bytes > max_buffer_size {
+            return Err(GpuRenderError::BatchTooLarge {
+                requested_bytes: texture_bytes,
+                limit_bytes: max_buffer_size,
+            });
+        }
+        let original_texture_budget = self.texture_cache_budget_bytes;
+        let required_texture_budget = textures.iter().try_fold(0_u64, |total, draw| {
+            let bytes = u64::from(draw.texture.width())
+                .checked_mul(u64::from(draw.texture.height()))?
+                .checked_mul(4)?;
+            total.checked_add(bytes)
+        }).ok_or(GpuRenderError::BatchTooLarge {
+            requested_bytes: u64::MAX,
+            limit_bytes: max_buffer_size,
+        })?;
+        self.texture_cache_budget_bytes = original_texture_budget.max(required_texture_budget);
+        let texture_result = (|| {
+            self.texture_vertex_staging.clear();
+            let texture_capacity = usize::try_from(texture_bytes).map_err(|_| {
+                GpuRenderError::BatchTooLarge {
+                    requested_bytes: texture_bytes,
+                    limit_bytes: max_buffer_size.min(usize::MAX as u64),
+                }
+            })?;
+            self.texture_vertex_staging.try_reserve(texture_capacity).map_err(|_| {
+                GpuRenderError::AllocationFailed { requested_bytes: texture_capacity }
+            })?;
+            for draw in textures {
+                let [source_x, source_y, source_width, source_height] = draw.source;
+                let source_right = source_x + source_width;
+                let source_bottom = source_y + source_height;
+                if !draw.destination.is_valid()
+                    || ![source_x, source_y, source_width, source_height, source_right, source_bottom]
+                        .into_iter().all(f32::is_finite)
+                    || source_x < 0.0 || source_y < 0.0 || source_width <= 0.0 || source_height <= 0.0
+                    || source_right > draw.texture.width() as f32
+                    || source_bottom > draw.texture.height() as f32
+                {
+                    return Err(GpuRenderError::InvalidRectangle);
+                }
+                self.ensure_texture_cached(&draw.texture)?;
+                let u0 = (source_x + 0.5).min(source_right - 0.5) / draw.texture.width() as f32;
+                let v0 = (source_y + 0.5).min(source_bottom - 0.5) / draw.texture.height() as f32;
+                let u1 = (source_right - 0.5).max(source_x + 0.5) / draw.texture.width() as f32;
+                let v1 = (source_bottom - 0.5).max(source_y + 0.5) / draw.texture.height() as f32;
+                let x0 = draw.destination.x;
+                let y0 = draw.destination.y;
+                let x1 = x0 + draw.destination.width;
+                let y1 = y0 + draw.destination.height;
+                for vertex in [
+                    [x0, y0, u0, v0], [x1, y0, u1, v0], [x0, y1, u0, v1],
+                    [x0, y1, u0, v1], [x1, y0, u1, v0], [x1, y1, u1, v1],
+                ] {
+                    for value in vertex {
+                        self.texture_vertex_staging.extend_from_slice(&value.to_ne_bytes());
+                    }
+                }
+            }
+            if texture_bytes > self.texture_vertex_capacity {
+                let new_capacity = texture_bytes.checked_next_power_of_two()
+                    .unwrap_or(texture_bytes).min(max_buffer_size);
+                self.texture_vertex_buffer = self.context._device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("GhostEngine expanded display-list texture buffer"),
+                    size: new_capacity,
+                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+                self.texture_vertex_capacity = new_capacity;
+            }
+            if texture_bytes > 0 {
+                self.context._queue.write_buffer(
+                    &self.texture_vertex_buffer,
+                    0,
+                    &self.texture_vertex_staging,
+                );
+            }
+            Ok(())
+        })();
+        if let Err(error) = texture_result {
+            self.set_texture_cache_budget_bytes(original_texture_budget);
+            return Err(error);
+        }
+
 
         let mut encoder =
             self.context
