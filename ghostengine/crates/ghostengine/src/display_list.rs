@@ -2169,6 +2169,41 @@ impl DisplayList {
                         }
                     }
                 }
+                Command::StrokeRect { geometry, color, clip } => {
+                    let Some(effective_clip) = clip.intersection(target_bounds) else { continue; };
+                    for subpath in &geometry.subpaths {
+                        let points = &subpath.points;
+                        if points.len() < 2 { continue; }
+                        for index in 0..points.len().saturating_sub(1) {
+                            let start = points[index];
+                            let end = points[index + 1];
+                            gpu_append_line_pixels(
+                                Point::new(start.x.round() as i32, start.y.round() as i32),
+                                Point::new(end.x.round() as i32, end.y.round() as i32),
+                                *color,
+                                false,
+                                effective_clip,
+                                width,
+                                height,
+                                rectangles,
+                            )?;
+                        }
+                        if subpath.closed {
+                            let start = points[points.len() - 1];
+                            let end = points[0];
+                            gpu_append_line_pixels(
+                                Point::new(start.x.round() as i32, start.y.round() as i32),
+                                Point::new(end.x.round() as i32, end.y.round() as i32),
+                                *color,
+                                false,
+                                effective_clip,
+                                width,
+                                height,
+                                rectangles,
+                            )?;
+                        }
+                    }
+                }
                 Command::LinearGradient {
                     rect, start, end, transform, gradient, clip,
                 } => {
@@ -5769,6 +5804,30 @@ mod tests {
             rectangles[2].rect,
             crate::gpu::GpuRect::new(3.0, 1.0, 1.0, 6.0)
         );
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
+    fn gpu_mixed_translation_supports_stroke_rect_with_clipping() {
+        let mut list = DisplayList::new();
+        list.push_clip(Rect::new(2, 2, 3, 3));
+        list.stroke_rect(Rect::new(1, 1, 5, 5), Color::GREEN);
+        let mut rectangles = Vec::new();
+        let mut triangles = Vec::new();
+        let mut batches = Vec::new();
+        let mut tessellation_scratch = crate::gpu_tessellation::TessellationScratch::default();
+        let mut antialias_scratch = super::GpuAntialiasScratch::default();
+        list.gpu_mixed_batches_into(
+            8, 8, &mut rectangles, &mut triangles, &mut batches,
+            &mut tessellation_scratch, &mut antialias_scratch,
+        ).unwrap();
+        assert!(triangles.is_empty());
+        assert!(!rectangles.is_empty());
+        assert!(rectangles.iter().all(|instance| {
+            instance.rect.x >= 2.0 && instance.rect.y >= 2.0
+                && instance.rect.x < 5.0 && instance.rect.y < 5.0
+                && instance.color.green == 1.0
+        }));
     }
 
     #[cfg(feature = "gpu-wgpu")]
