@@ -420,6 +420,8 @@ pub struct GpuFrameStats {
     pub vertex_upload_bytes: u64,
     /// Bytes uploaded to the persistent gradient lookup storage buffer this frame.
     pub gradient_lookup_upload_bytes: u64,
+    /// Texture pixel bytes uploaded for cache misses while preparing this frame.
+    pub texture_cache_upload_bytes: u64,
 }
 
 /// Errors returned while creating or using a GPU render target.
@@ -765,6 +767,8 @@ pub struct GpuOffscreenTarget<'a> {
     texture_budget_ids: HashSet<u64>,
     texture_cache_lru: VecDeque<u64>,
     texture_cache_bytes: u64,
+    // Accumulate actual pixel payloads uploaded by texture-cache misses.
+    pending_texture_upload_bytes: u64,
     texture_cache_budget_bytes: u64,
     triangle_vertex_buffer: wgpu::Buffer,
     triangle_vertex_capacity: u64,
@@ -1398,6 +1402,7 @@ struct VertexOutput {
             texture_budget_ids: HashSet::new(),
             texture_cache_lru: VecDeque::new(),
             texture_cache_bytes: 0,
+            pending_texture_upload_bytes: 0,
             texture_cache_budget_bytes: 256 * 1024 * 1024,
             triangle_vertex_buffer,
             triangle_vertex_capacity,
@@ -1935,6 +1940,7 @@ struct VertexOutput {
             limit_bytes: max_buffer_size,
         })?;
         self.texture_cache_budget_bytes = original_texture_budget.max(required_texture_budget);
+        self.pending_texture_upload_bytes = 0;
         let texture_result = (|| {
             self.texture_vertex_staging.clear();
             let texture_capacity = usize::try_from(texture_bytes).map_err(|_| {
@@ -2107,6 +2113,7 @@ struct VertexOutput {
                 .saturating_add(texture_bytes)
                 .saturating_add(gradient_vertex_bytes),
             gradient_lookup_upload_bytes: self.gradient_lookup_staging.len() as u64,
+            texture_cache_upload_bytes: self.pending_texture_upload_bytes,
         };
         self.set_texture_cache_budget_bytes(original_texture_budget);
         Ok(())
@@ -2306,6 +2313,8 @@ struct VertexOutput {
                 },
             );
             self.texture_cache_bytes = self.texture_cache_bytes.saturating_add(byte_size);
+            self.pending_texture_upload_bytes =
+                self.pending_texture_upload_bytes.saturating_add(byte_size);
             self.texture_cache_lru.push_back(texture_id);
         }
 
