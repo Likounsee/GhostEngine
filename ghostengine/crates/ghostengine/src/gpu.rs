@@ -3137,6 +3137,19 @@ mod tests {
     }
 
     #[test]
+    fn gpu_frame_stats_default_to_zero_for_every_counter() {
+        let stats = super::GpuFrameStats::default();
+        assert_eq!(stats.rectangle_instances, 0);
+        assert_eq!(stats.triangles, 0);
+        assert_eq!(stats.texture_quads, 0);
+        assert_eq!(stats.gradient_instances, 0);
+        assert_eq!(stats.draw_calls, 0);
+        assert_eq!(stats.vertex_upload_bytes, 0);
+        assert_eq!(stats.gradient_lookup_upload_bytes, 0);
+        assert_eq!(stats.texture_cache_upload_bytes, 0);
+    }
+
+    #[test]
     fn texture_lru_touch_keeps_recent_tail_and_moves_older_entries_once() {
         use super::touch_texture_lru;
         use std::collections::VecDeque;
