@@ -4435,35 +4435,35 @@ mod tests {
         assert_eq!(rectangles.len(), 8);
         assert_eq!(
             rectangles[0].rect,
-                        crate::gpu::GpuRect::new(1.0, 1.0, 6.0, 1.0)
+            crate::gpu::GpuRect::new(1.0, 1.0, 6.0, 1.0)
         );
         assert_eq!(
             rectangles[1].rect,
-                        crate::gpu::GpuRect::new(1.0, 2.0, 6.0, 1.0)
+            crate::gpu::GpuRect::new(1.0, 2.0, 6.0, 1.0)
         );
         assert_eq!(
             rectangles[2].rect,
-                        crate::gpu::GpuRect::new(1.0, 3.0, 2.0, 1.0)
+            crate::gpu::GpuRect::new(1.0, 3.0, 2.0, 1.0)
         );
         assert_eq!(
             rectangles[3].rect,
-                        crate::gpu::GpuRect::new(5.0, 3.0, 2.0, 1.0)
+            crate::gpu::GpuRect::new(5.0, 3.0, 2.0, 1.0)
         );
         assert_eq!(
             rectangles[4].rect,
-                        crate::gpu::GpuRect::new(1.0, 4.0, 2.0, 1.0)
+            crate::gpu::GpuRect::new(1.0, 4.0, 2.0, 1.0)
         );
         assert_eq!(
             rectangles[5].rect,
-                        crate::gpu::GpuRect::new(5.0, 4.0, 2.0, 1.0)
+            crate::gpu::GpuRect::new(5.0, 4.0, 2.0, 1.0)
         );
         assert_eq!(
             rectangles[6].rect,
-                        crate::gpu::GpuRect::new(1.0, 5.0, 6.0, 1.0)
+            crate::gpu::GpuRect::new(1.0, 5.0, 6.0, 1.0)
         );
         assert_eq!(
             rectangles[7].rect,
-                        crate::gpu::GpuRect::new(1.0, 6.0, 6.0, 1.0)
+            crate::gpu::GpuRect::new(1.0, 6.0, 6.0, 1.0)
         );
     }
 
