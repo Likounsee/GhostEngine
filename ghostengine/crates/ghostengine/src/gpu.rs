@@ -371,6 +371,7 @@ pub struct GpuOffscreenTarget<'a> {
     triangle_vertex_staging: Vec<u8>,
     // Retain translated display-list geometry across frames.
     display_list_triangles: Vec<GpuTriangle>,
+    tessellation_scratch: crate::gpu_tessellation::TessellationScratch,
     _uniform_buffer: wgpu::Buffer,
     bind_group: wgpu::BindGroup,
     vertex_buffer: wgpu::Buffer,
@@ -663,6 +664,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             triangle_vertex_capacity,
             triangle_vertex_staging: Vec::new(),
             display_list_triangles: Vec::new(),
+            tessellation_scratch: crate::gpu_tessellation::TessellationScratch::default(),
             _uniform_buffer: uniform_buffer,
             bind_group,
             vertex_buffer,
@@ -688,7 +690,12 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     ) -> Result<(), GpuRenderError> {
         let mut triangles = core::mem::take(&mut self.display_list_triangles);
         let result = display_list
-            .gpu_triangles_into(self.width, self.height, &mut triangles)
+            .gpu_triangles_into_with_scratch(
+                self.width,
+                self.height,
+                &mut triangles,
+                &mut self.tessellation_scratch,
+            )
             .and_then(|clear_color| self.render_triangles(&triangles, clear_color));
         self.display_list_triangles = triangles;
         result
