@@ -3265,6 +3265,104 @@ struct GpuNativeStrokeBend {
 /// overlap at the inner corner, which is visually exact for opaque source
 /// colors but would otherwise compound alpha. All other cases keep the
 /// existing coverage-rasterizer fallback.
+/// Reduces an open polyline with exactly one direction change to its
+/// three geometric control points. Duplicate and intermediate collinear
+/// vertices are accepted; reversals and additional bends stay on the fallback.
+#[cfg(feature = "gpu-wgpu")]
+fn gpu_native_single_bend_points(
+    points: &[crate::Vector],
+) -> Option<(crate::Vector, crate::Vector, crate::Vector)> {
+    if points.len() < 3 {
+        return None;
+    }
+    let start = *points.first()?;
+    if !start.x.is_finite() || !start.y.is_finite() {
+        return None;
+    }
+
+    let mut first_direction = None;
+    for point in points.iter().copied().skip(1) {
+        if !point.x.is_finite() || !point.y.is_finite() {
+            return None;
+        }
+        let dx = point.x - start.x;
+        let dy = point.y - start.y;
+        let length_squared = dx.mul_add(dx, dy * dy);
+        if !length_squared.is_finite() {
+            return None;
+        }
+        if length_squared > f32::EPSILON {
+            let inverse = length_squared.sqrt().recip();
+            first_direction = Some((dx * inverse, dy * inverse));
+            break;
+        }
+    }
+    let (first_x, first_y) = first_direction?;
+    let mut previous_projection = 0.0_f32;
+    let mut corner_index = None;
+
+    for (index, point) in points.iter().copied().enumerate().skip(1) {
+        let dx = point.x - start.x;
+        let dy = point.y - start.y;
+        let projection = dx.mul_add(first_x, dy * first_y);
+        let cross = dx.mul_add(first_y, -dy * first_x);
+        let tolerance = 1.0e-4 * (1.0 + projection.abs());
+        if !projection.is_finite() || !cross.is_finite() {
+            return None;
+        }
+        if cross.abs() <= tolerance {
+            if projection + tolerance < previous_projection {
+                return None;
+            }
+            previous_projection = previous_projection.max(projection);
+        } else {
+            corner_index = Some(index - 1);
+            break;
+        }
+    }
+
+    let corner = *points.get(corner_index?)?;
+    if corner_index? == 0 {
+        return None;
+    }
+    let mut second_direction = None;
+    for point in points.iter().copied().skip(corner_index? + 1) {
+        let dx = point.x - corner.x;
+        let dy = point.y - corner.y;
+        let length_squared = dx.mul_add(dx, dy * dy);
+        if !length_squared.is_finite() {
+            return None;
+        }
+        if length_squared > f32::EPSILON {
+            let inverse = length_squared.sqrt().recip();
+            second_direction = Some((dx * inverse, dy * inverse));
+            break;
+        }
+    }
+    let (second_x, second_y) = second_direction?;
+    let mut last_projection = 0.0_f32;
+    let mut end = corner;
+    for point in points.iter().copied().skip(corner_index? + 1) {
+        let dx = point.x - corner.x;
+        let dy = point.y - corner.y;
+        let projection = dx.mul_add(second_x, dy * second_y);
+        let cross = dx.mul_add(second_y, -dy * second_x);
+        let tolerance = 1.0e-4 * (1.0 + projection.abs());
+        if !projection.is_finite()
+            || !cross.is_finite()
+            || cross.abs() > tolerance
+            || projection + tolerance < last_projection
+        {
+            return None;
+        }
+        if projection > last_projection {
+            last_projection = projection;
+            end = point;
+        }
+    }
+    (last_projection > f32::EPSILON).then_some((start, corner, end))
+}
+
 #[cfg(feature = "gpu-wgpu")]
 fn gpu_native_single_bend_stroke(
     points: &[crate::Vector],
@@ -3272,21 +3370,14 @@ fn gpu_native_single_bend_stroke(
     style: StrokeStyle,
     color: Color,
 ) -> Option<GpuNativeStrokeBend> {
-    if points.len() != 3
-        || style.cap != StrokeCap::Butt
+    if style.cap != StrokeCap::Butt
         || color.a != u8::MAX
         || !radius.is_finite()
         || radius <= 0.0
     {
         return None;
     }
-    let [start, corner, end] = [points[0], points[1], points[2]];
-    if ![start, corner, end]
-        .iter()
-        .all(|point| point.x.is_finite() && point.y.is_finite())
-    {
-        return None;
-    }
+    let (start, corner, end) = gpu_native_single_bend_points(points)?;
     let dx0 = corner.x - start.x;
     let dy0 = corner.y - start.y;
     let dx1 = end.x - corner.x;
@@ -7253,6 +7344,50 @@ mod tests {
                 point.x.is_finite() && point.y.is_finite()
             })));
             assert!(triangles.iter().all(|triangle| triangle.color == crate::gpu::GpuColor::from(Color::WHITE)));
+        }
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
+    fn gpu_translation_accepts_intermediate_collinear_vertices_in_single_bend_strokes() {
+        for points in [
+            [
+                crate::Vector::new(2.0, 4.0),
+                crate::Vector::new(4.0, 4.0),
+                crate::Vector::new(8.0, 4.0),
+                crate::Vector::new(8.0, 7.0),
+                crate::Vector::new(8.0, 10.0),
+            ]
+            .as_slice(),
+            [
+                crate::Vector::new(2.0, 4.0),
+                crate::Vector::new(5.0, 4.0),
+                crate::Vector::new(8.0, 4.0),
+                crate::Vector::new(8.0, 7.0),
+                crate::Vector::new(8.0, 10.0),
+            ]
+            .as_slice(),
+        ] {
+            let geometry = crate::path::FlattenedPath {
+                subpaths: vec![crate::path::FlattenedSubpath {
+                    points: points.to_vec(),
+                    closed: false,
+                }],
+            };
+            let mut triangles = Vec::new();
+            let handled = super::gpu_append_native_stroke(
+                &geometry,
+                StrokeStyle::new(2.0).with_join(crate::StrokeJoin::Round),
+                Color::WHITE,
+                false,
+                Rect::new(0, 0, 16, 16),
+                16,
+                16,
+                &mut triangles,
+            )
+            .unwrap();
+            assert!(handled);
+            assert_eq!(triangles.len(), 6);
         }
     }
 
