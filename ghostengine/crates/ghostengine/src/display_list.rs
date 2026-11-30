@@ -6190,6 +6190,7 @@ mod tests {
                 && instance.color.blue > 0.0
                 && instance.color.alpha > 0.0
         }));
+        assert!(rectangles.iter().any(|instance| instance.rect.height > 1.0));
         assert_eq!(
             batches,
             [crate::gpu::GpuDisplayListBatch::Rectangles {
