@@ -3000,7 +3000,7 @@ fn gpu_append_antialiased_path(
         ),
         PathFillRule::NonZeroAntialiased => fill_flattened_path_non_zero_aa_clipped(
             &mut coverage,
-            &local_geometry,
+            local_geometry,
             color,
             local_clip,
         ),
