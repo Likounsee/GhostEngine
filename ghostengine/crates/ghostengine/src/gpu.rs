@@ -682,31 +682,35 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         })
     }
 
-    /// Renders the currently supported subset of a display list on the GPU.
+    /// Renders a supported display list using the most compact available GPU batch.
     ///
-    /// Filled rectangles, axis-aligned non-antialiased lines, and non-
-    /// antialiased vector paths are submitted as one ordered triangle batch.
-    /// This preserves command order for alpha blending. Antialiased path
-    /// coverage still uses the CPU reference rasterizer and is uploaded as
-    /// compact triangles. Other command types return
-    /// `UnsupportedDisplayListCommand` rather than silently dropping drawing
-    /// operations. The CPU renderer remains available for full display lists.
+    /// Rectangle-compatible commands use the instanced rectangle pipeline first.
+    /// Each rectangle needs one 32-byte instance instead of six 24-byte triangle
+    /// vertices, while preserving command order for alpha blending. Commands
+    /// that need general triangle geometry fall back to the triangle pipeline.
+    /// Unsupported commands are still reported rather than silently dropped.
     pub fn render_display_list(
         &mut self,
         display_list: &crate::DisplayList,
     ) -> Result<(), GpuRenderError> {
-        let mut triangles = core::mem::take(&mut self.display_list_triangles);
-        let result = display_list
-            .gpu_triangles_into_with_scratch(
-                self.width,
-                self.height,
-                &mut triangles,
-                &mut self.tessellation_scratch,
-                &mut self.antialias_scratch,
-            )
-            .and_then(|clear_color| self.render_triangles(&triangles, clear_color));
-        self.display_list_triangles = triangles;
-        result
+        match display_list.gpu_rect_instances(self.width, self.height) {
+            Ok((clear_color, rectangles)) => self.render_rects(&rectangles, clear_color),
+            Err(GpuRenderError::UnsupportedDisplayListCommand) => {
+                let mut triangles = core::mem::take(&mut self.display_list_triangles);
+                let result = display_list
+                    .gpu_triangles_into_with_scratch(
+                        self.width,
+                        self.height,
+                        &mut triangles,
+                        &mut self.tessellation_scratch,
+                        &mut self.antialias_scratch,
+                    )
+                    .and_then(|clear_color| self.render_triangles(&triangles, clear_color));
+                self.display_list_triangles = triangles;
+                result
+            }
+            Err(error) => Err(error),
+        }
     }
 
     /// Clears the target and draws tessellated path triangles on the GPU.
