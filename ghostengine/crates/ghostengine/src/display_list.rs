@@ -4616,6 +4616,7 @@ mod tests {
         path.move_to(crate::Vector::new(0.0, 0.0))
             .line_to(crate::Vector::new(8.0, 0.0))
             .line_to(crate::Vector::new(8.0, 8.0))
+            .line_to(crate::Vector::new(4.0, 4.0))
             .line_to(crate::Vector::new(0.0, 8.0))
             .close();
 
