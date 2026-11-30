@@ -3175,8 +3175,8 @@ impl DisplayList {
 ///
 /// Open collinear strokes support all cap styles; opaque open polylines support
 /// butt caps and native joins. Simple opaque closed contours support native
-/// joins independent of cap style. Unsupported geometry and antialiasing retain
-/// the existing coverage-rasterizer fallback.
+/// joins independent of cap style. Unsupported geometry, and antialiasing when
+/// the target lacks multisampling, retain the coverage-rasterizer fallback.
 #[cfg(feature = "gpu-wgpu")]
 #[allow(clippy::too_many_arguments)]
 fn gpu_append_native_stroke(
