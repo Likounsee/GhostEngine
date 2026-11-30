@@ -2034,8 +2034,26 @@ impl DisplayList {
                         }
                     }
                 }
-                Command::Line { .. } => {
-                    return Err(crate::gpu::GpuRenderError::UnsupportedDisplayListCommand);
+                Command::Line {
+                    start,
+                    end,
+                    color,
+                    antialias,
+                    clip,
+                } => {
+                    let Some(effective_clip) = clip.intersection(target_bounds) else {
+                        continue;
+                    };
+                    gpu_append_line_pixels(
+                        *start,
+                        *end,
+                        *color,
+                        *antialias,
+                        effective_clip,
+                        width,
+                        height,
+                        rectangles,
+                    )?;
                 }
                 Command::FillRects {
                     rectangles: batch,
@@ -2608,6 +2626,156 @@ impl DisplayList {
             None => Some(Rect::new(0, 0, u32::MAX, u32::MAX)),
         }
     }
+}
+
+#[cfg(feature = "gpu-wgpu")]
+fn gpu_append_line_pixel(
+    x: i64,
+    y: i64,
+    color: Color,
+    coverage: f64,
+    output: &mut Vec<crate::gpu::GpuRectInstance>,
+) -> Result<(), crate::gpu::GpuRenderError> {
+    let alpha = (f64::from(color.a) * coverage.clamp(0.0, 1.0)).round() as u8;
+    if alpha == 0 {
+        return Ok(());
+    }
+    output.try_reserve(1).map_err(|_| {
+        crate::gpu::GpuRenderError::AllocationFailed {
+            requested_bytes: output
+                .len()
+                .saturating_add(1)
+                .saturating_mul(core::mem::size_of::<crate::gpu::GpuRectInstance>()),
+        }
+    })?;
+    output.push(crate::gpu::GpuRectInstance::new(
+        crate::gpu::GpuRect::new(x as f32, y as f32, 1.0, 1.0),
+        crate::gpu::GpuColor::from(Color::rgba(color.r, color.g, color.b, alpha)),
+    ));
+    Ok(())
+}
+
+#[cfg(feature = "gpu-wgpu")]
+fn gpu_append_line_pixels(
+    start: Point,
+    end: Point,
+    color: Color,
+    antialias: bool,
+    clip: Rect,
+    width: u32,
+    height: u32,
+    output: &mut Vec<crate::gpu::GpuRectInstance>,
+) -> Result<(), crate::gpu::GpuRenderError> {
+    if color.a == 0 || clip.width == 0 || clip.height == 0 {
+        return Ok(());
+    }
+
+    if !antialias {
+        let Some((mut x0, mut y0, mut x1, mut y1)) =
+            crate::rasterizer::clip_line(width, height, start, end)
+        else {
+            return Ok(());
+        };
+        if (x0, y0) > (x1, y1) {
+            core::mem::swap(&mut x0, &mut x1);
+            core::mem::swap(&mut y0, &mut y1);
+        }
+        let dx = (x1 - x0).abs();
+        let sx = if x0 < x1 { 1 } else { -1 };
+        let dy = -(y1 - y0).abs();
+        let sy = if y0 < y1 { 1 } else { -1 };
+        let mut error = dx + dy;
+        let clip_left = i64::from(clip.x);
+        let clip_top = i64::from(clip.y);
+        let clip_right = clip_left + i64::from(clip.width);
+        let clip_bottom = clip_top + i64::from(clip.height);
+        loop {
+            if x0 >= clip_left && x0 < clip_right && y0 >= clip_top && y0 < clip_bottom {
+                gpu_append_line_pixel(x0, y0, color, 1.0, output)?;
+            }
+            if x0 == x1 && y0 == y1 {
+                break;
+            }
+            let doubled_error = 2 * error;
+            if doubled_error >= dy {
+                error += dy;
+                x0 += sx;
+            }
+            if doubled_error <= dx {
+                error += dx;
+                y0 += sy;
+            }
+        }
+        return Ok(());
+    }
+
+    let (mut x0, mut y0, mut x1, mut y1) = (
+        i64::from(start.x),
+        i64::from(start.y),
+        i64::from(end.x),
+        i64::from(end.y),
+    );
+    let steep = (y1 - y0).abs() > (x1 - x0).abs();
+    if steep {
+        core::mem::swap(&mut x0, &mut y0);
+        core::mem::swap(&mut x1, &mut y1);
+    }
+    if x0 > x1 {
+        core::mem::swap(&mut x0, &mut x1);
+        core::mem::swap(&mut y0, &mut y1);
+    }
+    if x0 == x1 {
+        let (px, py) = if steep { (y0, x0) } else { (x0, y0) };
+        let left = i64::from(clip.x);
+        let top = i64::from(clip.y);
+        if px >= left
+            && py >= top
+            && px < left + i64::from(clip.width)
+            && py < top + i64::from(clip.height)
+        {
+            gpu_append_line_pixel(px, py, color, 1.0, output)?;
+        }
+        return Ok(());
+    }
+
+    let (major_min, major_max, minor_min, minor_max) = if steep {
+        (
+            i64::from(clip.y),
+            i64::from(clip.y) + i64::from(clip.height) - 1,
+            i64::from(clip.x),
+            i64::from(clip.x) + i64::from(clip.width) - 1,
+        )
+    } else {
+        (
+            i64::from(clip.x),
+            i64::from(clip.x) + i64::from(clip.width) - 1,
+            i64::from(clip.y),
+            i64::from(clip.y) + i64::from(clip.height) - 1,
+        )
+    };
+    let first_x = x0.max(major_min);
+    let last_x = x1.min(major_max);
+    if first_x > last_x {
+        return Ok(());
+    }
+    let gradient = (y1 - y0) as f64 / (x1 - x0) as f64;
+    let mut y = y0 as f64 + gradient * (first_x - x0) as f64;
+    for x in first_x..=last_x {
+        let lower = y.floor();
+        let upper_coverage = y - lower;
+        for (minor, coverage) in [
+            (lower as i64, 1.0 - upper_coverage),
+            (lower as i64 + 1, upper_coverage),
+        ] {
+            if minor < minor_min || minor > minor_max {
+                continue;
+            }
+            let (px, py) = if steep { (minor, x) } else { (x, minor) };
+            gpu_append_line_pixel(px, py, color, coverage, output)?;
+        }
+        y += gradient;
+    }
+    Ok(())
 }
 
 #[cfg(feature = "gpu-wgpu")]
@@ -5490,6 +5658,56 @@ mod tests {
             rectangles[2].rect,
             crate::gpu::GpuRect::new(3.0, 1.0, 1.0, 6.0)
         );
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
+    fn gpu_mixed_translation_supports_clipped_diagonal_and_antialiased_lines() {
+        let mut list = DisplayList::new();
+        list.push_clip(Rect::new(1, 1, 4, 4));
+        list.line(Point::new(0, 0), Point::new(5, 5), Color::BLUE);
+        list.line_aa(
+            Point::new(1, 4),
+            Point::new(4, 1),
+            Color::rgba(255, 0, 0, 200),
+        );
+
+        let mut rectangles = Vec::new();
+        let mut triangles = Vec::new();
+        let mut batches = Vec::new();
+        let mut tessellation_scratch = crate::gpu_tessellation::TessellationScratch::default();
+        let mut antialias_scratch = super::GpuAntialiasScratch::default();
+        list.gpu_mixed_batches_into(
+            8,
+            8,
+            &mut rectangles,
+            &mut triangles,
+            &mut batches,
+            &mut tessellation_scratch,
+            &mut antialias_scratch,
+        )
+        .unwrap();
+
+        assert!(triangles.is_empty());
+        assert!(!rectangles.is_empty());
+        assert!(rectangles.iter().all(|rect| {
+            rect.rect.x >= 1.0
+                && rect.rect.y >= 1.0
+                && rect.rect.x < 5.0
+                && rect.rect.y < 5.0
+                && rect.rect.width == 1.0
+                && rect.rect.height == 1.0
+        }));
+        assert!(rectangles.iter().any(|rect| {
+            rect.color.blue == 1.0 && rect.color.alpha == 1.0
+        }));
+        assert!(rectangles.iter().any(|rect| {
+            rect.color.red == 1.0 && rect.color.alpha > 0.0 && rect.color.alpha < 1.0
+        }));
+        assert!(batches.iter().all(|batch| matches!(
+            batch,
+            crate::gpu::GpuDisplayListBatch::Rectangles { .. }
+        )));
     }
 
     #[cfg(feature = "gpu-wgpu")]
