@@ -88,114 +88,131 @@ fn append_triangle(output: &mut Vec<[Vector; 3]>, a: (f64, f64), b: (f64, f64), 
     }
 }
 
-/// Tessellates closed flattened contours into triangles.
-///
-/// Horizontal slabs are split at every contour vertex and every proper edge
-/// crossing. Within a slab the edge ordering is stable, so fill-rule transitions
-/// identify left/right boundaries and each filled trapezoid becomes two
-/// triangles. This handles concavity, holes, and self-intersections without
-/// depending on framebuffer resolution.
-pub(crate) fn tessellate(geometry: &FlattenedPath, fill_rule: FillRule) -> Vec<[Vector; 3]> {
-    let mut edges = Vec::new();
-    let mut y_events = Vec::new();
+/// Reusable storage for path tessellation. Keeping these buffers alive between
+/// paths avoids rebuilding the edge/event/active-edge vectors every frame.
+#[derive(Default)]
+pub(crate) struct TessellationScratch {
+    edges: Vec<Edge>,
+    y_events: Vec<f64>,
+    active: Vec<(f64, usize, i32)>,
+    spans: Vec<(usize, usize)>,
+    mesh: Vec<[Vector; 3]>,
+}
 
-    for contour in geometry
-        .subpaths
-        .iter()
-        .filter(|subpath| subpath.closed && subpath.points.len() >= 3)
-    {
-        for index in 0..contour.points.len() {
-            let a = contour.points[index];
-            let b = contour.points[(index + 1) % contour.points.len()];
-            if !a.x.is_finite() || !a.y.is_finite() || !b.x.is_finite() || !b.y.is_finite() {
-                return Vec::new();
-            }
-            y_events.push(f64::from(a.y));
-            if let Some(edge) = Edge::new(a, b) {
-                edges.push(edge);
-            }
-        }
-    }
+impl TessellationScratch {
+    /// Tessellates into reusable scratch storage and returns the resulting mesh.
+    pub(crate) fn tessellate(
+        &mut self,
+        geometry: &FlattenedPath,
+        fill_rule: FillRule,
+    ) -> &[[Vector; 3]] {
+        self.edges.clear();
+        self.y_events.clear();
+        self.active.clear();
+        self.spans.clear();
+        self.mesh.clear();
 
-    if edges.is_empty() {
-        return Vec::new();
-    }
-
-    // Add crossing events so edges cannot swap order inside a trapezoid slab.
-    for first in 0..edges.len() {
-        for second in (first + 1)..edges.len() {
-            if let Some(y) = intersection_y(edges[first], edges[second]) {
-                y_events.push(y);
-            }
-        }
-    }
-    y_events.sort_by(f64::total_cmp);
-    y_events.dedup_by(|left, right| *left == *right);
-
-    let mut output = Vec::new();
-    let mut active = Vec::<(f64, usize, i32)>::new();
-    for band in y_events.windows(2) {
-        let top = band[0];
-        let bottom = band[1];
-        if !(bottom > top) {
-            continue;
-        }
-        let middle = top + (bottom - top) * 0.5;
-        active.clear();
-        for (index, edge) in edges.iter().copied().enumerate() {
-            if edge.active_at(middle) {
-                active.push((edge.x_at(middle), index, edge.winding));
-            }
-        }
-        active.sort_by(|left, right| left.0.total_cmp(&right.0));
-
-        let mut spans = Vec::<(usize, usize)>::new();
-        match fill_rule {
-            FillRule::EvenOdd => {
-                for pair in active.chunks_exact(2) {
-                    spans.push((pair[0].1, pair[1].1));
+        for contour in geometry
+            .subpaths
+            .iter()
+            .filter(|subpath| subpath.closed && subpath.points.len() >= 3)
+        {
+            for index in 0..contour.points.len() {
+                let a = contour.points[index];
+                let b = contour.points[(index + 1) % contour.points.len()];
+                if !a.x.is_finite() || !a.y.is_finite() || !b.x.is_finite() || !b.y.is_finite() {
+                    self.mesh.clear();
+                    return &self.mesh;
+                }
+                self.y_events.push(f64::from(a.y));
+                if let Some(edge) = Edge::new(a, b) {
+                    self.edges.push(edge);
                 }
             }
-            FillRule::NonZero => {
-                let mut winding = 0_i32;
-                let mut start = None;
-                let mut index = 0;
-                while index < active.len() {
-                    let x = active[index].0;
-                    let previous = winding;
-                    let mut boundary_edge = active[index].1;
-                    while index < active.len() && active[index].0 == x {
-                        winding += active[index].2;
-                        boundary_edge = active[index].1;
-                        index += 1;
+        }
+
+        if self.edges.is_empty() {
+            return &self.mesh;
+        }
+
+        // Add crossing events so edges cannot swap order inside a trapezoid slab.
+        for first in 0..self.edges.len() {
+            for second in (first + 1)..self.edges.len() {
+                if let Some(y) = intersection_y(self.edges[first], self.edges[second]) {
+                    self.y_events.push(y);
+                }
+            }
+        }
+        self.y_events.sort_by(f64::total_cmp);
+        self.y_events.dedup_by(|left, right| *left == *right);
+
+        for band_index in 0..self.y_events.len().saturating_sub(1) {
+            let top = self.y_events[band_index];
+            let bottom = self.y_events[band_index + 1];
+            if !(bottom > top) {
+                continue;
+            }
+            let middle = top + (bottom - top) * 0.5;
+            self.active.clear();
+            for (index, edge) in self.edges.iter().copied().enumerate() {
+                if edge.active_at(middle) {
+                    self.active.push((edge.x_at(middle), index, edge.winding));
+                }
+            }
+            self.active.sort_by(|left, right| left.0.total_cmp(&right.0));
+
+            self.spans.clear();
+            match fill_rule {
+                FillRule::EvenOdd => {
+                    for pair in self.active.chunks_exact(2) {
+                        self.spans.push((pair[0].1, pair[1].1));
                     }
-                    if previous == 0 && winding != 0 {
-                        start = Some(boundary_edge);
-                    } else if previous != 0 && winding == 0 {
-                        if let Some(left_edge) = start.take() {
-                            spans.push((left_edge, boundary_edge));
+                }
+                FillRule::NonZero => {
+                    let mut winding = 0_i32;
+                    let mut span_start = None;
+                    let mut index = 0;
+                    while index < self.active.len() {
+                        let x = self.active[index].0;
+                        let previous = winding;
+                        let mut boundary_edge = self.active[index].1;
+                        while index < self.active.len() && self.active[index].0 == x {
+                            winding += self.active[index].2;
+                            boundary_edge = self.active[index].1;
+                            index += 1;
+                        }
+                        if previous == 0 && winding != 0 {
+                            span_start = Some(boundary_edge);
+                        } else if previous != 0 && winding == 0 {
+                            if let Some(left_edge) = span_start.take() {
+                                self.spans.push((left_edge, boundary_edge));
+                            }
                         }
                     }
                 }
             }
-        }
 
-        for (left_index, right_index) in spans {
-            let left = edges[left_index];
-            let right = edges[right_index];
-            let lt = (left.x_at(top), top);
-            let rt = (right.x_at(top), top);
-            let rb = (right.x_at(bottom), bottom);
-            let lb = (left.x_at(bottom), bottom);
-            let old_len = output.len();
-            append_triangle(&mut output, lt, rt, rb);
-            append_triangle(&mut output, lt, rb, lb);
-            if output.len() == old_len {
-                continue;
+            for span_index in 0..self.spans.len() {
+                let (left_index, right_index) = self.spans[span_index];
+                let left = self.edges[left_index];
+                let right = self.edges[right_index];
+                let lt = (left.x_at(top), top);
+                let rt = (right.x_at(top), top);
+                let rb = (right.x_at(bottom), bottom);
+                let lb = (left.x_at(bottom), bottom);
+                append_triangle(&mut self.mesh, lt, rt, rb);
+                append_triangle(&mut self.mesh, lt, rb, lb);
             }
         }
+        &self.mesh
     }
-    output
+}
+
+/// Convenience entry point for callers that do not retain tessellation storage.
+pub(crate) fn tessellate(geometry: &FlattenedPath, fill_rule: FillRule) -> Vec<[Vector; 3]> {
+    TessellationScratch::default()
+        .tessellate(geometry, fill_rule)
+        .to_vec()
 }
 
 #[cfg(test)]
