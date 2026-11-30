@@ -220,6 +220,32 @@ impl GpuColor {
     }
 }
 
+/// A triangle expressed in target pixel coordinates.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GpuTriangle {
+    pub points: [crate::Vector; 3],
+    pub color: GpuColor,
+}
+
+impl GpuTriangle {
+    #[must_use]
+    pub const fn new(points: [crate::Vector; 3], color: GpuColor) -> Self {
+        Self { points, color }
+    }
+
+    fn is_valid(self) -> bool {
+        self.points.iter().all(|point| point.x.is_finite() && point.y.is_finite())
+            && self.color.is_valid()
+    }
+}
+
+/// Fill rule used when tessellating a flattened path for GPU rendering.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GpuPathFillRule {
+    EvenOdd,
+    NonZero,
+}
+
 /// One solid rectangle submitted to the GPU in a batch.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct GpuRectInstance {
@@ -247,6 +273,7 @@ pub enum GpuRenderError {
         limit: u32,
     },
     InvalidRectangle,
+    InvalidTriangle,
     InvalidColor,
     AllocationFailed {
         requested_bytes: usize,
@@ -279,6 +306,7 @@ impl fmt::Display for GpuRenderError {
                 formatter,
                 "GPU rectangle must have finite coordinates and positive dimensions"
             ),
+            Self::InvalidTriangle => formatter.write_str("GPU triangle coordinates must be finite"),
             Self::InvalidColor => write!(
                 formatter,
                 "GPU color channels must be finite values between 0 and 1"
@@ -339,6 +367,10 @@ pub struct GpuOffscreenTarget<'a> {
     _texture: wgpu::Texture,
     view: wgpu::TextureView,
     pipeline: wgpu::RenderPipeline,
+    triangle_pipeline: wgpu::RenderPipeline,
+    triangle_vertex_buffer: wgpu::Buffer,
+    triangle_vertex_capacity: u64,
+    triangle_vertex_staging: Vec<u8>,
     _uniform_buffer: wgpu::Buffer,
     bind_group: wgpu::BindGroup,
     vertex_buffer: wgpu::Buffer,
@@ -528,11 +560,104 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                 cache: None,
             });
 
+        let triangle_shader = context._device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("GhostEngine solid triangle WGSL"),
+            source: wgpu::ShaderSource::Wgsl(
+                r#"
+struct Params {
+    viewport: vec2<f32>,
+    _padding: vec2<f32>,
+};
+
+@group(0) @binding(0)
+var<uniform> params: Params;
+
+struct VertexInput {
+    @location(0) position: vec2<f32>,
+    @location(1) color: vec4<f32>,
+};
+
+struct VertexOutput {
+    @builtin(position) position: vec4<f32>,
+    @location(0) color: vec4<f32>,
+};
+
+@vertex
+fn vs_main(input: VertexInput) -> VertexOutput {
+    let clip = vec2<f32>(
+        (input.position.x / params.viewport.x) * 2.0 - 1.0,
+        1.0 - (input.position.y / params.viewport.y) * 2.0
+    );
+    var output: VertexOutput;
+    output.position = vec4<f32>(clip, 0.0, 1.0);
+    output.color = input.color;
+    return output;
+}
+
+@fragment
+fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
+    return input.color;
+}
+"#
+                .into(),
+            ),
+        });
+        let triangle_attributes = wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x4];
+        let triangle_pipeline = context._device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("GhostEngine solid triangle pipeline"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &triangle_shader,
+                entry_point: Some("vs_main"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                buffers: &[wgpu::VertexBufferLayout {
+                    array_stride: 24,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &triangle_attributes,
+                }],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &triangle_shader,
+                entry_point: Some("fs_main"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: wgpu::TextureFormat::Rgba8Unorm,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                strip_index_format: None,
+                front_face: wgpu::FrontFace::Ccw,
+                cull_mode: None,
+                unclipped_depth: false,
+                polygon_mode: wgpu::PolygonMode::Fill,
+                conservative: false,
+            },
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            multiview: None,
+            cache: None,
+        });
+        const TRIANGLE_VERTEX_STRIDE: u64 = 24;
+        let triangle_vertex_capacity = TRIANGLE_VERTEX_STRIDE * 3;
+        let triangle_vertex_buffer = context._device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("GhostEngine triangle vertices"),
+            size: triangle_vertex_capacity,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+
         Ok(Self {
             context,
             _texture: texture,
             view,
             pipeline,
+            triangle_pipeline,
+            triangle_vertex_buffer,
+            triangle_vertex_capacity,
+            triangle_vertex_staging: Vec::new(),
             _uniform_buffer: uniform_buffer,
             bind_group,
             vertex_buffer,
@@ -558,6 +683,152 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     ) -> Result<(), GpuRenderError> {
         let (clear_color, rectangles) = display_list.gpu_rect_instances(self.width, self.height)?;
         self.render_rects(&rectangles, clear_color)
+    }
+
+    /// Clears the target and draws tessellated path triangles on the GPU.
+    ///
+    /// The path must already be flattened and transformed into target pixel
+    /// coordinates. This entry point is useful for incremental GPU path
+    /// integration; DisplayList routing is handled separately.
+    pub fn render_path(
+        &mut self,
+        geometry: &crate::FlattenedPath,
+        fill_rule: GpuPathFillRule,
+        color: GpuColor,
+        clear_color: GpuColor,
+    ) -> Result<(), GpuRenderError> {
+        if !color.is_valid() || !clear_color.is_valid() {
+            return Err(GpuRenderError::InvalidColor);
+        }
+        let rule = match fill_rule {
+            GpuPathFillRule::EvenOdd => crate::gpu_tessellation::FillRule::EvenOdd,
+            GpuPathFillRule::NonZero => crate::gpu_tessellation::FillRule::NonZero,
+        };
+        let mesh = crate::gpu_tessellation::tessellate(geometry, rule);
+        let mut triangles = Vec::new();
+        triangles.try_reserve_exact(mesh.len()).map_err(|_| GpuRenderError::AllocationFailed {
+            requested_bytes: mesh.len().saturating_mul(core::mem::size_of::<GpuTriangle>()),
+        })?;
+        triangles.extend(mesh.into_iter().map(|points| GpuTriangle::new(points, color)));
+        self.render_triangles(&triangles, clear_color)
+    }
+
+    /// Clears the target and draws a batch of solid triangles in one GPU pass.
+    ///
+    /// Vertices contain target-pixel positions and per-vertex RGBA colors.
+    /// Triangle order is preserved for alpha blending.
+    pub fn render_triangles(
+        &mut self,
+        triangles: &[GpuTriangle],
+        clear_color: GpuColor,
+    ) -> Result<(), GpuRenderError> {
+        if !clear_color.is_valid() {
+            return Err(GpuRenderError::InvalidColor);
+        }
+        for triangle in triangles {
+            if !triangle.is_valid() {
+                return Err(GpuRenderError::InvalidTriangle);
+            }
+        }
+
+        const VERTEX_STRIDE: u64 = 24;
+        let triangle_count = u64::try_from(triangles.len()).map_err(|_| GpuRenderError::BatchTooLarge {
+            requested_bytes: u64::MAX,
+            limit_bytes: self.context._device.limits().max_buffer_size,
+        })?;
+        let vertex_count = triangle_count.checked_mul(3).ok_or(GpuRenderError::BatchTooLarge {
+            requested_bytes: u64::MAX,
+            limit_bytes: self.context._device.limits().max_buffer_size,
+        })?;
+        let required_bytes = vertex_count.checked_mul(VERTEX_STRIDE).ok_or(GpuRenderError::BatchTooLarge {
+            requested_bytes: u64::MAX,
+            limit_bytes: self.context._device.limits().max_buffer_size,
+        })?;
+        let max_buffer_size = self.context._device.limits().max_buffer_size;
+        if required_bytes > max_buffer_size {
+            return Err(GpuRenderError::BatchTooLarge {
+                requested_bytes: required_bytes,
+                limit_bytes: max_buffer_size,
+            });
+        }
+        let vertex_count = u32::try_from(vertex_count).map_err(|_| GpuRenderError::BatchTooLarge {
+            requested_bytes: required_bytes,
+            limit_bytes: max_buffer_size,
+        })?;
+
+        if !triangles.is_empty() {
+            let capacity = usize::try_from(required_bytes).map_err(|_| GpuRenderError::BatchTooLarge {
+                requested_bytes: required_bytes,
+                limit_bytes: max_buffer_size.min(usize::MAX as u64),
+            })?;
+            self.triangle_vertex_staging.clear();
+            self.triangle_vertex_staging.try_reserve_exact(capacity).map_err(|_| {
+                GpuRenderError::AllocationFailed { requested_bytes: capacity }
+            })?;
+            for triangle in triangles {
+                for point in triangle.points {
+                    for value in [
+                        point.x,
+                        point.y,
+                        triangle.color.red,
+                        triangle.color.green,
+                        triangle.color.blue,
+                        triangle.color.alpha,
+                    ] {
+                        self.triangle_vertex_staging.extend_from_slice(&value.to_ne_bytes());
+                    }
+                }
+            }
+            if required_bytes > self.triangle_vertex_capacity {
+                let new_capacity = required_bytes.checked_next_power_of_two()
+                    .unwrap_or(required_bytes).min(max_buffer_size);
+                self.triangle_vertex_buffer = self.context._device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("GhostEngine expanded triangle vertex buffer"),
+                    size: new_capacity,
+                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+                self.triangle_vertex_capacity = new_capacity;
+            }
+            self.context._queue.write_buffer(
+                &self.triangle_vertex_buffer,
+                0,
+                &self.triangle_vertex_staging,
+            );
+        }
+
+        let mut encoder = self.context._device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("GhostEngine 2D triangle command encoder"),
+        });
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("GhostEngine 2D triangle pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &self.view,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color {
+                            r: f64::from(clear_color.red),
+                            g: f64::from(clear_color.green),
+                            b: f64::from(clear_color.blue),
+                            a: f64::from(clear_color.alpha),
+                        }),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+            });
+            pass.set_pipeline(&self.triangle_pipeline);
+            pass.set_bind_group(0, &self.bind_group, &[]);
+            if vertex_count > 0 {
+                pass.set_vertex_buffer(0, self.triangle_vertex_buffer.slice(..));
+                pass.draw(0..vertex_count, 0..1);
+            }
+        }
+        self.context._queue.submit(Some(encoder.finish()));
+        Ok(())
     }
 
     /// Resizes the off-screen target without rebuilding its render pipeline.
