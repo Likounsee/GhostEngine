@@ -2575,10 +2575,19 @@ fn gpu_append_antialiased_path(
     };
     result.map_err(|_| crate::gpu::GpuRenderError::AllocationFailed { requested_bytes })?;
 
+    // Merge identical horizontal coverage runs on consecutive rows into
+    // taller rectangles. This keeps large flat interiors compact in the GPU
+    // batch while preserving per-pixel alpha transitions along curved edges.
+    type ActiveRun = (usize, usize, u8, usize);
+    let mut active_runs: Vec<ActiveRun> = Vec::new();
+    let mut next_runs: Vec<ActiveRun> = Vec::new();
     let row_width = local_clip.width as usize;
+
     for (y, row) in coverage.pixels().chunks_exact(row_width).enumerate() {
+        next_runs.clear();
         let mut run_start = 0_usize;
         let mut run_alpha = 0_u8;
+
         for x in 0..=row_width {
             let alpha = row.get(x).map_or(0, |pixel| pixel.a);
             if alpha == run_alpha {
@@ -2586,30 +2595,61 @@ fn gpu_append_antialiased_path(
             }
 
             if run_alpha != 0 {
-                output.try_reserve(1).map_err(|_| {
-                    crate::gpu::GpuRenderError::AllocationFailed {
-                        requested_bytes: output
-                            .len()
-                            .saturating_add(1)
-                            .saturating_mul(core::mem::size_of::<crate::gpu::GpuRectInstance>()),
-                    }
-                })?;
-                output.push(crate::gpu::GpuRectInstance::new(
-                    crate::gpu::GpuRect::new(
-                        left.saturating_add(run_start as u32) as f32,
-                        top.saturating_add(y as u32) as f32,
-                        (x - run_start) as f32,
-                        1.0,
-                    ),
-                    crate::gpu::GpuColor::from(Color::rgba(
-                        color.r, color.g, color.b, run_alpha,
-                    )),
-                ));
+                let run_width = x - run_start;
+                if let Some((_, _, _, output_index)) = active_runs
+                    .iter()
+                    .find(|(start, width, alpha, _)| {
+                        *start == run_start && *width == run_width && *alpha == run_alpha
+                    })
+                {
+                    output[*output_index].rect.height += 1.0;
+                    next_runs.try_reserve(1).map_err(|_| {
+                        crate::gpu::GpuRenderError::AllocationFailed {
+                            requested_bytes: next_runs
+                                .len()
+                                .saturating_add(1)
+                                .saturating_mul(core::mem::size_of::<ActiveRun>()),
+                        }
+                    })?;
+                    next_runs.push((run_start, run_width, run_alpha, *output_index));
+                } else {
+                    output.try_reserve(1).map_err(|_| {
+                        crate::gpu::GpuRenderError::AllocationFailed {
+                            requested_bytes: output
+                                .len()
+                                .saturating_add(1)
+                                .saturating_mul(core::mem::size_of::<crate::gpu::GpuRectInstance>()),
+                        }
+                    })?;
+                    let output_index = output.len();
+                    output.push(crate::gpu::GpuRectInstance::new(
+                        crate::gpu::GpuRect::new(
+                            left.saturating_add(run_start as u32) as f32,
+                            top.saturating_add(y as u32) as f32,
+                            run_width as f32,
+                            1.0,
+                        ),
+                        crate::gpu::GpuColor::from(Color::rgba(
+                            color.r, color.g, color.b, run_alpha,
+                        )),
+                    ));
+                    next_runs.try_reserve(1).map_err(|_| {
+                        crate::gpu::GpuRenderError::AllocationFailed {
+                            requested_bytes: next_runs
+                                .len()
+                                .saturating_add(1)
+                                .saturating_mul(core::mem::size_of::<ActiveRun>()),
+                        }
+                    })?;
+                    next_runs.push((run_start, run_width, run_alpha, output_index));
+                }
             }
 
             run_start = x;
             run_alpha = alpha;
         }
+
+        core::mem::swap(&mut active_runs, &mut next_runs);
     }
 
     Ok(())
