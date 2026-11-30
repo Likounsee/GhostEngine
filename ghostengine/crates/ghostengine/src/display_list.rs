@@ -7501,21 +7501,27 @@ mod tests {
             .line_to(crate::Vector::new(8.0, 10.0))
             .line_to(crate::Vector::new(12.0, 12.0));
         let geometry = path.flatten(0.25).unwrap();
-        let mut triangles = Vec::new();
-        let handled = super::gpu_append_native_stroke(
-            &geometry,
-            StrokeStyle::new(2.0),
-            Color::WHITE,
-            false,
-            Rect::new(0, 0, 16, 16),
-            16,
-            16,
-            &mut triangles,
-        )
-        .unwrap();
+        for (join, expected_triangles) in [
+            (crate::StrokeJoin::Bevel, 8),
+            (crate::StrokeJoin::Miter, 10),
+            (crate::StrokeJoin::Round, 10),
+        ] {
+            let mut triangles = Vec::new();
+            let handled = super::gpu_append_native_stroke(
+                &geometry,
+                StrokeStyle::new(2.0).with_join(join),
+                Color::WHITE,
+                false,
+                Rect::new(0, 0, 16, 16),
+                16,
+                16,
+                &mut triangles,
+            )
+            .unwrap();
 
-        assert!(handled, "multi-bend open polylines should use the native mesh");
-        assert_eq!(triangles.len(), 10);
+            assert!(handled, "multi-bend open polylines should use the native mesh");
+            assert_eq!(triangles.len(), expected_triangles, "join {join:?}");
+        }
 
         let mut reversal = Path::new();
         reversal
@@ -7543,6 +7549,7 @@ mod tests {
             .line_to(crate::Vector::new(8.0, 4.0))
             .line_to(crate::Vector::new(2.1, 4.1));
         let sharp_geometry = sharp.flatten(0.25).unwrap();
+        let mut sharp_triangles = Vec::new();
         let handled = super::gpu_append_native_stroke(
             &sharp_geometry,
             StrokeStyle::new(2.0).with_join(crate::StrokeJoin::Miter).with_miter_limit(1.0),
@@ -7551,11 +7558,11 @@ mod tests {
             Rect::new(0, 0, 16, 16),
             16,
             16,
-            &mut triangles,
+            &mut sharp_triangles,
         )
         .unwrap();
         assert!(!handled, "miter joins beyond their configured limit must fall back");
-        assert!(triangles.is_empty());
+        assert!(sharp_triangles.is_empty());
     }
 
     #[cfg(feature = "gpu-wgpu")]
