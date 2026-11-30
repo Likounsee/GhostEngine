@@ -6841,7 +6841,12 @@ mod tests {
                 && draw.destination.y >= 1.0
                 && draw.destination.x + draw.destination.width <= 7.0
                 && draw.destination.y + draw.destination.height <= 7.0
-                && draw.lookup.len() == 4096
+                && draw.lookup.len()
+                    == if draw.kind == crate::gpu::GpuGradientKind::Radial {
+                        65_536
+                    } else {
+                        4096
+                    }
         }));
         assert_eq!(
             gradients.iter().map(|draw| draw.kind).collect::<Vec<_>>(),
