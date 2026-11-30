@@ -4,7 +4,7 @@
 //! adapter metadata rather than WGPU types. WGPU remains an implementation
 //! detail of the GPU backend.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
 use std::sync::Arc;
 
@@ -532,6 +532,7 @@ pub struct GpuOffscreenTarget<'a> {
     texture_vertex_capacity: u64,
     texture_vertex_staging: Vec<u8>,
     texture_cache: HashMap<u64, GpuTextureResource>,
+    texture_budget_ids: HashSet<u64>,
     texture_cache_lru: VecDeque<u64>,
     texture_cache_bytes: u64,
     texture_cache_budget_bytes: u64,
@@ -948,6 +949,7 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
             texture_vertex_capacity: 9 * 96,
             texture_vertex_staging: Vec::with_capacity(9 * 96),
             texture_cache: HashMap::new(),
+            texture_budget_ids: HashSet::new(),
             texture_cache_lru: VecDeque::new(),
             texture_cache_bytes: 0,
             texture_cache_budget_bytes: 256 * 1024 * 1024,
@@ -1185,7 +1187,16 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
             });
         }
         let original_texture_budget = self.texture_cache_budget_bytes;
+        self.texture_budget_ids.clear();
+        self.texture_budget_ids.try_reserve(textures.len()).map_err(|_| {
+            GpuRenderError::AllocationFailed {
+                requested_bytes: textures.len().saturating_mul(core::mem::size_of::<u64>()),
+            }
+        })?;
         let required_texture_budget = textures.iter().try_fold(0_u64, |total, draw| {
+            if !self.texture_budget_ids.insert(draw.texture.gpu_cache_id()) {
+                return Some(total);
+            }
             let bytes = u64::from(draw.texture.width())
                 .checked_mul(u64::from(draw.texture.height()))?
                 .checked_mul(4)?;
