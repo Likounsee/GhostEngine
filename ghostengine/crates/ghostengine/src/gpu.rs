@@ -539,6 +539,57 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         self.render_rects(&rectangles, clear_color)
     }
 
+    /// Resizes the off-screen target without rebuilding its render pipeline.
+    ///
+    /// The new texture and view replace the previous target, while the device,
+    /// queue, pipeline, bind group, and reusable instance buffer remain intact.
+    /// The operation validates dimensions before changing the current target.
+    pub fn resize(&mut self, width: u32, height: u32) -> Result<(), GpuRenderError> {
+        if width == 0 || height == 0 {
+            return Err(GpuRenderError::InvalidDimensions { width, height });
+        }
+
+        let limit = self.context._device.limits().max_texture_dimension_2d;
+        if width > limit || height > limit {
+            return Err(GpuRenderError::DimensionsExceedDeviceLimit {
+                width,
+                height,
+                limit,
+            });
+        }
+
+        if (width, height) == (self.width, self.height) {
+            return Ok(());
+        }
+
+        let texture = self.context._device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("GhostEngine 2D resized off-screen target"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let viewport = [width as f32, height as f32, 0.0_f32, 0.0_f32];
+        let viewport_bytes: Vec<u8> = viewport.into_iter().flat_map(f32::to_ne_bytes).collect();
+        self.context
+            ._queue
+            .write_buffer(&self._uniform_buffer, 0, &viewport_bytes);
+
+        self._texture = texture;
+        self.view = view;
+        self.width = width;
+        self.height = height;
+        Ok(())
+    }
+
     /// Returns the target dimensions in pixels.
     #[must_use]
     pub const fn size(&self) -> (u32, u32) {
