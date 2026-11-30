@@ -613,9 +613,10 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                 ),
             });
         let triangle_attributes = wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x4];
-        let triangle_pipeline = context
-            ._device
-            .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let triangle_pipeline =
+            context
+                ._device
+                .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("GhostEngine solid triangle pipeline"),
                 layout: Some(&pipeline_layout),
                 vertex: wgpu::VertexState {
