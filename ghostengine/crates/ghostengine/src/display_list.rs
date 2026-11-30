@@ -2213,6 +2213,12 @@ fn gpu_append_path_scanlines(
         }
     })?;
 
+    // Merge identical spans on adjacent rows so large path interiors become
+    // taller GPU instances instead of one rectangle per scanline.
+    type ActiveSpan = (u32, u32, usize);
+    let mut active_spans: Vec<ActiveSpan> = Vec::new();
+    let mut next_spans: Vec<ActiveSpan> = Vec::new();
+
     for y in first_y..last_y {
         let sample_y = f64::from(y) + 0.5;
         intersections.clear();
@@ -2255,12 +2261,37 @@ fn gpu_append_path_scanlines(
             }
         }
 
-        for &(left, right) in &spans {
-            let left = ((left - 0.5).ceil().max(f64::from(clip.x))) as u32;
-            let right = ((right - 0.5).ceil().max(f64::from(clip.x))) as u32;
+        next_spans.clear();
+        let mut active_index = 0_usize;
+        for &(span_left, span_right) in &spans {
+            let left = ((span_left - 0.5).ceil().max(f64::from(clip.x))) as u32;
+            let right = ((span_right - 0.5).ceil().max(f64::from(clip.x))) as u32;
             let left = left.min(clip_right);
             let right = right.min(clip_right);
-            if left < right {
+            if left >= right {
+                continue;
+            }
+
+            while active_index < active_spans.len() && active_spans[active_index].0 < left {
+                active_index += 1;
+            }
+            let matching_output = active_spans.get(active_index).and_then(
+                |(active_left, active_right, output_index)| {
+                    (*active_left == left && *active_right == right).then_some(*output_index)
+                },
+            );
+            if let Some(output_index) = matching_output {
+                output[output_index].rect.height += 1.0;
+                next_spans.try_reserve(1).map_err(|_| {
+                    crate::gpu::GpuRenderError::AllocationFailed {
+                        requested_bytes: next_spans
+                            .len()
+                            .saturating_add(1)
+                            .saturating_mul(core::mem::size_of::<ActiveSpan>()),
+                    }
+                })?;
+                next_spans.push((left, right, output_index));
+            } else {
                 output.try_reserve(1).map_err(|_| {
                     crate::gpu::GpuRenderError::AllocationFailed {
                         requested_bytes: output
@@ -2269,12 +2300,28 @@ fn gpu_append_path_scanlines(
                             .saturating_mul(core::mem::size_of::<crate::gpu::GpuRectInstance>()),
                     }
                 })?;
+                let output_index = output.len();
                 output.push(crate::gpu::GpuRectInstance::new(
-                    crate::gpu::GpuRect::new(left as f32, y as f32, (right - left) as f32, 1.0),
+                    crate::gpu::GpuRect::new(
+                        left as f32,
+                        y as f32,
+                        (right - left) as f32,
+                        1.0,
+                    ),
                     gpu_color,
                 ));
+                next_spans.try_reserve(1).map_err(|_| {
+                    crate::gpu::GpuRenderError::AllocationFailed {
+                        requested_bytes: next_spans
+                            .len()
+                            .saturating_add(1)
+                            .saturating_mul(core::mem::size_of::<ActiveSpan>()),
+                    }
+                })?;
+                next_spans.push((left, right, output_index));
             }
         }
+        core::mem::swap(&mut active_spans, &mut next_spans);
     }
     Ok(())
 }
