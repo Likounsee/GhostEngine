@@ -3398,6 +3398,7 @@ fn gpu_append_path_scanlines(
     Ok(())
 }
 
+#[cfg(feature = "gpu-wgpu")]
 fn gpu_axis_aligned_quad(geometry: &FlattenedPath) -> Option<crate::gpu::GpuRect> {
     if geometry.subpaths.len() != 1 {
         return None;
@@ -3815,8 +3816,11 @@ fn gpu_append_antialiased_path(
 #[cfg(test)]
 mod tests {
     use super::DisplayList;
+    #[cfg(feature = "gpu-wgpu")]
     use crate::rasterizer::Gradient;
-    use crate::{Color, Framebuffer, Path, Point, Rect, StrokeStyle, Transform2D};
+    use crate::{Color, Framebuffer, Point, Rect, StrokeStyle, Transform2D};
+    #[cfg(feature = "gpu-wgpu")]
+    use crate::Path;
 
     #[test]
     fn fallible_rect_and_texture_recording_preserves_order_and_rejects_invalid_regions() {
