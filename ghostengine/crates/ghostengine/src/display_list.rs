@@ -2499,23 +2499,44 @@ fn gpu_append_antialiased_path(
     height: u32,
     output: &mut Vec<crate::gpu::GpuRectInstance>,
 ) -> Result<(), crate::gpu::GpuRenderError> {
-    if width == 0 || height == 0 || color.a == 0 {
+    if width == 0 || height == 0 || clip.width == 0 || clip.height == 0 || color.a == 0 {
         return Ok(());
     }
 
-    let requested_bytes = (width as usize)
-        .saturating_mul(height as usize)
+    // Keep the CPU coverage workspace bounded to the command's effective clip,
+    // not the entire render target. Translate the flattened geometry into this
+    // local workspace before invoking the CPU reference rasterizer.
+    let local_geometry = geometry
+        .try_transformed(Transform2D::translation(
+            -(clip.x as f32),
+            -(clip.y as f32),
+        ))
+        .map_err(|_| crate::gpu::GpuRenderError::UnsupportedDisplayListCommand)?;
+    let local_clip = Rect::new(0, 0, clip.width, clip.height);
+    let requested_bytes = (clip.width as usize)
+        .saturating_mul(clip.height as usize)
         .saturating_mul(core::mem::size_of::<Color>());
-    let mut coverage = Framebuffer::new(width, height, Color::TRANSPARENT).map_err(|_| {
-        crate::gpu::GpuRenderError::AllocationFailed { requested_bytes }
-    })?;
+    let mut coverage =
+        Framebuffer::new(clip.width, clip.height, Color::TRANSPARENT).map_err(|_| {
+            crate::gpu::GpuRenderError::AllocationFailed { requested_bytes }
+        })?;
 
     let result = match fill_rule {
         PathFillRule::EvenOddAntialiased => {
-            fill_flattened_path_even_odd_aa_clipped(&mut coverage, geometry, color, clip)
+            fill_flattened_path_even_odd_aa_clipped(
+                &mut coverage,
+                &local_geometry,
+                color,
+                local_clip,
+            )
         }
         PathFillRule::NonZeroAntialiased => {
-            fill_flattened_path_non_zero_aa_clipped(&mut coverage, geometry, color, clip)
+            fill_flattened_path_non_zero_aa_clipped(
+                &mut coverage,
+                &local_geometry,
+                color,
+                local_clip,
+            )
         }
         PathFillRule::EvenOdd | PathFillRule::NonZero => {
             return Err(crate::gpu::GpuRenderError::UnsupportedDisplayListCommand);
@@ -2544,8 +2565,8 @@ fn gpu_append_antialiased_path(
                 })?;
                 output.push(crate::gpu::GpuRectInstance::new(
                     crate::gpu::GpuRect::new(
-                        run_start as f32,
-                        y as f32,
+                        clip.x.saturating_add(run_start as u32) as f32,
+                        clip.y.saturating_add(y as u32) as f32,
                         (x - run_start) as f32,
                         1.0,
                     ),
