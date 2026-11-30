@@ -6321,9 +6321,9 @@ mod tests {
             .line_to(crate::Vector::new(10.0, 4.0));
         let geometry = path.flatten(0.25).unwrap();
         let mut triangles = Vec::new();
-        let handled = gpu_append_native_stroke(
+        let handled = super::gpu_append_native_stroke(
             &geometry,
-            StrokeStyle::new(2.0).with_cap(StrokeCap::Butt),
+            StrokeStyle::new(2.0).with_cap(super::StrokeCap::Butt),
             Color::rgba(30, 60, 90, 200),
             false,
             Rect::new(0, 0, 16, 12),
@@ -6356,9 +6356,9 @@ mod tests {
             .line_to(crate::Vector::new(8.0, 9.0));
         let geometry = path.flatten(0.25).unwrap();
         let mut triangles = Vec::new();
-        let handled = gpu_append_native_stroke(
+        let handled = super::gpu_append_native_stroke(
             &geometry,
-            StrokeStyle::new(2.0).with_cap(StrokeCap::Butt),
+            StrokeStyle::new(2.0).with_cap(super::StrokeCap::Butt),
             Color::WHITE,
             false,
             Rect::new(0, 0, 16, 12),
