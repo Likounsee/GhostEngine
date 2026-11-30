@@ -1,6 +1,22 @@
 # GPU acceleration — implementation status
 
-This document separates source-code implementation from runtime validation. A percentage is intentionally not reported: feature presence, correctness, hardware compatibility and measured speed are different things, and no representative end-to-end GPU benchmark currently supports a global completion percentage.
+This document separates source-code implementation from runtime validation. The overall estimate below includes feature coverage and validation maturity. It must not be interpreted as a measured speedup or a claim of production readiness.
+
+## Overall progress estimate
+
+**Current engineering estimate: 40% toward a complete, production-ready GPU acceleration path.** This is a weighted completion estimate based on source inspection, not a measured performance result. It deliberately counts runtime correctness, platform lifecycle and end-to-end validation; merely having GPU code does not complete those gates.
+
+| Workstream | Weight | Estimated completion | Weighted contribution |
+|---|---:|---:|---:|
+| Backend foundation, adapter/device setup and off-screen target | 15% | 80% | 12.0 points |
+| Native GPU coverage of 2D commands and geometry | 25% | 60% | 15.0 points |
+| Resource reuse, staging and CPU/GPU transfer efficiency | 15% | 50% | 7.5 points |
+| Presentation, resize lifecycle and device-loss recovery | 15% | 10% | 1.5 points |
+| Correctness tests, pixel parity and CI validation | 15% | 20% | 3.0 points |
+| Physical-device compatibility and repeatable benchmarks | 15% | 0% | 0.0 points |
+| **Total** | **100%** |  | **39.0 points ≈ 40%** |
+
+The workstream scores are engineering judgements from the implementation inventory below. They are not percentages of functions or lines of code. The estimate should move only when code, automated test results or hardware evidence closes one of the listed gaps. In particular, no speedup is implied by the 40% figure.
 
 ## Current implementation
 
