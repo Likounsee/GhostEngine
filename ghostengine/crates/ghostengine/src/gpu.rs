@@ -603,6 +603,8 @@ pub struct GpuOffscreenTarget<'a> {
     gradient_vertex_staging: Vec<u8>,
     gradient_lookup_staging: Vec<u8>,
     gradient_lookup_cache: HashMap<usize, GpuGradientLookupCacheEntry>,
+    // Reuse the per-frame set of LUTs referenced by gradient draws.
+    gradient_required_lookups: HashMap<usize, Arc<[crate::Color]>>,
     gradient_lookup_used_bytes: u64,
     texture_bind_group_layout: wgpu::BindGroupLayout,
     texture_vertex_buffer: wgpu::Buffer,
@@ -1208,6 +1210,7 @@ struct VertexOutput {
             gradient_vertex_staging: Vec::new(),
             gradient_lookup_staging: Vec::new(),
             gradient_lookup_cache: HashMap::new(),
+            gradient_required_lookups: HashMap::new(),
             gradient_lookup_used_bytes: 0,
             texture_bind_group_layout,
             texture_vertex_buffer,
@@ -1491,14 +1494,14 @@ struct VertexOutput {
         }
         self.gradient_vertex_staging.clear();
         self.gradient_lookup_staging.clear();
-        let mut required_lookups = HashMap::<usize, Arc<[crate::Color]>>::new();
-        required_lookups.try_reserve(gradients.len()).map_err(|_| {
-            GpuRenderError::AllocationFailed {
+        self.gradient_required_lookups.clear();
+        self.gradient_required_lookups
+            .try_reserve(gradients.len())
+            .map_err(|_| GpuRenderError::AllocationFailed {
                 requested_bytes: gradients
                     .len()
                     .saturating_mul(core::mem::size_of::<(usize, Arc<[crate::Color]>)>()),
-            }
-        })?;
+            })?;
         let vertex_capacity = usize::try_from(gradient_vertex_bytes).map_err(|_| {
             GpuRenderError::BatchTooLarge {
                 requested_bytes: gradient_vertex_bytes,
@@ -1517,14 +1520,16 @@ struct VertexOutput {
                 return Err(GpuRenderError::InvalidRectangle);
             }
             let lookup_id = Arc::as_ptr(&draw.lookup) as *const crate::Color as usize;
-            required_lookups.entry(lookup_id).or_insert_with(|| draw.lookup.clone());
+            self.gradient_required_lookups
+                .entry(lookup_id)
+                .or_insert_with(|| draw.lookup.clone());
         }
 
         // Retain uploaded LUTs across frames. The bounded append-only atlas avoids
         // per-frame transfers; when its budget is exhausted it is rebuilt from the
         // tables referenced by the current frame. Cached Arcs prevent pointer reuse.
         let mut missing_lookup_bytes = 0_u64;
-        for (lookup_id, lookup) in &required_lookups {
+        for (lookup_id, lookup) in &self.gradient_required_lookups {
             if !self.gradient_lookup_cache.contains_key(lookup_id) {
                 let bytes = u64::try_from(lookup.len())
                     .ok()
@@ -1547,7 +1552,7 @@ struct VertexOutput {
         if self.gradient_lookup_used_bytes.saturating_add(missing_lookup_bytes) > cache_budget {
             self.gradient_lookup_cache.clear();
             self.gradient_lookup_used_bytes = 0;
-            missing_lookup_bytes = required_lookups.values().try_fold(0_u64, |total, lookup| {
+            missing_lookup_bytes = self.gradient_required_lookups.values().try_fold(0_u64, |total, lookup| {
                 let bytes = u64::try_from(lookup.len())
                     .ok()
                     .and_then(|length| length.checked_mul(GRADIENT_LOOKUP_ENTRY_STRIDE as u64))
@@ -1615,7 +1620,7 @@ struct VertexOutput {
                 requested_bytes: self.gradient_lookup_staging.len().saturating_add(new_lookup_bytes),
             }
         })?;
-        for (lookup_id, lookup) in required_lookups {
+        for (lookup_id, lookup) in &self.gradient_required_lookups {
             if self.gradient_lookup_cache.contains_key(&lookup_id) {
                 continue;
             }
@@ -1626,9 +1631,9 @@ struct VertexOutput {
             }
             self.gradient_lookup_used_bytes += (lookup.len() * GRADIENT_LOOKUP_ENTRY_STRIDE) as u64;
             self.gradient_lookup_cache.insert(
-                lookup_id,
+                *lookup_id,
                 GpuGradientLookupCacheEntry {
-                    colors: lookup,
+                    colors: Arc::clone(lookup),
                     offset_bytes,
                 },
             );
