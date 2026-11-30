@@ -6104,6 +6104,61 @@ mod tests {
 
     #[cfg(feature = "gpu-wgpu")]
     #[test]
+    fn gpu_mixed_translation_supports_styled_stroke_paths_with_antialiasing_and_clipping() {
+        let mut path = Path::new();
+        path.move_to(crate::Vector::new(1.0, 1.0))
+            .line_to(crate::Vector::new(7.0, 1.0))
+            .line_to(crate::Vector::new(7.0, 7.0));
+        let mut list = DisplayList::new();
+        list.push_clip(Rect::new(3, 2, 3, 4));
+        list.stroke_path_aa(
+            path,
+            Transform2D::IDENTITY,
+            StrokeStyle::new(3.0).with_join(crate::StrokeJoin::Round),
+            Color::MAGENTA,
+            0.1,
+        )
+        .unwrap();
+
+        let mut rectangles = Vec::new();
+        let mut triangles = Vec::new();
+        let mut batches = Vec::new();
+        let mut tessellation_scratch = crate::gpu_tessellation::TessellationScratch::default();
+        let mut antialias_scratch = super::GpuAntialiasScratch::default();
+        list.gpu_mixed_batches_into(
+            8,
+            8,
+            &mut rectangles,
+            &mut triangles,
+            &mut batches,
+            &mut tessellation_scratch,
+            &mut antialias_scratch,
+        )
+        .unwrap();
+
+        assert!(triangles.is_empty());
+        assert!(!rectangles.is_empty());
+        assert!(rectangles.iter().all(|instance| {
+            instance.rect.x >= 3.0
+                && instance.rect.y >= 2.0
+                && instance.rect.x + instance.rect.width <= 6.0
+                && instance.rect.y + instance.rect.height <= 6.0
+                && instance.color.red > 0.0
+                && instance.color.blue > 0.0
+                && instance.color.alpha > 0.0
+        }));
+        assert_eq!(
+            batches,
+            [crate::gpu::GpuDisplayListBatch::Rectangles {
+                start: 0,
+                count: rectangles.len(),
+            }]
+        );
+        assert!(antialias_scratch.stroke.allocated_bytes() > 0);
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
     fn gpu_mixed_translation_supports_all_gradient_kinds_and_clips_pixels() {
         let gradient = Gradient::new(vec![
             crate::rasterizer::GradientStop {
