@@ -442,6 +442,22 @@ impl fmt::Display for GpuRenderError {
 
 impl std::error::Error for GpuRenderError {}
 
+fn texture_run_end(textures: &[GpuTextureDraw], start: usize, end: usize) -> usize {
+    debug_assert!(start < end && end <= textures.len());
+    let first = &textures[start];
+    let texture_id = first.texture.gpu_cache_id();
+    let filter = first.filter;
+    let mut run_end = start + 1;
+    while run_end < end {
+        let next = &textures[run_end];
+        if next.texture.gpu_cache_id() != texture_id || next.filter != filter {
+            break;
+        }
+        run_end += 1;
+    }
+    run_end
+}
+
 fn validate_display_list_batches(
     rectangles_len: usize,
     triangles_len: usize,
@@ -1329,7 +1345,12 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
                     GpuDisplayListBatch::Textures { start, count } => {
                         pass.set_pipeline(&self.texture_pipeline);
                         pass.set_vertex_buffer(0, self.texture_vertex_buffer.slice(..));
-                        for index in start..start + count {
+                        let end = start + count;
+                        let mut index = start;
+                        while index < end {
+                            // Consecutive quads sampling the same resource with
+                            // the same filter share one bind and one draw call.
+                            let run_end = texture_run_end(textures, index, end);
                             let draw = &textures[index];
                             let cached = self.texture_cache.get(&draw.texture.gpu_cache_id())
                                 .expect("all display-list textures were cached before encoding");
@@ -1338,10 +1359,11 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
                                 crate::texture::TextureFilter::Bilinear => &cached.linear_bind_group,
                             };
                             pass.set_bind_group(1, bind_group, &[]);
-                            // The total texture vertex count was checked above.
                             let first = (index as u32) * 6;
-                            debug_assert!(first + 6 <= texture_vertex_count_u32);
-                            pass.draw(first..first + 6, 0..1);
+                            let last = (run_end as u32) * 6;
+                            debug_assert!(last <= texture_vertex_count_u32);
+                            pass.draw(first..last, 0..1);
+                            index = run_end;
                         }
                     }
                     GpuDisplayListBatch::Triangles { start, count } => {
@@ -2272,6 +2294,34 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
 #[cfg(test)]
 mod tests {
     use super::{viewport_uniform_bytes, GpuColor, GpuRect};
+
+    #[test]
+    fn texture_draw_runs_merge_only_adjacent_matching_resource_and_filter() {
+        use super::{texture_run_end, GpuRect, GpuTextureDraw};
+        use crate::{Color, Texture, TextureFilter};
+        use std::sync::Arc;
+
+        let texture = Arc::new(
+            Texture::try_from_pixels(2, 1, &[Color::RED, Color::BLUE]).unwrap(),
+        );
+        let other = Arc::new(Texture::try_from_pixels(1, 1, &[Color::WHITE]).unwrap());
+        let make_draw = |texture: Arc<Texture>, filter| GpuTextureDraw {
+            texture,
+            source: [0.0, 0.0, 1.0, 1.0],
+            destination: GpuRect::new(0.0, 0.0, 1.0, 1.0),
+            filter,
+        };
+        let draws = [
+            make_draw(texture.clone(), TextureFilter::Nearest),
+            make_draw(texture.clone(), TextureFilter::Nearest),
+            make_draw(texture.clone(), TextureFilter::Bilinear),
+            make_draw(other, TextureFilter::Nearest),
+        ];
+
+        assert_eq!(texture_run_end(&draws, 0, draws.len()), 2);
+        assert_eq!(texture_run_end(&draws, 2, draws.len()), 3);
+        assert_eq!(texture_run_end(&draws, 3, draws.len()), 4);
+    }
 
     #[test]
     fn display_list_batch_validation_accepts_ordered_complete_ranges() {
