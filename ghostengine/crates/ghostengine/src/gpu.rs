@@ -594,7 +594,7 @@ fn create_multisample_attachment(
         return None;
     }
     let texture = context._device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("GhostEngine 4x multisample 2D attachment"),
+        label: Some("GhostEngine multisample 2D attachment"),
         size: wgpu::Extent3d {
             width,
             height,
