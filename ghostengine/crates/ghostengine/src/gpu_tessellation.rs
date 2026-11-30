@@ -339,6 +339,52 @@ mod tests {
     }
 
     #[test]
+    fn non_zero_rule_keeps_same_winding_nested_contour_filled() {
+        let outer = &[(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)];
+        let inner = &[(3.0, 3.0), (7.0, 3.0), (7.0, 7.0), (3.0, 7.0)];
+        let path = geometry(&[(outer, true), (inner, true)]);
+        let triangles = tessellate(&path, FillRule::NonZero);
+        assert!((area(&triangles) - 100.0).abs() < 1.0e-6);
+    }
+
+    #[test]
+    fn adjacent_contours_sharing_an_edge_have_no_gap_or_overlap() {
+        let left = &[(0.0, 0.0), (4.0, 0.0), (4.0, 8.0), (0.0, 8.0)];
+        let right = &[(4.0, 0.0), (8.0, 0.0), (8.0, 8.0), (4.0, 8.0)];
+        let path = geometry(&[(left, true), (right, true)]);
+        let triangles = tessellate(&path, FillRule::EvenOdd);
+        assert!((area(&triangles) - 64.0).abs() < 1.0e-6);
+    }
+
+    #[test]
+    fn repeated_vertices_and_collinear_edges_do_not_create_area() {
+        let path = geometry(&[(
+            &[
+                (0.0, 0.0),
+                (4.0, 0.0),
+                (4.0, 0.0),
+                (8.0, 0.0),
+                (8.0, 6.0),
+                (0.0, 6.0),
+                (0.0, 0.0),
+            ],
+            true,
+        )]);
+        let triangles = tessellate(&path, FillRule::EvenOdd);
+        assert!((area(&triangles) - 48.0).abs() < 1.0e-6);
+    }
+
+    #[test]
+    fn invalid_coordinates_abort_mesh_generation_without_non_finite_vertices() {
+        let path = geometry(&[(
+            &[(0.0, 0.0), (8.0, 0.0), (f32::NAN, 8.0), (0.0, 8.0)],
+            true,
+        )]);
+        let triangles = tessellate(&path, FillRule::EvenOdd);
+        assert!(triangles.is_empty());
+    }
+
+    #[test]
     fn open_contours_are_ignored() {
         let path = geometry(&[(&[(0.0, 0.0), (8.0, 0.0), (8.0, 8.0)], false)]);
         assert!(tessellate(&path, FillRule::EvenOdd).is_empty());
