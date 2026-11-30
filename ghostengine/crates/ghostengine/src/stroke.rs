@@ -906,56 +906,59 @@ fn stroke_prepared_path_impl_rows(
             while x < row_right {
                 // Sample one pixel in 128: enough to compare the three hot phases
                 // without creating hundreds of thousands of profiler scopes per frame.
-                if antialias {
-                    let sample_left = x as f32 + 0.125;
-                    let sample_right = x as f32 + 0.875;
-                    while next_pixel_segment < row_segments_x.len()
-                        && row_segments_x[next_pixel_segment].min_x <= sample_right
-                    {
-                        let segment = row_segments_x[next_pixel_segment];
-                        next_pixel_segment += 1;
-                        // A candidate whose right bound is already left of this
-                        // pixel can never cover one of its samples; skip inserting
-                        // it only to remove it in the expiration pass below.
-                        if segment.max_x >= sample_left {
-                            pixel_segments.push(segment);
-                        }
+                // Sweep the x-sorted row candidates for both raster modes.
+                // Antialiasing needs the full supersample interval; pixel-center
+                // rasterization needs only the center point. In either case, keep
+                // a compact per-pixel candidate set instead of rescanning every
+                // segment and join active on the row.
+                let (sample_left, sample_right) = if antialias {
+                    (x as f32 + 0.125, x as f32 + 0.875)
+                } else {
+                    let center = x as f32 + 0.5;
+                    (center, center)
+                };
+                while next_pixel_segment < row_segments_x.len()
+                    && row_segments_x[next_pixel_segment].min_x <= sample_right
+                {
+                    let segment = row_segments_x[next_pixel_segment];
+                    next_pixel_segment += 1;
+                    if segment.max_x >= sample_left {
+                        pixel_segments.push(segment);
                     }
-                    // Candidate order is irrelevant during coverage tests. Remove
-                    // expired geometry with swap_remove so advancing across a scanline
-                    // does not shift the remaining candidates on every pixel.
-                    let mut segment_index = 0;
-                    while segment_index < pixel_segments.len() {
-                        if pixel_segments[segment_index].max_x < sample_left {
-                            pixel_segments.swap_remove(segment_index);
-                        } else {
-                            segment_index += 1;
-                        }
+                }
+                // Candidate order is irrelevant during coverage tests. Remove
+                // expired geometry with swap_remove to avoid shifting the list.
+                let mut segment_index = 0;
+                while segment_index < pixel_segments.len() {
+                    if pixel_segments[segment_index].max_x < sample_left {
+                        pixel_segments.swap_remove(segment_index);
+                    } else {
+                        segment_index += 1;
                     }
+                }
 
-                    while next_pixel_join < row_joins_x.len()
-                        && row_joins_x[next_pixel_join].min_x <= sample_right
-                    {
-                        let join = row_joins_x[next_pixel_join];
-                        next_pixel_join += 1;
-                        if join.max_x >= sample_left {
-                            pixel_joins.push(join);
-                        }
+                while next_pixel_join < row_joins_x.len()
+                    && row_joins_x[next_pixel_join].min_x <= sample_right
+                {
+                    let join = row_joins_x[next_pixel_join];
+                    next_pixel_join += 1;
+                    if join.max_x >= sample_left {
+                        pixel_joins.push(join);
                     }
-                    let mut join_index = 0;
-                    while join_index < pixel_joins.len() {
-                        if pixel_joins[join_index].max_x < sample_left {
-                            pixel_joins.swap_remove(join_index);
-                        } else {
-                            join_index += 1;
-                        }
+                }
+                let mut join_index = 0;
+                while join_index < pixel_joins.len() {
+                    if pixel_joins[join_index].max_x < sample_left {
+                        pixel_joins.swap_remove(join_index);
+                    } else {
+                        join_index += 1;
                     }
                 }
                 // A curved contour can have multiple disjoint intersections with
                 // one scanline. row_left..row_right spans their outer bounds, so
                 // jumping to the next geometry interval avoids visiting empty
                 // pixels between distant branches of the same path.
-                if antialias && pixel_segments.is_empty() && pixel_joins.is_empty() {
+                if pixel_segments.is_empty() && pixel_joins.is_empty() {
                     let next_segment_x = row_segments_x
                         .get(next_pixel_segment)
                         .map(|segment| segment.min_x);
@@ -966,7 +969,8 @@ fn stroke_prepared_path_impl_rows(
                         (None, Some(join_x)) => join_x,
                         (None, None) => break,
                     };
-                    let next_x = (next_min_x - 0.875).ceil();
+                    let sample_reach = if antialias { 0.875 } else { 0.5 };
+                    let next_x = (next_min_x - sample_reach).ceil();
                     if !next_x.is_finite() {
                         break;
                     }
@@ -1029,14 +1033,14 @@ fn stroke_prepared_path_impl_rows(
                 } else {
                     let sample = Vector::new(x as f32 + 0.5, y as f32 + 0.5);
                     let mut distance_squared = f32::INFINITY;
-                    for segment in row_segments_x.iter() {
+                    for segment in pixel_segments.iter() {
                         if segment.may_cover(sample) {
                             distance_squared =
                                 distance_squared.min(segment.distance_squared(sample));
                         }
                     }
                     if distance_squared > radius_squared {
-                        for join in row_joins_x.iter() {
+                        for join in pixel_joins.iter() {
                             if join.contains_xy(sample.x, sample.y) {
                                 distance_squared = 0.0;
                                 break;
