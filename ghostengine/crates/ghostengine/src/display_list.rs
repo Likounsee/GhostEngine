@@ -2150,7 +2150,11 @@ fn gpu_append_path_scanlines(
         for index in 0..subpath.points.len() {
             let a = subpath.points[index];
             let b = subpath.points[(index + 1) % subpath.points.len()];
-            if !a.x.is_finite() || !a.y.is_finite() || !b.x.is_finite() || !b.y.is_finite() {
+            if !a.x.is_finite()
+                || !a.y.is_finite()
+                || !b.x.is_finite()
+                || !b.y.is_finite()
+            {
                 return Err(crate::gpu::GpuRenderError::UnsupportedDisplayListCommand);
             }
             min_y = min_y.min(a.y).min(b.y);
@@ -4115,9 +4119,15 @@ mod tests {
         for (index, rectangle) in rectangles.iter().enumerate() {
             assert_eq!(rectangle.rect.y, index as f32 + 1.0);
             if index < 2 {
-                assert_eq!(rectangle.rect, crate::gpu::GpuRect::new(1.0, index as f32 + 1.0, 5.0, 1.0));
+                assert_eq!(
+                rectangle.rect,
+                crate::gpu::GpuRect::new(1.0, index as f32 + 1.0, 5.0, 1.0)
+            );
             } else {
-                assert_eq!(rectangle.rect, crate::gpu::GpuRect::new(1.0, index as f32 + 1.0, 2.0, 1.0));
+                assert_eq!(
+                rectangle.rect,
+                crate::gpu::GpuRect::new(1.0, index as f32 + 1.0, 2.0, 1.0)
+            );
             }
         }
     }
@@ -4150,6 +4160,34 @@ mod tests {
         assert_eq!(rectangles[5].rect, crate::gpu::GpuRect::new(5.0, 4.0, 2.0, 1.0));
         assert_eq!(rectangles[6].rect, crate::gpu::GpuRect::new(1.0, 5.0, 6.0, 1.0));
         assert_eq!(rectangles[7].rect, crate::gpu::GpuRect::new(1.0, 6.0, 6.0, 1.0));
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
+    fn gpu_translation_respects_non_zero_winding_for_nested_contours() {
+        let mut path = Path::new();
+        path.move_to(crate::Vector::new(1.0, 1.0))
+            .line_to(crate::Vector::new(7.0, 1.0))
+            .line_to(crate::Vector::new(7.0, 7.0))
+            .line_to(crate::Vector::new(1.0, 7.0))
+            .close()
+            .move_to(crate::Vector::new(3.0, 3.0))
+            .line_to(crate::Vector::new(5.0, 3.0))
+            .line_to(crate::Vector::new(5.0, 5.0))
+            .line_to(crate::Vector::new(3.0, 5.0))
+            .close();
+        let mut list = DisplayList::new();
+        list.fill_path_non_zero(path, Transform2D::IDENTITY, Color::GREEN, 0.25)
+            .unwrap();
+
+        let (_, rectangles) = list.gpu_rect_instances(8, 8).unwrap();
+        assert_eq!(rectangles.len(), 6);
+        for (index, rectangle) in rectangles.iter().enumerate() {
+            assert_eq!(
+                rectangle.rect,
+                crate::gpu::GpuRect::new(1.0, index as f32 + 1.0, 6.0, 1.0)
+            );
+        }
     }
 
     #[cfg(feature = "gpu-wgpu")]
