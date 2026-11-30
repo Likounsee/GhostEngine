@@ -5531,4 +5531,4 @@ mod tests {
             [crate::gpu::GpuDisplayListBatch::Rectangles { start: 0, count: 1 }]
         );
     }
-}\n
+}
