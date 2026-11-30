@@ -6326,7 +6326,6 @@ mod tests {
         );
     }
 
-
     #[cfg(feature = "gpu-wgpu")]
     #[test]
     fn gpu_translation_uses_native_triangles_for_simple_butt_strokes() {
@@ -6384,12 +6383,15 @@ mod tests {
 
         assert!(handled);
         assert!(!triangles.is_empty());
-        assert!(triangles.iter().flat_map(|triangle| triangle.points).all(|point| {
-            point.x >= clip.x as f32
-                && point.x <= (clip.x + clip.width) as f32
-                && point.y >= clip.y as f32
-                && point.y <= (clip.y + clip.height) as f32
-        }));
+        assert!(triangles
+            .iter()
+            .flat_map(|triangle| triangle.points)
+            .all(|point| {
+                point.x >= clip.x as f32
+                    && point.x <= (clip.x + clip.width) as f32
+                    && point.y >= clip.y as f32
+                    && point.y <= (clip.y + clip.height) as f32
+            }));
     }
 
     #[cfg(feature = "gpu-wgpu")]
