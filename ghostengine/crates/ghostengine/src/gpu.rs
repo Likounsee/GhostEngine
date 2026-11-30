@@ -617,42 +617,42 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             context
                 ._device
                 .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("GhostEngine solid triangle pipeline"),
-                layout: Some(&pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &triangle_shader,
-                    entry_point: Some("vs_main"),
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                    buffers: &[wgpu::VertexBufferLayout {
-                        array_stride: 24,
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &triangle_attributes,
-                    }],
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &triangle_shader,
-                    entry_point: Some("fs_main"),
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: wgpu::TextureFormat::Rgba8Unorm,
-                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleList,
-                strip_index_format: None,
-                front_face: wgpu::FrontFace::Ccw,
-                cull_mode: None,
-                unclipped_depth: false,
-                polygon_mode: wgpu::PolygonMode::Fill,
-                conservative: false,
-            },
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            multiview: None,
-            cache: None,
-        });
+                    label: Some("GhostEngine solid triangle pipeline"),
+                    layout: Some(&pipeline_layout),
+                    vertex: wgpu::VertexState {
+                        module: &triangle_shader,
+                        entry_point: Some("vs_main"),
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                        buffers: &[wgpu::VertexBufferLayout {
+                            array_stride: 24,
+                            step_mode: wgpu::VertexStepMode::Vertex,
+                            attributes: &triangle_attributes,
+                        }],
+                    },
+                    fragment: Some(wgpu::FragmentState {
+                        module: &triangle_shader,
+                        entry_point: Some("fs_main"),
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                        targets: &[Some(wgpu::ColorTargetState {
+                            format: wgpu::TextureFormat::Rgba8Unorm,
+                            blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                            write_mask: wgpu::ColorWrites::ALL,
+                        })],
+                    }),
+                    primitive: wgpu::PrimitiveState {
+                        topology: wgpu::PrimitiveTopology::TriangleList,
+                        strip_index_format: None,
+                        front_face: wgpu::FrontFace::Ccw,
+                        cull_mode: None,
+                        unclipped_depth: false,
+                        polygon_mode: wgpu::PolygonMode::Fill,
+                        conservative: false,
+                    },
+                    depth_stencil: None,
+                    multisample: wgpu::MultisampleState::default(),
+                    multiview: None,
+                    cache: None,
+                });
         const TRIANGLE_VERTEX_STRIDE: u64 = 24;
         let triangle_vertex_capacity = TRIANGLE_VERTEX_STRIDE * 3;
         let triangle_vertex_buffer = context._device.create_buffer(&wgpu::BufferDescriptor {
@@ -767,8 +767,8 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                     );
                 })
         };
-        let result = tessellation_result
-            .and_then(|()| self.render_triangles(&triangles, clear_color));
+        let result =
+            tessellation_result.and_then(|()| self.render_triangles(&triangles, clear_color));
         self.path_triangles = triangles;
         result
     }
