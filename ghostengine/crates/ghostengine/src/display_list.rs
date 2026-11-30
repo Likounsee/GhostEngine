@@ -2137,6 +2137,23 @@ impl DisplayList {
         height: u32,
         triangles: &mut Vec<crate::gpu::GpuTriangle>,
     ) -> Result<crate::gpu::GpuColor, crate::gpu::GpuRenderError> {
+        let mut tessellation_scratch = crate::gpu_tessellation::TessellationScratch::default();
+        self.gpu_triangles_into_with_scratch(
+            width,
+            height,
+            triangles,
+            &mut tessellation_scratch,
+        )
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    pub(crate) fn gpu_triangles_into_with_scratch(
+        &self,
+        width: u32,
+        height: u32,
+        triangles: &mut Vec<crate::gpu::GpuTriangle>,
+        tessellation_scratch: &mut crate::gpu_tessellation::TessellationScratch,
+    ) -> Result<crate::gpu::GpuColor, crate::gpu::GpuRenderError> {
         let target_bounds = Rect::new(0, 0, width, height);
         let mut clear_color = Color::TRANSPARENT;
         triangles.clear();
@@ -2260,7 +2277,7 @@ impl DisplayList {
                             PathFillRule::EvenOddAntialiased
                             | PathFillRule::NonZeroAntialiased => unreachable!(),
                         };
-                        let mesh = crate::gpu_tessellation::tessellate(geometry, rule);
+                        let mesh = tessellation_scratch.tessellate(geometry, rule);
                         if effective_clip == target_bounds {
                             triangles.try_reserve(mesh.len()).map_err(|_| {
                                 crate::gpu::GpuRenderError::AllocationFailed {
@@ -2272,15 +2289,15 @@ impl DisplayList {
                                         >()),
                                 }
                             })?;
-                            triangles.extend(mesh.into_iter().map(|points| {
+                            triangles.extend(mesh.iter().copied().map(|points| {
                                 crate::gpu::GpuTriangle::new(points, gpu_color)
                             }));
                         } else {
                             gpu_append_clipped_mesh_triangles(
-                                &mesh,
+                                mesh,
                                 effective_clip,
                                 gpu_color,
-                                &mut triangles,
+                                triangles,
                             )?;
                         }
                     }
