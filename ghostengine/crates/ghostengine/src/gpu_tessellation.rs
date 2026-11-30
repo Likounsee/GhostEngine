@@ -149,7 +149,7 @@ impl TessellationScratch {
         for band_index in 0..self.y_events.len().saturating_sub(1) {
             let top = self.y_events[band_index];
             let bottom = self.y_events[band_index + 1];
-            if !(bottom > top) {
+            if bottom.partial_cmp(&top) != Some(core::cmp::Ordering::Greater) {
                 continue;
             }
             let middle = top + (bottom - top) * 0.5;
@@ -210,6 +210,7 @@ impl TessellationScratch {
 }
 
 /// Convenience entry point for callers that do not retain tessellation storage.
+#[allow(dead_code)]
 pub(crate) fn tessellate(geometry: &FlattenedPath, fill_rule: FillRule) -> Vec<[Vector; 3]> {
     TessellationScratch::default()
         .tessellate(geometry, fill_rule)
