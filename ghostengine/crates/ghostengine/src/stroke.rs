@@ -1544,6 +1544,31 @@ mod tests {
     }
 
     #[test]
+    fn pixel_center_stroke_sweep_skips_distant_disjoint_segments() {
+        let mut path = Path::new();
+        path.move_to(Vector::new(5.0, 8.0))
+            .line_to(Vector::new(20.0, 8.0))
+            .move_to(Vector::new(220.0, 8.0))
+            .line_to(Vector::new(235.0, 8.0));
+        let mut target = Framebuffer::new(240, 16, Color::BLACK).unwrap();
+
+        stroke_path(
+            &mut target,
+            &path,
+            Transform2D::IDENTITY,
+            StrokeStyle::new(4.0),
+            Color::WHITE,
+            0.2,
+        )
+        .unwrap();
+
+        assert_eq!(target.get_pixel(10, 8), Some(Color::WHITE));
+        assert_eq!(target.get_pixel(225, 8), Some(Color::WHITE));
+        assert_eq!(target.get_pixel(120, 8), Some(Color::BLACK));
+        assert_eq!(target.get_pixel(10, 2), Some(Color::BLACK));
+    }
+
+    #[test]
     fn transformed_stroke_is_clipped_to_target() {
         let mut fb = Framebuffer::new(8, 8, Color::BLACK).unwrap();
         let transform = Transform2D::translation(2.0, 1.0);
