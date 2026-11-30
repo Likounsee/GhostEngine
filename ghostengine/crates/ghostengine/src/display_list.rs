@@ -9000,6 +9000,60 @@ mod tests {
 
     #[cfg(feature = "gpu-wgpu")]
     #[test]
+    fn gpu_multisampling_uses_native_mesh_for_antialiased_bent_strokes() {
+        let mut path = Path::new();
+        path.move_to(crate::Vector::new(2.0, 2.0))
+            .line_to(crate::Vector::new(5.0, 2.0))
+            .line_to(crate::Vector::new(5.0, 5.0));
+        let mut list = DisplayList::new();
+        list.push_clip(Rect::new(1, 1, 6, 6));
+        list.stroke_path_aa(
+            path,
+            Transform2D::IDENTITY,
+            StrokeStyle::new(2.0).with_join(crate::StrokeJoin::Round),
+            Color::MAGENTA,
+            0.1,
+        )
+        .unwrap();
+
+        let mut rectangles = Vec::new();
+        let mut triangles = Vec::new();
+        let mut textures = Vec::new();
+        let mut gradients = Vec::new();
+        let mut batches = Vec::new();
+        let mut tessellation_scratch = crate::gpu_tessellation::TessellationScratch::default();
+        let mut antialias_scratch = super::GpuAntialiasScratch::default();
+        list.gpu_mixed_batches_into(
+            8,
+            8,
+            true,
+            &mut rectangles,
+            &mut triangles,
+            &mut textures,
+            &mut gradients,
+            &mut batches,
+            &mut tessellation_scratch,
+            &mut antialias_scratch,
+        )
+        .unwrap();
+
+        assert!(rectangles.is_empty());
+        assert!(!triangles.is_empty());
+        assert!(triangles.iter().all(|triangle| {
+            triangle.color.alpha == 1.0
+                && triangle.points.iter().all(|point| {
+                    point.x >= 1.0 && point.x <= 7.0 && point.y >= 1.0 && point.y <= 7.0
+                })
+        }));
+        assert!(batches.iter().any(|batch| matches!(
+            batch,
+            crate::gpu::GpuDisplayListBatch::Triangles { .. }
+        )));
+        assert!(antialias_scratch.coverage.is_none());
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
     fn gpu_mixed_translation_supports_styled_stroke_paths_with_antialiasing_and_clipping() {
         let mut path = Path::new();
         path.move_to(crate::Vector::new(1.0, 1.0))
