@@ -7350,24 +7350,25 @@ mod tests {
     #[cfg(feature = "gpu-wgpu")]
     #[test]
     fn gpu_translation_accepts_intermediate_collinear_vertices_in_single_bend_strokes() {
-        for points in [
+        let cases = [
             [
                 crate::Vector::new(2.0, 4.0),
+                crate::Vector::new(4.0, 4.0),
                 crate::Vector::new(4.0, 4.0),
                 crate::Vector::new(8.0, 4.0),
                 crate::Vector::new(8.0, 7.0),
                 crate::Vector::new(8.0, 10.0),
-            ]
-            .as_slice(),
+            ],
             [
                 crate::Vector::new(2.0, 4.0),
                 crate::Vector::new(5.0, 4.0),
                 crate::Vector::new(8.0, 4.0),
-                crate::Vector::new(8.0, 7.0),
-                crate::Vector::new(8.0, 10.0),
-            ]
-            .as_slice(),
-        ] {
+                crate::Vector::new(8.0, 1.0),
+                crate::Vector::new(8.0, -2.0),
+                crate::Vector::new(8.0, -5.0),
+            ],
+        ];
+        for points in cases {
             let geometry = crate::path::FlattenedPath {
                 subpaths: vec![crate::path::FlattenedSubpath {
                     points: points.to_vec(),
