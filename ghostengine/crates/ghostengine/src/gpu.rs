@@ -1006,7 +1006,7 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
                 }],
             },
         );
-        let gradient_lookup_capacity = 4096 * 16;
+        let gradient_lookup_capacity = 65_536 * 4;
         let gradient_lookup_buffer = context._device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("GhostEngine gradient lookup colors"),
             size: gradient_lookup_capacity,
@@ -1028,7 +1028,7 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
             source: wgpu::ShaderSource::Wgsl(r#"
 struct Params { viewport: vec2<f32>, _padding: vec2<f32>, };
 @group(0) @binding(0) var<uniform> params: Params;
-@group(1) @binding(0) var<storage, read> gradient_colors: array<vec4<f32>>;
+@group(1) @binding(0) var<storage, read> gradient_colors: array<u32>;
 
 struct VertexInput {
     @location(0) rect: vec4<f32>,
@@ -1036,14 +1036,14 @@ struct VertexInput {
     @location(2) inverse_b: vec4<f32>,
     @location(3) local_rect: vec4<f32>,
     @location(4) gradient_params: vec4<f32>,
-    @location(5) metadata: vec2<u32>,
+    @location(5) metadata: vec3<u32>,
 };
 struct VertexOutput {
     @builtin(position) position: vec4<f32>,
     @location(0) local_position: vec2<f32>,
     @location(1) local_rect: vec4<f32>,
     @location(2) gradient_params: vec4<f32>,
-    @location(3) @interpolate(flat) metadata: vec2<u32>,
+    @location(3) @interpolate(flat) metadata: vec3<u32>,
 };
 @vertex fn vs_main(
     @builtin(vertex_index) vertex_index: u32,
@@ -1086,16 +1086,23 @@ struct VertexOutput {
         }
     } else if (input.metadata.y == 1u) {
         let delta = local - input.gradient_params.xy;
-        let radius = input.gradient_params.z;
-        position = clamp(sqrt(dot(delta, delta)) / radius, 0.0, 1.0);
+        let radius_squared = input.gradient_params.z;
+        position = clamp(dot(delta, delta) / radius_squared, 0.0, 1.0);
     } else {
         let delta = local - input.gradient_params.xy;
         let angle = atan2(delta.y, delta.x);
         let tau = 6.283185307179586;
         position = fract((angle - input.gradient_params.z) / tau);
     }
-    let index = min(u32(position * 4095.0 + 0.5), 4095u);
-    return gradient_colors[input.metadata.x + index];
+    let lookup_size = input.metadata.z;
+    let index = min(u32(position * f32(lookup_size - 1u) + 0.5), lookup_size - 1u);
+    let packed = gradient_colors[input.metadata.x + index];
+    return vec4<f32>(
+        f32(packed & 255u),
+        f32((packed >> 8u) & 255u),
+        f32((packed >> 16u) & 255u),
+        f32((packed >> 24u) & 255u)
+    ) / 255.0;
 }
 "#.into()),
         });
@@ -1108,7 +1115,7 @@ struct VertexOutput {
         );
         let gradient_attributes = wgpu::vertex_attr_array![
             0 => Float32x4, 1 => Float32x4, 2 => Float32x4,
-            3 => Float32x4, 4 => Float32x4, 5 => Uint32x2
+            3 => Float32x4, 4 => Float32x4, 5 => Uint32x3
         ];
         let gradient_pipeline = context._device.create_render_pipeline(
             &wgpu::RenderPipelineDescriptor {
@@ -1119,7 +1126,7 @@ struct VertexOutput {
                     entry_point: Some("vs_main"),
                     compilation_options: wgpu::PipelineCompilationOptions::default(),
                     buffers: &[wgpu::VertexBufferLayout {
-                        array_stride: 88,
+                        array_stride: 92,
                         step_mode: wgpu::VertexStepMode::Instance,
                         attributes: &gradient_attributes,
                     }],
@@ -1151,7 +1158,7 @@ struct VertexOutput {
         );
         let gradient_vertex_buffer = context._device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("GhostEngine gradient instances"),
-            size: 88,
+            size: 92,
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -1185,7 +1192,7 @@ struct VertexOutput {
             gradient_lookup_bind_group,
             gradient_lookup_capacity,
             gradient_vertex_buffer,
-            gradient_vertex_capacity: 88,
+            gradient_vertex_capacity: 92,
             gradient_vertex_staging: Vec::new(),
             gradient_lookup_staging: Vec::new(),
             texture_bind_group_layout,
@@ -1444,9 +1451,8 @@ struct VertexOutput {
                 limit_bytes: max_buffer_size,
             }
         })?;
-        const GRADIENT_INSTANCE_STRIDE: u64 = 88;
-        const GRADIENT_LOOKUP_ENTRY_STRIDE: usize = 16;
-        const GRADIENT_LOOKUP_SIZE: usize = 4096;
+        const GRADIENT_INSTANCE_STRIDE: u64 = 92;
+        const GRADIENT_LOOKUP_ENTRY_STRIDE: usize = 4;
         let gradient_vertex_bytes = u64::try_from(gradients.len())
             .ok()
             .and_then(|count| count.checked_mul(GRADIENT_INSTANCE_STRIDE))
@@ -1483,7 +1489,7 @@ struct VertexOutput {
             if !draw.destination.is_valid()
                 || !draw.inverse_transform.is_finite()
                 || !draw.local_rect.iter().chain(draw.params.iter()).all(|value| value.is_finite())
-                || draw.lookup.len() != GRADIENT_LOOKUP_SIZE
+                || !matches!(draw.lookup.len(), 4096 | 65_536)
             {
                 return Err(GpuRenderError::InvalidRectangle);
             }
@@ -1516,10 +1522,8 @@ struct VertexOutput {
                     GpuRenderError::AllocationFailed { requested_bytes: requested }
                 })?;
                 for color in draw.lookup.iter().copied() {
-                    let color = GpuColor::from(color);
-                    for channel in [color.red, color.green, color.blue, color.alpha] {
-                        self.gradient_lookup_staging.extend_from_slice(&channel.to_ne_bytes());
-                    }
+                    let packed = u32::from_le_bytes([color.r, color.g, color.b, color.a]);
+                    self.gradient_lookup_staging.extend_from_slice(&packed.to_le_bytes());
                 }
                 lookup_offsets.insert(lookup_id, offset);
                 offset
@@ -1541,6 +1545,13 @@ struct VertexOutput {
                 GpuGradientKind::Conic => 2_u32,
             };
             self.gradient_vertex_staging.extend_from_slice(&kind.to_ne_bytes());
+            let lookup_size = u32::try_from(draw.lookup.len()).map_err(|_| {
+                GpuRenderError::BatchTooLarge {
+                    requested_bytes: draw.lookup.len() as u64,
+                    limit_bytes: max_storage_bytes,
+                }
+            })?;
+            self.gradient_vertex_staging.extend_from_slice(&lookup_size.to_ne_bytes());
         }
         if gradient_vertex_bytes > self.gradient_vertex_capacity {
             let new_capacity = gradient_vertex_bytes.checked_next_power_of_two()
