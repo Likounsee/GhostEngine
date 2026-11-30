@@ -1940,6 +1940,7 @@ impl DisplayList {
 
     #[cfg(feature = "gpu-wgpu")]
     #[allow(clippy::too_many_arguments)]
+    #[rustfmt::skip]
     pub(crate) fn gpu_mixed_batches_into(
         &self,
         width: u32,
@@ -3491,6 +3492,7 @@ fn gpu_append_line_pixels(
 }
 
 #[cfg(feature = "gpu-wgpu")]
+#[rustfmt::skip]
 fn gpu_append_texture_draw(
     texture: &Arc<Texture>,
     source: [f32; 4],
