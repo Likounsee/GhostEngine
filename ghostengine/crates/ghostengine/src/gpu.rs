@@ -2271,4 +2271,3 @@ mod nine_slice_geometry_tests {
         assert_eq!(patches[0].4, GpuRect::new(0.0, 0.0, 10.0, 10.0));
     }
 }
-
