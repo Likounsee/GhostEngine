@@ -2150,7 +2150,9 @@ impl DisplayList {
                                     requested_bytes: triangles
                                         .len()
                                         .saturating_add(mesh.len())
-                                        .saturating_mul(core::mem::size_of::<crate::gpu::GpuTriangle>()),
+                                        .saturating_mul(core::mem::size_of::<
+                                            crate::gpu::GpuTriangle,
+                                        >()),
                                 }
                             })?;
                             triangles.extend(mesh.iter().copied().map(|points| {
@@ -2169,11 +2171,19 @@ impl DisplayList {
                         }
                     }
                 }
-                Command::StrokeRect { geometry, color, clip } => {
-                    let Some(effective_clip) = clip.intersection(target_bounds) else { continue; };
+                Command::StrokeRect {
+                    geometry,
+                    color,
+                    clip,
+                } => {
+                    let Some(effective_clip) = clip.intersection(target_bounds) else {
+                        continue;
+                    };
                     for subpath in &geometry.subpaths {
                         let points = &subpath.points;
-                        if points.len() < 2 { continue; }
+                        if points.len() < 2 {
+                            continue;
+                        }
                         for index in 0..points.len().saturating_sub(1) {
                             let start = points[index];
                             let end = points[index + 1];
@@ -2205,18 +2215,32 @@ impl DisplayList {
                     }
                 }
                 Command::LinearGradient {
-                    rect, start, end, transform, gradient, clip,
+                    rect,
+                    start,
+                    end,
+                    transform,
+                    gradient,
+                    clip,
                 } => {
-                    let Some(effective_clip) = clip.intersection(target_bounds) else { continue; };
+                    let Some(effective_clip) = clip.intersection(target_bounds) else {
+                        continue;
+                    };
                     let dx = end.x - start.x;
                     let dy = end.y - start.y;
                     let length_squared = dx * dx + dy * dy;
                     gpu_append_gradient_pixels(
-                        *rect, *transform, effective_clip, width, height,
+                        *rect,
+                        *transform,
+                        effective_clip,
+                        width,
+                        height,
                         |point| {
-                            let position = if length_squared <= f32::EPSILON { 0.0 } else {
+                            let position = if length_squared <= f32::EPSILON {
+                                0.0
+                            } else {
                                 (((point.x - start.x) * dx + (point.y - start.y) * dy)
-                                    / length_squared).clamp(0.0, 1.0)
+                                    / length_squared)
+                                    .clamp(0.0, 1.0)
                             };
                             Some(gradient.sample(position))
                         },
@@ -2224,25 +2248,55 @@ impl DisplayList {
                     )?;
                 }
                 Command::RadialGradient {
-                    rect, center, radius, transform, gradient, clip,
+                    rect,
+                    center,
+                    radius,
+                    transform,
+                    gradient,
+                    clip,
                 } => {
-                    if !radius.is_finite() || *radius <= 0.0 { continue; }
-                    let Some(effective_clip) = clip.intersection(target_bounds) else { continue; };
+                    if !radius.is_finite() || *radius <= 0.0 {
+                        continue;
+                    }
+                    let Some(effective_clip) = clip.intersection(target_bounds) else {
+                        continue;
+                    };
                     gpu_append_gradient_pixels(
-                        *rect, *transform, effective_clip, width, height,
-                        |point| Some(gradient.sample(
-                            (point.x - center.x).hypot(point.y - center.y) / *radius
-                        )),
+                        *rect,
+                        *transform,
+                        effective_clip,
+                        width,
+                        height,
+                        |point| {
+                            Some(
+                                gradient.sample(
+                                    (point.x - center.x).hypot(point.y - center.y) / *radius,
+                                ),
+                            )
+                        },
                         rectangles,
                     )?;
                 }
                 Command::ConicGradient {
-                    rect, center, start_angle, transform, gradient, clip,
+                    rect,
+                    center,
+                    start_angle,
+                    transform,
+                    gradient,
+                    clip,
                 } => {
-                    if !start_angle.is_finite() { continue; }
-                    let Some(effective_clip) = clip.intersection(target_bounds) else { continue; };
+                    if !start_angle.is_finite() {
+                        continue;
+                    }
+                    let Some(effective_clip) = clip.intersection(target_bounds) else {
+                        continue;
+                    };
                     gpu_append_gradient_pixels(
-                        *rect, *transform, effective_clip, width, height,
+                        *rect,
+                        *transform,
+                        effective_clip,
+                        width,
+                        height,
                         |point| {
                             const TAU: f32 = core::f32::consts::TAU;
                             let angle = (point.y - center.y).atan2(point.x - center.x);
@@ -2652,7 +2706,9 @@ impl DisplayList {
                                     requested_bytes: triangles
                                         .len()
                                         .saturating_add(mesh.len())
-                                        .saturating_mul(core::mem::size_of::<crate::gpu::GpuTriangle>()),
+                                        .saturating_mul(core::mem::size_of::<
+                                            crate::gpu::GpuTriangle,
+                                        >()),
                                 }
                             })?;
                             triangles.extend(
@@ -2720,8 +2776,12 @@ fn gpu_append_gradient_pixels(
     mut sample: impl FnMut(crate::Vector) -> Option<Color>,
     output: &mut Vec<crate::gpu::GpuRectInstance>,
 ) -> Result<(), crate::gpu::GpuRenderError> {
-    if rect.width == 0 || rect.height == 0 { return Ok(()); }
-    let Some(inverse) = transform.inverse() else { return Ok(()); };
+    if rect.width == 0 || rect.height == 0 {
+        return Ok(());
+    }
+    let Some(inverse) = transform.inverse() else {
+        return Ok(());
+    };
     let left_local = rect.x as f32;
     let top_local = rect.y as f32;
     let right_local = rect.x.saturating_add(rect.width) as f32;
@@ -2732,13 +2792,28 @@ fn gpu_append_gradient_pixels(
         transform.transform_point(crate::Vector::new(right_local, bottom_local)),
         transform.transform_point(crate::Vector::new(left_local, bottom_local)),
     ];
-    if corners.iter().any(|point| !point.x.is_finite() || !point.y.is_finite()) {
+    if corners
+        .iter()
+        .any(|point| !point.x.is_finite() || !point.y.is_finite())
+    {
         return Ok(());
     }
-    let min_x = corners.iter().map(|point| point.x).fold(f32::INFINITY, f32::min);
-    let min_y = corners.iter().map(|point| point.y).fold(f32::INFINITY, f32::min);
-    let max_x = corners.iter().map(|point| point.x).fold(f32::NEG_INFINITY, f32::max);
-    let max_y = corners.iter().map(|point| point.y).fold(f32::NEG_INFINITY, f32::max);
+    let min_x = corners
+        .iter()
+        .map(|point| point.x)
+        .fold(f32::INFINITY, f32::min);
+    let min_y = corners
+        .iter()
+        .map(|point| point.y)
+        .fold(f32::INFINITY, f32::min);
+    let max_x = corners
+        .iter()
+        .map(|point| point.x)
+        .fold(f32::NEG_INFINITY, f32::max);
+    let max_y = corners
+        .iter()
+        .map(|point| point.y)
+        .fold(f32::NEG_INFINITY, f32::max);
     let clip_right = clip.x.saturating_add(clip.width).min(width);
     let clip_bottom = clip.y.saturating_add(clip.height).min(height);
     let left = min_x.floor().max(clip.x as f32).min(clip_right as f32) as u32;
@@ -3065,7 +3140,9 @@ fn gpu_append_clipped_mesh_triangles(
                     requested_bytes: output
                         .len()
                         .saturating_add(polygon_len - 2)
-                        .saturating_mul(core::mem::size_of::<crate::gpu::GpuTriangle>()),
+                        .saturating_mul(core::mem::size_of::<
+                                            crate::gpu::GpuTriangle,
+                                        >()),
                 }
             })?;
             let first = polygon[0];
@@ -3104,7 +3181,9 @@ fn gpu_append_rect_triangles(
             requested_bytes: output
                 .len()
                 .saturating_add(2)
-                .saturating_mul(core::mem::size_of::<crate::gpu::GpuTriangle>()),
+                .saturating_mul(core::mem::size_of::<
+                                            crate::gpu::GpuTriangle,
+                                        >()),
         })?;
     output.push(crate::gpu::GpuTriangle::new(
         [top_left, top_right, bottom_right],
@@ -5888,9 +5967,15 @@ mod tests {
         let mut tessellation_scratch = crate::gpu_tessellation::TessellationScratch::default();
         let mut antialias_scratch = super::GpuAntialiasScratch::default();
         list.gpu_mixed_batches_into(
-            8, 8, &mut rectangles, &mut triangles, &mut batches,
-            &mut tessellation_scratch, &mut antialias_scratch,
-        ).unwrap();
+            8,
+            8,
+            &mut rectangles,
+            &mut triangles,
+            &mut batches,
+            &mut tessellation_scratch,
+            &mut antialias_scratch,
+        )
+        .unwrap();
         assert!(triangles.is_empty());
         assert!(!rectangles.is_empty());
         assert!(rectangles.iter().all(|instance| {
