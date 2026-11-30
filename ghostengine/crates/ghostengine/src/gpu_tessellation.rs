@@ -365,6 +365,7 @@ mod tests {
             scratch.y_events.capacity(),
             scratch.active.capacity(),
             scratch.spans.capacity(),
+            scratch.x_order.capacity(),
             scratch.mesh.capacity(),
         );
 
@@ -375,6 +376,7 @@ mod tests {
                 scratch.y_events.capacity(),
                 scratch.active.capacity(),
                 scratch.spans.capacity(),
+                scratch.x_order.capacity(),
                 scratch.mesh.capacity(),
             ),
             capacities
