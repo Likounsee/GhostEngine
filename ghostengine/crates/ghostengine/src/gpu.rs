@@ -371,8 +371,9 @@ pub struct GpuOffscreenTarget<'a> {
     triangle_vertex_staging: Vec<u8>,
     // Retain translated display-list geometry across frames.
     display_list_triangles: Vec<GpuTriangle>,
-    // Reuse the compact rectangle batch produced from display lists.
+    // Reuse the compact rectangle batch and path-coverage scratch across frames.
     display_list_rectangles: Vec<GpuRectInstance>,
+    display_list_antialias_scratch: crate::display_list::GpuAntialiasScratch,
     // Reuse direct-path tessellation and triangle staging across calls.
     path_triangles: Vec<GpuTriangle>,
     path_tessellation_scratch: crate::gpu_tessellation::TessellationScratch,
@@ -671,6 +672,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             triangle_vertex_staging: Vec::new(),
             display_list_triangles: Vec::new(),
             display_list_rectangles: Vec::new(),
+            display_list_antialias_scratch: crate::display_list::GpuAntialiasScratch::default(),
             path_triangles: Vec::new(),
             path_tessellation_scratch: crate::gpu_tessellation::TessellationScratch::default(),
             antialias_scratch: crate::display_list::GpuAntialiasScratch::default(),
@@ -697,8 +699,12 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         display_list: &crate::DisplayList,
     ) -> Result<(), GpuRenderError> {
         let mut rectangles = core::mem::take(&mut self.display_list_rectangles);
-        let rectangle_result =
-            display_list.gpu_rect_instances_into(self.width, self.height, &mut rectangles);
+        let rectangle_result = display_list.gpu_rect_instances_into(
+            self.width,
+            self.height,
+            &mut rectangles,
+            &mut self.display_list_antialias_scratch,
+        );
         let result = match rectangle_result {
             Ok(clear_color) => self.render_rects(&rectangles, clear_color),
             Err(GpuRenderError::UnsupportedDisplayListCommand) => {
