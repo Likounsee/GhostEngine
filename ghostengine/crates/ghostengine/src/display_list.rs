@@ -2132,10 +2132,7 @@ impl DisplayList {
                                     requested_bytes: triangles
                                         .len()
                                         .saturating_add(mesh.len())
-                                        .saturating_mul(core::mem::size_of::<
-                                            crate::gpu::GpuTriangle,
-                                        >(
-                                        )),
+                                        .saturating_mul(core::mem::size_of::<crate::gpu::GpuTriangle>()),
                                 }
                             })?;
                             triangles.extend(mesh.iter().copied().map(|points| {
@@ -2367,7 +2364,8 @@ impl DisplayList {
         &self,
         width: u32,
         height: u32,
-    ) -> Result<(crate::gpu::GpuColor, Vec<crate::gpu::GpuRectInstance>), crate::gpu::GpuRenderError> {
+    ) -> Result<(crate::gpu::GpuColor, Vec<crate::gpu::GpuRectInstance>), crate::gpu::GpuRenderError>
+    {
         let mut rectangles = Vec::new();
         let mut scratch = GpuAntialiasScratch::default();
         let clear = self.gpu_rect_instances_into(width, height, &mut rectangles, &mut scratch)?;
@@ -2379,7 +2377,8 @@ impl DisplayList {
         &self,
         width: u32,
         height: u32,
-    ) -> Result<(crate::gpu::GpuColor, Vec<crate::gpu::GpuTriangle>), crate::gpu::GpuRenderError> {
+    ) -> Result<(crate::gpu::GpuColor, Vec<crate::gpu::GpuTriangle>), crate::gpu::GpuRenderError>
+    {
         let mut triangles = Vec::new();
         let clear_color = self.gpu_triangles_into(width, height, &mut triangles)?;
         Ok((clear_color, triangles))
@@ -2553,10 +2552,7 @@ impl DisplayList {
                                     requested_bytes: triangles
                                         .len()
                                         .saturating_add(mesh.len())
-                                        .saturating_mul(core::mem::size_of::<
-                                            crate::gpu::GpuTriangle,
-                                        >(
-                                        )), 
+                                        .saturating_mul(core::mem::size_of::<crate::gpu::GpuTriangle>()),
                                 }
                             })?;
                             triangles.extend(
@@ -2746,10 +2742,7 @@ fn gpu_append_clipped_mesh_triangles(
                     requested_bytes: output
                         .len()
                         .saturating_add(polygon_len - 2)
-                        .saturating_mul(core::mem::size_of::<
-                                            crate::gpu::GpuTriangle,
-                                        >(
-                                        )), 
+                        .saturating_mul(core::mem::size_of::<crate::gpu::GpuTriangle>()),
                 }
             })?;
             let first = polygon[0];
@@ -2788,10 +2781,7 @@ fn gpu_append_rect_triangles(
             requested_bytes: output
                 .len()
                 .saturating_add(2)
-                .saturating_mul(core::mem::size_of::<
-                                            crate::gpu::GpuTriangle,
-                                        >(
-                                        )), 
+                .saturating_mul(core::mem::size_of::<crate::gpu::GpuTriangle>()),
         })?;
     output.push(crate::gpu::GpuTriangle::new(
         [top_left, top_right, bottom_right],
