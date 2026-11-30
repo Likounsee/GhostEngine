@@ -5865,6 +5865,10 @@ mod tests {
                 && instance.rect.x < 7.0 && instance.rect.y < 7.0
                 && instance.rect.width == 1.0 && instance.rect.height == 1.0
         }));
+        assert!(rectangles.iter().any(|instance| {
+            instance.rect.x == 1.0 && instance.rect.y == 1.0
+                && instance.color.red > 0.0 && instance.color.blue > 0.0
+        }));
         assert_eq!(batches, [crate::gpu::GpuDisplayListBatch::Rectangles {
             start: 0, count: rectangles.len(),
         }]);
