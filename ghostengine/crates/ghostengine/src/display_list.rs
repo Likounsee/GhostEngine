@@ -2994,7 +2994,6 @@ impl DisplayList {
     }
 }
 
-
 /// Emits simple butt-capped, single-segment strokes as native GPU triangles.
 ///
 /// Complex paths, joins, round/square caps, antialiasing and partial clips keep
@@ -3020,6 +3019,8 @@ fn gpu_append_native_stroke(
         || style.cap != StrokeCap::Butt
         || !style.width.is_finite()
         || style.width <= 0.0
+        || (style.join == crate::StrokeJoin::Miter
+            && (!style.miter_limit.is_finite() || style.miter_limit < 1.0))
         || clip != target_bounds
         || geometry
             .subpaths
@@ -3030,23 +3031,18 @@ fn gpu_append_native_stroke(
     }
 
     let radius = style.width * 0.5;
-    let triangle_count = geometry
-        .subpaths
-        .len()
-        .checked_mul(2)
-        .ok_or(crate::gpu::GpuRenderError::AllocationFailed {
+    let triangle_count = geometry.subpaths.len().checked_mul(2).ok_or(
+        crate::gpu::GpuRenderError::AllocationFailed {
             requested_bytes: usize::MAX,
-        })?;
+        },
+    )?;
 
     // Validate the entire draw before mutating the caller's batch. The second
     // pass can then append directly into reusable renderer storage.
     for subpath in &geometry.subpaths {
         let start = subpath.points[0];
         let end = subpath.points[1];
-        if !start.x.is_finite()
-            || !start.y.is_finite()
-            || !end.x.is_finite()
-            || !end.y.is_finite()
+        if !start.x.is_finite() || !start.y.is_finite() || !end.x.is_finite() || !end.y.is_finite()
         {
             return Ok(false);
         }
@@ -3073,14 +3069,14 @@ fn gpu_append_native_stroke(
         }
     }
 
-    output
-        .try_reserve(triangle_count)
-        .map_err(|_| crate::gpu::GpuRenderError::AllocationFailed {
+    output.try_reserve(triangle_count).map_err(|_| {
+        crate::gpu::GpuRenderError::AllocationFailed {
             requested_bytes: output
                 .len()
                 .saturating_add(triangle_count)
                 .saturating_mul(core::mem::size_of::<crate::gpu::GpuTriangle>()),
-        })?;
+        }
+    })?;
     let gpu_color = crate::gpu::GpuColor::from(color);
     for subpath in &geometry.subpaths {
         let start = subpath.points[0];
