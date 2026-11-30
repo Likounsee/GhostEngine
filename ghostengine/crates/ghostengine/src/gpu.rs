@@ -278,6 +278,84 @@ pub(crate) enum GpuDisplayListBatch {
     Triangles { start: usize, count: usize },
 }
 
+#[cfg(feature = "gpu-wgpu")]
+fn build_nine_slice_regions(
+    source: crate::Rect,
+    destination: GpuRect,
+    margins: crate::NineSliceMargins,
+) -> ([(f32, f32, f32, f32, GpuRect); 9], usize) {
+    let source_x = [
+        source.x,
+        source.x + margins.left,
+        source.x + source.width - margins.right,
+        source.x + source.width,
+    ];
+    let source_y = [
+        source.y,
+        source.y + margins.top,
+        source.y + source.height - margins.bottom,
+        source.y + source.height,
+    ];
+    let left = margins.left as f32;
+    let right = margins.right as f32;
+    let top = margins.top as f32;
+    let bottom = margins.bottom as f32;
+    let scale_x = if left + right > destination.width {
+        destination.width / (left + right)
+    } else {
+        1.0
+    };
+    let scale_y = if top + bottom > destination.height {
+        destination.height / (top + bottom)
+    } else {
+        1.0
+    };
+    let destination_x = [
+        destination.x,
+        destination.x + left * scale_x,
+        destination.x + destination.width - right * scale_x,
+        destination.x + destination.width,
+    ];
+    let destination_y = [
+        destination.y,
+        destination.y + top * scale_y,
+        destination.y + destination.height - bottom * scale_y,
+        destination.y + destination.height,
+    ];
+    let empty = (0.0, 0.0, 0.0, 0.0, GpuRect::new(0.0, 0.0, 0.0, 0.0));
+    let mut patches = [empty; 9];
+    let mut count = 0;
+    for row in 0..3 {
+        for column in 0..3 {
+            let source_width = source_x[column + 1] - source_x[column];
+            let source_height = source_y[row + 1] - source_y[row];
+            let destination_width = destination_x[column + 1] - destination_x[column];
+            let destination_height = destination_y[row + 1] - destination_y[row];
+            if source_width == 0
+                || source_height == 0
+                || destination_width <= 0.0
+                || destination_height <= 0.0
+            {
+                continue;
+            }
+            patches[count] = (
+                source_x[column] as f32,
+                source_y[row] as f32,
+                source_width as f32,
+                source_height as f32,
+                GpuRect::new(
+                    destination_x[column],
+                    destination_y[row],
+                    destination_width,
+                    destination_height,
+                ),
+            );
+            count += 1;
+        }
+    }
+    (patches, count)
+}
+
 /// Errors returned while creating or using a GPU render target.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GpuRenderError {
@@ -1522,39 +1600,13 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
         if clear_color.is_some_and(|color| !color.is_valid()) {
             return Err(GpuRenderError::InvalidColor);
         }
-        let source_x = [source.x, source.x + margins.left, source.x + source.width - margins.right, source.x + source.width];
-        let source_y = [source.y, source.y + margins.top, source.y + source.height - margins.bottom, source.y + source.height];
-        let left = margins.left as f32;
-        let right = margins.right as f32;
-        let top = margins.top as f32;
-        let bottom = margins.bottom as f32;
-        let scale_x = if left + right > destination.width { destination.width / (left + right) } else { 1.0 };
-        let scale_y = if top + bottom > destination.height { destination.height / (top + bottom) } else { 1.0 };
-        let destination_x = [destination.x, destination.x + left * scale_x, destination.x + destination.width - right * scale_x, destination.x + destination.width];
-        let destination_y = [destination.y, destination.y + top * scale_y, destination.y + destination.height - bottom * scale_y, destination.y + destination.height];
-        let mut patches = [None; 9];
-        let mut patch_count = 0;
-        for row in 0..3 {
-            for column in 0..3 {
-                let source_width = source_x[column + 1] - source_x[column];
-                let source_height = source_y[row + 1] - source_y[row];
-                let destination_width = destination_x[column + 1] - destination_x[column];
-                let destination_height = destination_y[row + 1] - destination_y[row];
-                if source_width == 0 || source_height == 0 || destination_width <= 0.0 || destination_height <= 0.0 {
-                    continue;
-                }
-                patches[patch_count] = Some((
-                    source_x[column] as f32,
-                    source_y[row] as f32,
-                    source_width as f32,
-                    source_height as f32,
-                    GpuRect::new(destination_x[column], destination_y[row], destination_width, destination_height),
-                ));
-                patch_count += 1;
-            }
-        }
-        let patches: Vec<_> = patches[..patch_count].iter().filter_map(|patch| *patch).collect();
-        self.render_texture_regions_f32(texture, &patches, filter, clear_color)
+        let (patches, patch_count) = build_nine_slice_regions(source, destination, margins);
+        self.render_texture_regions_f32(
+            texture,
+            &patches[..patch_count],
+            filter,
+            clear_color,
+        )
     }
 
 
@@ -2155,3 +2207,54 @@ mod tests {
         assert!(!GpuRect::new(0.0, f32::MAX, 1.0, f32::MAX).is_valid());
     }
 }
+
+#[cfg(all(test, feature = "gpu-wgpu"))]
+mod nine_slice_geometry_tests {
+    use super::{build_nine_slice_regions, GpuRect};
+    use crate::{NineSliceMargins, Rect};
+
+    #[test]
+    fn nine_slice_keeps_source_borders_and_stretches_only_center_regions() {
+        let (patches, count) = build_nine_slice_regions(
+            Rect::new(10, 20, 30, 24),
+            GpuRect::new(0.0, 0.0, 90.0, 72.0),
+            NineSliceMargins { left: 5, top: 4, right: 7, bottom: 6 },
+        );
+        assert_eq!(count, 9);
+        assert_eq!(patches[0].0, 10.0);
+        assert_eq!(patches[0].1, 20.0);
+        assert_eq!(patches[0].2, 5.0);
+        assert_eq!(patches[0].3, 4.0);
+        assert_eq!(patches[0].4, GpuRect::new(0.0, 0.0, 5.0, 4.0));
+        assert_eq!(patches[4].4, GpuRect::new(5.0, 4.0, 78.0, 62.0));
+        assert_eq!(patches[8].4, GpuRect::new(83.0, 66.0, 7.0, 6.0));
+    }
+
+    #[test]
+    fn nine_slice_scales_borders_when_destination_is_smaller_than_borders() {
+        let (patches, count) = build_nine_slice_regions(
+            Rect::new(0, 0, 20, 20),
+            GpuRect::new(3.0, 7.0, 8.0, 6.0),
+            NineSliceMargins { left: 6, top: 5, right: 6, bottom: 5 },
+        );
+        assert_eq!(count, 9);
+        assert!((patches[0].4.width - 4.0).abs() < f32::EPSILON);
+        assert!((patches[2].4.width - 4.0).abs() < f32::EPSILON);
+        assert!((patches[0].4.height - 3.0).abs() < f32::EPSILON);
+        assert!((patches[6].4.height - 3.0).abs() < f32::EPSILON);
+        assert!((patches[8].4.x + patches[8].4.width - 11.0).abs() < f32::EPSILON);
+        assert!((patches[8].4.y + patches[8].4.height - 13.0).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn nine_slice_omits_zero_width_or_height_regions_without_allocating() {
+        let (patches, count) = build_nine_slice_regions(
+            Rect::new(0, 0, 10, 10),
+            GpuRect::new(0.0, 0.0, 10.0, 10.0),
+            NineSliceMargins { left: 0, top: 0, right: 0, bottom: 0 },
+        );
+        assert_eq!(count, 1);
+        assert_eq!(patches[0].4, GpuRect::new(0.0, 0.0, 10.0, 10.0));
+    }
+}
+
