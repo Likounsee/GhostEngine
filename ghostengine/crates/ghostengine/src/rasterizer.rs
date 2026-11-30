@@ -112,7 +112,12 @@ pub fn draw_line(target: &mut Framebuffer, start: Point, end: Point, color: Colo
     }
 }
 
-pub(crate) fn clip_line(width: u32, height: u32, start: Point, end: Point) -> Option<(i64, i64, i64, i64)> {
+pub(crate) fn clip_line(
+    width: u32,
+    height: u32,
+    start: Point,
+    end: Point,
+) -> Option<(i64, i64, i64, i64)> {
     if width == 0 || height == 0 {
         return None;
     }
