@@ -2024,7 +2024,7 @@ impl DisplayList {
                             })
                             .count();
                         let cap_triangles = if style.cap == StrokeCap::Round {
-                            GPU_ROUND_CAP_SEGMENTS * 2 + 2
+                            gpu_round_cap_segments(radius) * 2 + 2
                         } else {
                             2
                         };
@@ -3169,7 +3169,7 @@ fn gpu_append_native_stroke(
             },
         )?;
         let subpath_triangles = if style.cap == StrokeCap::Round {
-            GPU_ROUND_CAP_SEGMENTS * 2 + 2
+            gpu_round_cap_segments(radius) * 2 + 2
         } else {
             2
         };
@@ -3259,7 +3259,30 @@ fn gpu_stroke_subpath_is_degenerate(points: &[crate::Vector]) -> bool {
 }
 
 #[cfg(feature = "gpu-wgpu")]
-const GPU_ROUND_CAP_SEGMENTS: usize = 16;
+const GPU_ROUND_CAP_MIN_SEGMENTS: usize = 4;
+#[cfg(feature = "gpu-wgpu")]
+const GPU_ROUND_CAP_MAX_SEGMENTS: usize = 64;
+
+/// Selects a semicircle tessellation from its radius, targeting at most
+/// quarter-pixel chord error while bounding the worst-case GPU geometry.
+#[cfg(feature = "gpu-wgpu")]
+fn gpu_round_cap_segments(radius: f32) -> usize {
+    if !radius.is_finite() || radius <= 0.0 {
+        return GPU_ROUND_CAP_MIN_SEGMENTS;
+    }
+    let radius = f64::from(radius);
+    let half_step_cosine = (1.0 - 0.25 / radius).clamp(-1.0, 1.0);
+    let step = 2.0 * half_step_cosine.acos();
+    if !step.is_finite() || step <= 0.0 {
+        return GPU_ROUND_CAP_MAX_SEGMENTS;
+    }
+    (core::f64::consts::PI / step)
+        .ceil()
+        .clamp(
+            GPU_ROUND_CAP_MIN_SEGMENTS as f64,
+            GPU_ROUND_CAP_MAX_SEGMENTS as f64,
+        ) as usize
+}
 
 #[cfg(feature = "gpu-wgpu")]
 fn gpu_native_collinear_stroke_capsule_basis(
@@ -3330,9 +3353,10 @@ fn gpu_append_native_round_capsule(
             origin.y + radius * (unit_y * cos + normal_y * sin),
         )
     };
+    let segments = gpu_round_cap_segments(radius);
     let mut previous = point_on_cap(end, 0.0);
-    for step in 1..=GPU_ROUND_CAP_SEGMENTS {
-        let angle = core::f32::consts::PI * step as f32 / GPU_ROUND_CAP_SEGMENTS as f32;
+    for step in 1..=segments {
+        let angle = core::f32::consts::PI * step as f32 / segments as f32;
         let current = point_on_cap(end, angle);
         gpu_append_native_stroke_triangle(
             [center, previous, current],
@@ -3353,9 +3377,9 @@ fn gpu_append_native_round_capsule(
         output,
     )?;
     previous = lower_start;
-    for step in 1..=GPU_ROUND_CAP_SEGMENTS {
+    for step in 1..=segments {
         let angle = core::f32::consts::PI
-            + core::f32::consts::PI * step as f32 / GPU_ROUND_CAP_SEGMENTS as f32;
+            + core::f32::consts::PI * step as f32 / segments as f32;
         let current = point_on_cap(start, angle);
         gpu_append_native_stroke_triangle(
             [center, previous, current],
@@ -6884,7 +6908,7 @@ mod tests {
         .unwrap();
 
         assert!(handled);
-        assert_eq!(triangles.len(), super::GPU_ROUND_CAP_SEGMENTS * 2 + 2);
+        assert_eq!(triangles.len(), super::gpu_round_cap_segments(2.0) * 2 + 2);
         let points: Vec<_> = triangles.iter().flat_map(|triangle| triangle.points).collect();
         assert!(points.iter().any(|point| {
             (point.x - 2.0).abs() < 1.0e-4 && (point.y - 6.0).abs() < 1.0e-4
@@ -6916,7 +6940,7 @@ mod tests {
         .unwrap();
 
         assert!(handled);
-        assert_eq!(triangles.len(), super::GPU_ROUND_CAP_SEGMENTS * 2 + 2);
+        assert_eq!(triangles.len(), super::gpu_round_cap_segments(2.0) * 2 + 2);
         assert!(triangles.iter().all(|triangle| {
             triangle.points.iter().all(|point| point.x.is_finite() && point.y.is_finite())
                 && triangle.color == crate::gpu::GpuColor::from(Color::rgba(80, 120, 200, 160))
