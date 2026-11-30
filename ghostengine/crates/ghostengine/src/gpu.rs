@@ -683,8 +683,8 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         &mut self,
         display_list: &crate::DisplayList,
     ) -> Result<(), GpuRenderError> {
-        let (clear_color, rectangles) = display_list.gpu_rect_instances(self.width, self.height)?;
-        self.render_rects(&rectangles, clear_color)
+        let (clear_color, triangles) = display_list.gpu_triangles(self.width, self.height)?;
+        self.render_triangles(&triangles, clear_color)
     }
 
     /// Clears the target and draws tessellated path triangles on the GPU.
