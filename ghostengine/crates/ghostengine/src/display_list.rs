@@ -3141,7 +3141,6 @@ fn gpu_append_native_stroke(
         || style.width <= 0.0
         || (style.join == crate::StrokeJoin::Miter
             && (!style.miter_limit.is_finite() || style.miter_limit < 1.0))
-        || geometry.subpaths.iter().any(|subpath| subpath.closed)
     {
         return Ok(false);
     }
@@ -3155,7 +3154,19 @@ fn gpu_append_native_stroke(
         if subpath.points.len() < 2 || gpu_stroke_subpath_is_degenerate(&subpath.points) {
             continue;
         }
-        let subpath_triangles = if style.cap == StrokeCap::Round {
+        let subpath_triangles = if subpath.closed {
+            gpu_native_closed_stroke_triangle_count(
+                &subpath.points,
+                radius,
+                style,
+                color,
+            )
+            .unwrap_or(0);
+            if subpath_triangles == 0 {
+                return Ok(false);
+            }
+            subpath_triangles
+        } else if style.cap == StrokeCap::Round {
             if gpu_native_collinear_stroke_capsule_basis(&subpath.points, radius).is_none() {
                 return Ok(false);
             }
@@ -3207,7 +3218,17 @@ fn gpu_append_native_stroke(
         if subpath.points.len() < 2 || gpu_stroke_subpath_is_degenerate(&subpath.points) {
             continue;
         }
-        if style.cap == StrokeCap::Round {
+        if subpath.closed {
+            gpu_append_native_closed_stroke(
+                &subpath.points,
+                radius,
+                style,
+                gpu_color,
+                effective_clip,
+                target_bounds,
+                output,
+            )?;
+        } else if style.cap == StrokeCap::Round {
             let Some((start, end, unit_x, unit_y)) =
                 gpu_native_collinear_stroke_capsule_basis(&subpath.points, radius)
             else {
@@ -3266,6 +3287,169 @@ fn gpu_append_native_stroke(
         }
     }
     Ok(true)
+}
+
+/// Counts a simple closed opaque contour mesh. Self-intersections and
+/// degenerate edges deliberately retain the established coverage fallback.
+#[cfg(feature = "gpu-wgpu")]
+fn gpu_native_closed_stroke_triangle_count(
+    points: &[crate::Vector],
+    radius: f32,
+    style: StrokeStyle,
+    color: Color,
+) -> Option<usize> {
+    let count = points.len();
+    if count < 3
+        || !radius.is_finite()
+        || radius <= 0.0
+        || color.a != u8::MAX
+    {
+        return None;
+    }
+    let mut triangles = count.checked_mul(2)?;
+    for index in 0..count {
+        let next = (index + 1) % count;
+        if gpu_native_collinear_stroke_quad(
+            &[points[index], points[next]],
+            radius,
+            StrokeCap::Butt,
+        )
+        .is_none()
+        {
+            return None;
+        }
+    }
+    if gpu_closed_contour_self_intersects(points) {
+        return None;
+    }
+    for index in 0..count {
+        let previous = (index + count - 1) % count;
+        let next = (index + 1) % count;
+        let bend_points = [points[previous], points[index], points[next]];
+        if let Some(bend) = gpu_native_single_bend_stroke(&bend_points, radius, style, color) {
+            triangles = triangles.checked_add(bend.triangle_count.checked_sub(4)?)?;
+        } else if !gpu_native_straight_stroke_triplet(&bend_points) {
+            return None;
+        }
+    }
+    Some(triangles)
+}
+
+#[cfg(feature = "gpu-wgpu")]
+fn gpu_closed_contour_self_intersects(points: &[crate::Vector]) -> bool {
+    let count = points.len();
+    for first in 0..count {
+        let first_next = (first + 1) % count;
+        for second in first + 1..count {
+            let second_next = (second + 1) % count;
+            if first == second
+                || first_next == second
+                || second_next == first
+                || (first == 0 && second_next == 0)
+            {
+                continue;
+            }
+            if gpu_stroke_segments_intersect(
+                points[first],
+                points[first_next],
+                points[second],
+                points[second_next],
+            ) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+#[cfg(feature = "gpu-wgpu")]
+fn gpu_stroke_segments_intersect(
+    a: crate::Vector,
+    b: crate::Vector,
+    c: crate::Vector,
+    d: crate::Vector,
+) -> bool {
+    let cross = |origin: crate::Vector, end: crate::Vector, point: crate::Vector| {
+        (end.x - origin.x).mul_add(
+            point.y - origin.y,
+            -(end.y - origin.y) * (point.x - origin.x),
+        )
+    };
+    let ab_c = cross(a, b, c);
+    let ab_d = cross(a, b, d);
+    let cd_a = cross(c, d, a);
+    let cd_b = cross(c, d, b);
+    if ![ab_c, ab_d, cd_a, cd_b].iter().all(|value| value.is_finite()) {
+        return true;
+    }
+    let scale = [
+        (b.x - a.x).abs(),
+        (b.y - a.y).abs(),
+        (d.x - c.x).abs(),
+        (d.y - c.y).abs(),
+    ]
+    .into_iter()
+    .fold(1.0_f32, f32::max);
+    let epsilon = 1.0e-6 * scale * scale;
+    let opposite = |first: f32, second: f32| {
+        (first > epsilon && second < -epsilon)
+            || (first < -epsilon && second > epsilon)
+    };
+    if opposite(ab_c, ab_d) && opposite(cd_a, cd_b) {
+        return true;
+    }
+    let on_segment = |start: crate::Vector, end: crate::Vector, point: crate::Vector| {
+        point.x >= start.x.min(end.x) - epsilon
+            && point.x <= start.x.max(end.x) + epsilon
+            && point.y >= start.y.min(end.y) - epsilon
+            && point.y <= start.y.max(end.y) + epsilon
+    };
+    (ab_c.abs() <= epsilon && on_segment(a, b, c))
+        || (ab_d.abs() <= epsilon && on_segment(a, b, d))
+        || (cd_a.abs() <= epsilon && on_segment(c, d, a))
+        || (cd_b.abs() <= epsilon && on_segment(c, d, b))
+}
+
+#[cfg(feature = "gpu-wgpu")]
+#[allow(clippy::too_many_arguments)]
+fn gpu_append_native_closed_stroke(
+    points: &[crate::Vector],
+    radius: f32,
+    style: StrokeStyle,
+    color: crate::gpu::GpuColor,
+    clip: Rect,
+    target_bounds: Rect,
+    output: &mut Vec<crate::gpu::GpuTriangle>,
+) -> Result<(), crate::gpu::GpuRenderError> {
+    let count = points.len();
+    for index in 0..count {
+        let next = (index + 1) % count;
+        let Some([a, b, c, d]) = gpu_native_collinear_stroke_quad(
+            &[points[index], points[next]],
+            radius,
+            StrokeCap::Butt,
+        ) else {
+            unreachable!("all closed contour edges were validated before appending");
+        };
+        let mesh = [[a, b, c], [c, b, d]];
+        gpu_append_clipped_mesh_triangles(&mesh, clip, color, output)?;
+    }
+    for index in 0..count {
+        let previous = (index + count - 1) % count;
+        let next = (index + 1) % count;
+        let bend_points = [points[previous], points[index], points[next]];
+        if let Some(bend) = gpu_native_single_bend_stroke(&bend_points, radius, style, Color::WHITE) {
+            gpu_append_native_bend_stroke(
+                &bend_points,
+                bend,
+                clip,
+                target_bounds,
+                color,
+                output,
+            )?;
+        }
+    }
+    Ok(())
 }
 
 /// Counts a butt-capped opaque polyline mesh with one triangle pair per
@@ -7563,6 +7747,95 @@ mod tests {
         .unwrap();
         assert!(!handled, "miter joins beyond their configured limit must fall back");
         assert!(sharp_triangles.is_empty());
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
+    fn gpu_translation_uses_native_mesh_for_simple_closed_strokes() {
+        let mut path = Path::new();
+        path.move_to(crate::Vector::new(3.0, 3.0))
+            .line_to(crate::Vector::new(12.0, 3.0))
+            .line_to(crate::Vector::new(12.0, 12.0))
+            .line_to(crate::Vector::new(3.0, 12.0))
+            .close();
+        let geometry = path.flatten(0.25).unwrap();
+        assert!(geometry.subpaths[0].closed);
+        for (join, expected) in [
+            (crate::StrokeJoin::Bevel, 12),
+            (crate::StrokeJoin::Miter, 16),
+            (crate::StrokeJoin::Round, 16),
+        ] {
+            let mut triangles = Vec::new();
+            let handled = super::gpu_append_native_stroke(
+                &geometry,
+                StrokeStyle::new(2.0).with_join(join),
+                Color::WHITE,
+                false,
+                Rect::new(0, 0, 16, 16),
+                16,
+                16,
+                &mut triangles,
+            )
+            .unwrap();
+            assert!(handled, "simple closed contours should use native GPU geometry");
+            assert_eq!(triangles.len(), expected, "join {join:?}");
+            assert!(triangles.iter().flat_map(|triangle| triangle.points).all(
+                |point| point.x.is_finite() && point.y.is_finite()
+            ));
+        }
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
+    fn gpu_translation_clips_native_closed_strokes_and_rejects_self_intersections() {
+        let mut square = Path::new();
+        square
+            .move_to(crate::Vector::new(2.0, 2.0))
+            .line_to(crate::Vector::new(14.0, 2.0))
+            .line_to(crate::Vector::new(14.0, 14.0))
+            .line_to(crate::Vector::new(2.0, 14.0))
+            .close();
+        let geometry = square.flatten(0.25).unwrap();
+        let mut clipped = Vec::new();
+        let handled = super::gpu_append_native_stroke(
+            &geometry,
+            StrokeStyle::new(2.0),
+            Color::WHITE,
+            false,
+            Rect::new(0, 0, 8, 8),
+            16,
+            16,
+            &mut clipped,
+        )
+        .unwrap();
+        assert!(handled);
+        assert!(!clipped.is_empty());
+        assert!(clipped.iter().flat_map(|triangle| triangle.points).all(|point| {
+            point.x >= 0.0 && point.x <= 8.0 && point.y >= 0.0 && point.y <= 8.0
+        }));
+
+        let mut bow_tie = Path::new();
+        bow_tie
+            .move_to(crate::Vector::new(2.0, 2.0))
+            .line_to(crate::Vector::new(14.0, 14.0))
+            .line_to(crate::Vector::new(2.0, 14.0))
+            .line_to(crate::Vector::new(14.0, 2.0))
+            .close();
+        let crossing = bow_tie.flatten(0.25).unwrap();
+        let mut fallback = Vec::new();
+        let handled = super::gpu_append_native_stroke(
+            &crossing,
+            StrokeStyle::new(2.0),
+            Color::WHITE,
+            false,
+            Rect::new(0, 0, 16, 16),
+            16,
+            16,
+            &mut fallback,
+        )
+        .unwrap();
+        assert!(!handled, "self-intersecting contours retain coverage rasterization");
+        assert!(fallback.is_empty());
     }
 
     #[cfg(feature = "gpu-wgpu")]
