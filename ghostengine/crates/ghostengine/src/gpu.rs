@@ -1191,6 +1191,7 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
         )
     }
 
+    #[rustfmt::skip]
     fn ensure_texture_cached(&mut self, texture: &crate::Texture) -> Result<u64, GpuRenderError> {
         let texture_id = texture.gpu_cache_id();
         if !self.texture_cache.contains_key(&texture_id) {
@@ -1300,6 +1301,7 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
         Ok(texture_id)
     }
 
+    #[rustfmt::skip]
     fn render_texture_region_f32(
         &mut self,
         texture: &crate::Texture,
@@ -1402,6 +1404,7 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
     /// when the destination is smaller than the combined source borders.
     /// Transparent patches are skipped; the first emitted patch applies the
     /// requested clear operation and later patches preserve earlier content.
+    #[rustfmt::skip]
     fn render_texture_regions_f32(
         &mut self,
         texture: &crate::Texture,
@@ -1588,6 +1591,7 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
     }
 
     /// Clears the target without drawing geometry.
+    #[rustfmt::skip]
     pub fn clear(&mut self, color: GpuColor) -> Result<(), GpuRenderError> {
         if !color.is_valid() {
             return Err(GpuRenderError::InvalidColor);
