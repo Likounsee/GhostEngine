@@ -4,6 +4,7 @@
 //! adapter metadata rather than WGPU types. WGPU remains an implementation
 //! detail of the GPU backend.
 
+use std::collections::HashMap;
 use std::fmt;
 
 /// Preference used when selecting a compatible graphics adapter.
@@ -262,6 +263,12 @@ impl GpuRectInstance {
     }
 }
 
+/// Cached immutable GPU copy of a GhostEngine texture.
+struct GpuTextureResource {
+    _texture: wgpu::Texture,
+    view: wgpu::TextureView,
+}
+
 /// One ordered run in a translated display-list batch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum GpuDisplayListBatch {
@@ -414,6 +421,11 @@ pub struct GpuOffscreenTarget<'a> {
     view: wgpu::TextureView,
     pipeline: wgpu::RenderPipeline,
     triangle_pipeline: wgpu::RenderPipeline,
+    texture_pipeline: wgpu::RenderPipeline,
+    texture_bind_group_layout: wgpu::BindGroupLayout,
+    texture_vertex_buffer: wgpu::Buffer,
+    texture_vertex_staging: Vec<u8>,
+    texture_cache: HashMap<u64, GpuTextureResource>,
     triangle_vertex_buffer: wgpu::Buffer,
     triangle_vertex_capacity: u64,
     triangle_vertex_staging: Vec<u8>,
@@ -702,6 +714,108 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                     multiview: None,
                     cache: None,
                 });
+
+        let texture_bind_group_layout = context._device.create_bind_group_layout(
+            &wgpu::BindGroupLayoutDescriptor {
+                label: Some("GhostEngine sampled texture layout"),
+                entries: &[
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 0,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                            multisampled: false,
+                        },
+                        count: None,
+                    },
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 1,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                        count: None,
+                    },
+                ],
+            },
+        );
+        let texture_shader = context._device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("GhostEngine textured quad WGSL"),
+            source: wgpu::ShaderSource::Wgsl(r#"
+struct Params { viewport: vec2<f32>, _padding: vec2<f32>, };
+@group(0) @binding(0) var<uniform> params: Params;
+@group(1) @binding(0) var source_texture: texture_2d<f32>;
+@group(1) @binding(1) var source_sampler: sampler;
+struct VertexInput { @location(0) position: vec2<f32>, @location(1) uv: vec2<f32>, };
+struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: vec2<f32>, };
+@vertex fn vs_main(input: VertexInput) -> VertexOutput {
+    let clip = vec2<f32>(
+        (input.position.x / params.viewport.x) * 2.0 - 1.0,
+        1.0 - (input.position.y / params.viewport.y) * 2.0
+    );
+    var output: VertexOutput;
+    output.position = vec4<f32>(clip, 0.0, 1.0);
+    output.uv = input.uv;
+    return output;
+}
+@fragment fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
+    return textureSample(source_texture, source_sampler, input.uv);
+}
+"#.into()),
+        });
+        let texture_pipeline_layout = context._device.create_pipeline_layout(
+            &wgpu::PipelineLayoutDescriptor {
+                label: Some("GhostEngine textured quad pipeline layout"),
+                bind_group_layouts: &[&bind_group_layout, &texture_bind_group_layout],
+                push_constant_ranges: &[],
+            },
+        );
+        let texture_attributes = wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2];
+        let texture_pipeline = context._device.create_render_pipeline(
+            &wgpu::RenderPipelineDescriptor {
+                label: Some("GhostEngine textured quad pipeline"),
+                layout: Some(&texture_pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &texture_shader,
+                    entry_point: Some("vs_main"),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    buffers: &[wgpu::VertexBufferLayout {
+                        array_stride: 16,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &texture_attributes,
+                    }],
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &texture_shader,
+                    entry_point: Some("fs_main"),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: wgpu::TextureFormat::Rgba8Unorm,
+                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    strip_index_format: None,
+                    front_face: wgpu::FrontFace::Ccw,
+                    cull_mode: None,
+                    unclipped_depth: false,
+                    polygon_mode: wgpu::PolygonMode::Fill,
+                    conservative: false,
+                },
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                multiview: None,
+                cache: None,
+            },
+        );
+        let texture_vertex_buffer = context._device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("GhostEngine textured quad vertices"),
+            size: 96,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+
         const TRIANGLE_VERTEX_STRIDE: u64 = 24;
         let triangle_vertex_capacity = TRIANGLE_VERTEX_STRIDE * 3;
         let triangle_vertex_buffer = context._device.create_buffer(&wgpu::BufferDescriptor {
@@ -717,6 +831,11 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             view,
             pipeline,
             triangle_pipeline,
+            texture_pipeline,
+            texture_bind_group_layout,
+            texture_vertex_buffer,
+            texture_vertex_staging: Vec::with_capacity(96),
+            texture_cache: HashMap::new(),
             triangle_vertex_buffer,
             triangle_vertex_capacity,
             triangle_vertex_staging: Vec::new(),
@@ -1000,6 +1119,188 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         }
         self.context._queue.submit(Some(encoder.finish()));
         Ok(())
+    }
+
+    /// Draws an immutable texture region through native GPU sampling.
+    ///
+    /// The first call can clear the target; subsequent calls can pass None to
+    /// preserve prior layers. GPU uploads are cached for this target.
+    pub fn render_texture_region(
+        &mut self,
+        texture: &crate::Texture,
+        source: crate::Rect,
+        destination: GpuRect,
+        filter: crate::texture::TextureFilter,
+        clear_color: Option<GpuColor>,
+    ) -> Result<(), GpuRenderError> {
+        if !destination.is_valid() {
+            return Err(GpuRenderError::InvalidRectangle);
+        }
+        if clear_color.is_some_and(|color| !color.is_valid()) {
+            return Err(GpuRenderError::InvalidColor);
+        }
+        let source_right = source.x.checked_add(source.width);
+        let source_bottom = source.y.checked_add(source.height);
+        if source.width == 0 || source.height == 0
+            || source_right.is_none_or(|right| right > texture.width())
+            || source_bottom.is_none_or(|bottom| bottom > texture.height())
+        {
+            return Err(GpuRenderError::InvalidRectangle);
+        }
+
+        let texture_id = texture.gpu_cache_id();
+        if !self.texture_cache.contains_key(&texture_id) {
+            let gpu_texture = self.context._device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("GhostEngine cached sampled texture"),
+                size: wgpu::Extent3d {
+                    width: texture.width(),
+                    height: texture.height(),
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            });
+            let requested_bytes = (texture.width() as usize)
+                .checked_mul(texture.height() as usize)
+                .and_then(|count| count.checked_mul(4))
+                .ok_or(GpuRenderError::AllocationFailed { requested_bytes: usize::MAX })?;
+            let mut pixels = Vec::new();
+            pixels.try_reserve_exact(requested_bytes).map_err(|_| {
+                GpuRenderError::AllocationFailed { requested_bytes }
+            })?;
+            for pixel in texture.pixels() {
+                pixels.extend_from_slice(&[pixel.r, pixel.g, pixel.b, pixel.a]);
+            }
+            self.context._queue.write_texture(
+                wgpu::ImageCopyTexture {
+                    texture: &gpu_texture,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d::ZERO,
+                },
+                &pixels,
+                wgpu::ImageDataLayout {
+                    offset: 0,
+                    bytes_per_row: Some(texture.width() * 4),
+                    rows_per_image: Some(texture.height()),
+                },
+                wgpu::Extent3d {
+                    width: texture.width(),
+                    height: texture.height(),
+                    depth_or_array_layers: 1,
+                },
+            );
+            let view = gpu_texture.create_view(&wgpu::TextureViewDescriptor::default());
+            self.texture_cache.insert(texture_id, GpuTextureResource {
+                _texture: gpu_texture,
+                view,
+            });
+        }
+
+        let filter_mode = match filter {
+            crate::texture::TextureFilter::Nearest => wgpu::FilterMode::Nearest,
+            crate::texture::TextureFilter::Bilinear => wgpu::FilterMode::Linear,
+        };
+        let sampler = self.context._device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("GhostEngine texture filter sampler"),
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            address_mode_w: wgpu::AddressMode::ClampToEdge,
+            mag_filter: filter_mode,
+            min_filter: filter_mode,
+            mipmap_filter: wgpu::FilterMode::Nearest,
+            ..Default::default()
+        });
+        let cached = self.texture_cache.get(&texture_id).expect("texture cached");
+        let texture_bind_group = self.context._device.create_bind_group(
+            &wgpu::BindGroupDescriptor {
+                label: Some("GhostEngine sampled texture bind group"),
+                layout: &self.texture_bind_group_layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(&cached.view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::Sampler(&sampler),
+                    },
+                ],
+            },
+        );
+
+        let u0 = source.x as f32 / texture.width() as f32;
+        let v0 = source.y as f32 / texture.height() as f32;
+        let u1 = source_right.expect("validated source") as f32 / texture.width() as f32;
+        let v1 = source_bottom.expect("validated source") as f32 / texture.height() as f32;
+        let x0 = destination.x;
+        let y0 = destination.y;
+        let x1 = destination.x + destination.width;
+        let y1 = destination.y + destination.height;
+        let vertices = [
+            [x0, y0, u0, v0], [x1, y0, u1, v0], [x0, y1, u0, v1],
+            [x0, y1, u0, v1], [x1, y0, u1, v0], [x1, y1, u1, v1],
+        ];
+        self.texture_vertex_staging.clear();
+        for vertex in vertices {
+            for value in vertex {
+                self.texture_vertex_staging.extend_from_slice(&value.to_ne_bytes());
+            }
+        }
+        self.context._queue.write_buffer(
+            &self.texture_vertex_buffer, 0, &self.texture_vertex_staging,
+        );
+
+        let mut encoder = self.context._device.create_command_encoder(
+            &wgpu::CommandEncoderDescriptor { label: Some("GhostEngine textured quad encoder") },
+        );
+        {
+            let load = match clear_color {
+                Some(color) => wgpu::LoadOp::Clear(wgpu::Color {
+                    r: f64::from(color.red), g: f64::from(color.green),
+                    b: f64::from(color.blue), a: f64::from(color.alpha),
+                }),
+                None => wgpu::LoadOp::Load,
+            };
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("GhostEngine native GPU texture pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &self.view,
+                    resolve_target: None,
+                    ops: wgpu::Operations { load, store: wgpu::StoreOp::Store },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+            });
+            pass.set_pipeline(&self.texture_pipeline);
+            pass.set_bind_group(0, &self.bind_group, &[]);
+            pass.set_bind_group(1, &texture_bind_group, &[]);
+            pass.set_vertex_buffer(0, self.texture_vertex_buffer.slice(..));
+            pass.draw(0..6, 0..1);
+        }
+        self.context._queue.submit(Some(encoder.finish()));
+        Ok(())
+    }
+
+    /// Draws a complete texture through native GPU sampling.
+    pub fn render_texture(
+        &mut self,
+        texture: &crate::Texture,
+        destination: GpuRect,
+        filter: crate::texture::TextureFilter,
+        clear_color: Option<GpuColor>,
+    ) -> Result<(), GpuRenderError> {
+        self.render_texture_region(
+            texture,
+            crate::Rect::new(0, 0, texture.width(), texture.height()),
+            destination,
+            filter,
+            clear_color,
+        )
     }
 
     /// Clears the target and draws tessellated path triangles on the GPU.
