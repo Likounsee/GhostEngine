@@ -3171,6 +3171,14 @@ fn gpu_native_collinear_stroke_capsule_basis(
         end.y + normal_y,
         end.x - normal_x,
         end.y - normal_y,
+        start.x + unit_x * radius,
+        start.y + unit_y * radius,
+        start.x - unit_x * radius,
+        start.y - unit_y * radius,
+        end.x + unit_x * radius,
+        end.y + unit_y * radius,
+        end.x - unit_x * radius,
+        end.y - unit_y * radius,
     ]
     .iter()
     .all(|value| value.is_finite());
@@ -3191,8 +3199,8 @@ fn gpu_append_native_round_capsule(
     output: &mut Vec<crate::gpu::GpuTriangle>,
 ) -> Result<(), crate::gpu::GpuRenderError> {
     let center = crate::Vector::new(
-        (start.x + end.x) * 0.5,
-        (start.y + end.y) * 0.5,
+        start.x + (end.x - start.x) * 0.5,
+        start.y + (end.y - start.y) * 0.5,
     );
     let normal_x = -unit_y;
     let normal_y = unit_x;
@@ -3239,6 +3247,15 @@ fn gpu_append_native_round_capsule(
         )?;
         previous = current;
     }
+    // Close the convex fan along the upper tangent.
+    let upper_end = point_on_cap(end, 0.0);
+    gpu_append_native_stroke_triangle(
+        [center, previous, upper_end],
+        clip,
+        target_bounds,
+        color,
+        output,
+    )?;
     Ok(())
 }
 
@@ -3258,7 +3275,6 @@ fn gpu_append_native_stroke_triangle(
     Ok(())
 }
 
-#[cfg(feature = "gpu-wgpu")]
 /// Builds finite native GPU quad vertices for a collinear stroke.
 #[cfg(feature = "gpu-wgpu")]
 fn gpu_native_collinear_stroke_quad(
@@ -6786,10 +6802,11 @@ mod tests {
 
     #[cfg(feature = "gpu-wgpu")]
     #[test]
-    fn gpu_translation_keeps_round_capped_collinear_strokes_on_coverage_fallback() {
+    fn gpu_translation_keeps_non_collinear_round_strokes_on_coverage_fallback() {
         let mut path = Path::new();
         path.move_to(crate::Vector::new(2.0, 4.0))
-            .line_to(crate::Vector::new(10.0, 4.0));
+            .line_to(crate::Vector::new(8.0, 4.0))
+            .line_to(crate::Vector::new(8.0, 9.0));
         let geometry = path.flatten(0.25).unwrap();
         let mut triangles = Vec::new();
         let handled = super::gpu_append_native_stroke(
