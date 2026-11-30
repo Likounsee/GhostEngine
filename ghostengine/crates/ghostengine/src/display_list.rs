@@ -2315,9 +2315,7 @@ impl DisplayList {
                                     requested_bytes: triangles
                                         .len()
                                         .saturating_add(mesh.len())
-                                        .saturating_mul(core::mem::size_of::<
-                                            crate::gpu::GpuTriangle,
-                                        >()),
+                                        .saturating_mul(core::mem::size_of::<crate::gpu::GpuTriangle>()),
                                 }
                             })?;
                             triangles.extend(
@@ -3017,12 +3015,9 @@ fn gpu_append_antialiased_path(
     };
 
     let result = match fill_rule {
-        PathFillRule::EvenOddAntialiased => fill_flattened_path_even_odd_aa_clipped(
-            coverage,
-            local_geometry,
-            color,
-            local_clip,
-        ),
+        PathFillRule::EvenOddAntialiased => {
+            fill_flattened_path_even_odd_aa_clipped(coverage, local_geometry, color, local_clip)
+        }
         PathFillRule::NonZeroAntialiased => fill_flattened_path_non_zero_aa_clipped(
             &mut coverage,
             local_geometry,
