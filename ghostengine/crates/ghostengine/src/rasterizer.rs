@@ -1007,6 +1007,12 @@ impl Gradient {
     pub(crate) fn gpu_lookup_table(&self) -> Option<Arc<[Color]>> {
         self.lookup.clone()
     }
+
+    /// Shares the denser squared-distance table used by the CPU radial sampler.
+    #[cfg(feature = "gpu-wgpu")]
+    pub(crate) fn gpu_radial_lookup_table(&self) -> Option<Arc<[Color]>> {
+        self.radial_lookup.clone()
+    }
 }
 
 fn sample_gradient_stops(stops: &[GradientStop], position: f32) -> Color {
