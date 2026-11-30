@@ -6712,6 +6712,41 @@ mod tests {
 
     #[cfg(feature = "gpu-wgpu")]
     #[test]
+    fn gpu_translation_keeps_all_join_styles_native_for_collinear_strokes() {
+        let mut path = Path::new();
+        path.move_to(crate::Vector::new(2.0, 4.0))
+            .line_to(crate::Vector::new(6.0, 4.0))
+            .line_to(crate::Vector::new(10.0, 4.0));
+        let geometry = path.flatten(0.25).unwrap();
+
+        for join in [
+            crate::StrokeJoin::Round,
+            crate::StrokeJoin::Bevel,
+            crate::StrokeJoin::Miter,
+        ] {
+            let mut triangles = Vec::new();
+            let handled = super::gpu_append_native_stroke(
+                &geometry,
+                StrokeStyle::new(2.0)
+                    .with_cap(super::StrokeCap::Butt)
+                    .with_join(join)
+                    .with_miter_limit(3.0),
+                Color::WHITE,
+                false,
+                Rect::new(0, 0, 16, 12),
+                16,
+                12,
+                &mut triangles,
+            )
+            .unwrap();
+
+            assert!(handled, "join style {join:?} should be native for collinear geometry");
+            assert_eq!(triangles.len(), 2);
+        }
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
     fn gpu_translation_uses_native_capsule_mesh_for_round_capped_collinear_strokes() {
         let mut path = Path::new();
         path.move_to(crate::Vector::new(4.0, 6.0))
