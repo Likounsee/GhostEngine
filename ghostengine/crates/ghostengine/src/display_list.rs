@@ -3040,7 +3040,7 @@ fn gpu_append_native_stroke(
         if subpath.points.len() < 2 || gpu_stroke_subpath_is_degenerate(&subpath.points) {
             continue;
         }
-        if gpu_collinear_stroke_endpoints(&subpath.points).is_none() {
+        if gpu_native_collinear_stroke_quad(&subpath.points, radius, style.cap).is_none() {
             return Ok(false);
         }
         drawable_subpaths = drawable_subpaths.checked_add(1).ok_or(
@@ -3081,33 +3081,11 @@ fn gpu_append_native_stroke(
         if subpath.points.len() < 2 || gpu_stroke_subpath_is_degenerate(&subpath.points) {
             continue;
         }
-        let Some((start, end)) = gpu_collinear_stroke_endpoints(&subpath.points) else {
+        let Some([a, b, c, d]) =
+            gpu_native_collinear_stroke_quad(&subpath.points, radius, style.cap)
+        else {
             unreachable!("all drawable subpaths were validated before appending");
         };
-        let dx = end.x - start.x;
-        let dy = end.y - start.y;
-        let inverse_length = dx.mul_add(dx, dy * dy).sqrt().recip();
-        let unit_x = dx * inverse_length;
-        let unit_y = dy * inverse_length;
-        let cap_extension = if style.cap == StrokeCap::Square {
-            radius
-        } else {
-            0.0
-        };
-        let start = crate::Vector::new(
-            start.x - unit_x * cap_extension,
-            start.y - unit_y * cap_extension,
-        );
-        let end = crate::Vector::new(
-            end.x + unit_x * cap_extension,
-            end.y + unit_y * cap_extension,
-        );
-        let normal_x = -unit_y * radius;
-        let normal_y = unit_x * radius;
-        let a = crate::Vector::new(start.x + normal_x, start.y + normal_y);
-        let b = crate::Vector::new(start.x - normal_x, start.y - normal_y);
-        let c = crate::Vector::new(end.x + normal_x, end.y + normal_y);
-        let d = crate::Vector::new(end.x - normal_x, end.y - normal_y);
         if effective_clip == target_bounds {
             output.push(crate::gpu::GpuTriangle::new([a, b, c], gpu_color));
             output.push(crate::gpu::GpuTriangle::new([c, b, d], gpu_color));
@@ -3140,6 +3118,44 @@ fn gpu_stroke_subpath_is_degenerate(points: &[crate::Vector]) -> bool {
 ///
 /// Projecting every point onto the first non-degenerate segment handles
 /// intermediate points, reversals and duplicate vertices without allocating.
+#[cfg(feature = "gpu-wgpu")]
+fn gpu_native_collinear_stroke_quad(
+    points: &[crate::Vector],
+    radius: f32,
+    cap: StrokeCap,
+) -> Option<[crate::Vector; 4]> {
+    let (start, end) = gpu_collinear_stroke_endpoints(points)?;
+    let dx = end.x - start.x;
+    let dy = end.y - start.y;
+    let length_squared = dx.mul_add(dx, dy * dy);
+    if !length_squared.is_finite() || length_squared <= f32::EPSILON {
+        return None;
+    }
+    let inverse_length = length_squared.sqrt().recip();
+    let unit_x = dx * inverse_length;
+    let unit_y = dy * inverse_length;
+    let cap_extension = if cap == StrokeCap::Square { radius } else { 0.0 };
+    let start = crate::Vector::new(
+        start.x - unit_x * cap_extension,
+        start.y - unit_y * cap_extension,
+    );
+    let end = crate::Vector::new(
+        end.x + unit_x * cap_extension,
+        end.y + unit_y * cap_extension,
+    );
+    let normal_x = -unit_y * radius;
+    let normal_y = unit_x * radius;
+    let quad = [
+        crate::Vector::new(start.x + normal_x, start.y + normal_y),
+        crate::Vector::new(start.x - normal_x, start.y - normal_y),
+        crate::Vector::new(end.x + normal_x, end.y + normal_y),
+        crate::Vector::new(end.x - normal_x, end.y - normal_y),
+    ];
+    quad.iter()
+        .all(|point| point.x.is_finite() && point.y.is_finite())
+        .then_some(quad)
+}
+
 #[cfg(feature = "gpu-wgpu")]
 fn gpu_collinear_stroke_endpoints(
     points: &[crate::Vector],
