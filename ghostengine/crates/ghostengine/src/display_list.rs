@@ -3633,14 +3633,6 @@ fn gpu_append_line_pixel(
     if alpha == 0 {
         return Ok(());
     }
-    output
-        .try_reserve(1)
-        .map_err(|_| crate::gpu::GpuRenderError::AllocationFailed {
-            requested_bytes: output
-                .len()
-                .saturating_add(1)
-                .saturating_mul(core::mem::size_of::<crate::gpu::GpuRectInstance>()),
-        })?;
     output.push(crate::gpu::GpuRectInstance::new(
         crate::gpu::GpuRect::new(x as f32, y as f32, 1.0, 1.0),
         crate::gpu::GpuColor::from(Color::rgba(color.r, color.g, color.b, alpha)),
@@ -3663,6 +3655,35 @@ fn gpu_append_line_pixels(
     if color.a == 0 || clip.width == 0 || clip.height == 0 {
         return Ok(());
     }
+
+    // Reserve the complete clipped line in one operation. The pixel emitter
+    // below is then allocation-free, avoiding one capacity check per pixel.
+    let reserve_count = if antialias {
+        let steep = (i64::from(end.y) - i64::from(start.y)).abs()
+            > (i64::from(end.x) - i64::from(start.x)).abs();
+        let major_extent = if steep { clip.height } else { clip.width };
+        usize::try_from(major_extent)
+            .unwrap_or(usize::MAX)
+            .saturating_mul(2)
+    } else {
+        let Some((x0, y0, x1, y1)) =
+            crate::rasterizer::clip_line(width, height, start, end)
+        else {
+            return Ok(());
+        };
+        usize::try_from((i64::from(x1) - i64::from(x0)).abs()
+            .saturating_add((i64::from(y1) - i64::from(y0)).abs())
+            .saturating_add(1))
+        .unwrap_or(usize::MAX)
+    };
+    output.try_reserve(reserve_count).map_err(|_| {
+        crate::gpu::GpuRenderError::AllocationFailed {
+            requested_bytes: output
+                .len()
+                .saturating_add(reserve_count)
+                .saturating_mul(core::mem::size_of::<crate::gpu::GpuRectInstance>()),
+        }
+    })?;
 
     if !antialias {
         let Some((mut x0, mut y0, mut x1, mut y1)) =
