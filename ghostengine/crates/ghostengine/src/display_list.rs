@@ -2150,11 +2150,7 @@ fn gpu_append_path_scanlines(
         for index in 0..subpath.points.len() {
             let a = subpath.points[index];
             let b = subpath.points[(index + 1) % subpath.points.len()];
-            if !a.x.is_finite()
-                || !a.y.is_finite()
-                || !b.x.is_finite()
-                || !b.y.is_finite()
-            {
+            if !a.x.is_finite() || !a.y.is_finite() || !b.x.is_finite() || !b.y.is_finite() {
                 return Err(crate::gpu::GpuRenderError::UnsupportedDisplayListCommand);
             }
             min_y = min_y.min(a.y).min(b.y);
@@ -2192,13 +2188,13 @@ fn gpu_append_path_scanlines(
     })?;
     let gpu_color = crate::gpu::GpuColor::from(color);
     let mut spans = Vec::new();
-    spans
-        .try_reserve_exact(edges.len() / 2 + 1)
-        .map_err(|_| crate::gpu::GpuRenderError::AllocationFailed {
+    spans.try_reserve_exact(edges.len() / 2 + 1).map_err(|_| {
+        crate::gpu::GpuRenderError::AllocationFailed {
             requested_bytes: edges
                 .len()
                 .saturating_mul(core::mem::size_of::<(f64, f64)>()),
-        })?;
+        }
+    })?;
 
     for y in first_y..last_y {
         let sample_y = f64::from(y) + 0.5;
@@ -4120,14 +4116,14 @@ mod tests {
             assert_eq!(rectangle.rect.y, index as f32 + 1.0);
             if index < 2 {
                 assert_eq!(
-                rectangle.rect,
-                crate::gpu::GpuRect::new(1.0, index as f32 + 1.0, 5.0, 1.0)
-            );
+                    rectangle.rect,
+                    crate::gpu::GpuRect::new(1.0, index as f32 + 1.0, 5.0, 1.0)
+                );
             } else {
                 assert_eq!(
-                rectangle.rect,
-                crate::gpu::GpuRect::new(1.0, index as f32 + 1.0, 2.0, 1.0)
-            );
+                    rectangle.rect,
+                    crate::gpu::GpuRect::new(1.0, index as f32 + 1.0, 2.0, 1.0)
+                );
             }
         }
     }
@@ -4152,14 +4148,30 @@ mod tests {
 
         let (_, rectangles) = list.gpu_rect_instances(8, 8).unwrap();
         assert_eq!(rectangles.len(), 8);
-        assert_eq!(rectangles[0].rect, crate::gpu::GpuRect::new(1.0, 1.0, 6.0, 1.0));
-        assert_eq!(rectangles[1].rect, crate::gpu::GpuRect::new(1.0, 2.0, 6.0, 1.0));
-        assert_eq!(rectangles[2].rect, crate::gpu::GpuRect::new(1.0, 3.0, 2.0, 1.0));
-        assert_eq!(rectangles[3].rect, crate::gpu::GpuRect::new(5.0, 3.0, 2.0, 1.0));
-        assert_eq!(rectangles[4].rect, crate::gpu::GpuRect::new(1.0, 4.0, 2.0, 1.0));
-        assert_eq!(rectangles[5].rect, crate::gpu::GpuRect::new(5.0, 4.0, 2.0, 1.0));
-        assert_eq!(rectangles[6].rect, crate::gpu::GpuRect::new(1.0, 5.0, 6.0, 1.0));
-        assert_eq!(rectangles[7].rect, crate::gpu::GpuRect::new(1.0, 6.0, 6.0, 1.0));
+        assert_eq!(
+            ectangles[0].rect, crate::gpu::GpuRect::new(1.0, 1.0, 6.0, 1.0),
+        );
+        assert_eq!(
+            ectangles[1].rect, crate::gpu::GpuRect::new(1.0, 2.0, 6.0, 1.0),
+        );
+        assert_eq!(
+            ectangles[2].rect, crate::gpu::GpuRect::new(1.0, 3.0, 2.0, 1.0),
+        );
+        assert_eq!(
+            ectangles[3].rect, crate::gpu::GpuRect::new(5.0, 3.0, 2.0, 1.0),
+        );
+        assert_eq!(
+            ectangles[4].rect, crate::gpu::GpuRect::new(1.0, 4.0, 2.0, 1.0),
+        );
+        assert_eq!(
+            ectangles[5].rect, crate::gpu::GpuRect::new(5.0, 4.0, 2.0, 1.0),
+        );
+        assert_eq!(
+            ectangles[6].rect, crate::gpu::GpuRect::new(1.0, 5.0, 6.0, 1.0),
+        );
+        assert_eq!(
+            ectangles[7].rect, crate::gpu::GpuRect::new(1.0, 6.0, 6.0, 1.0),
+        );
     }
 
     #[cfg(feature = "gpu-wgpu")]
