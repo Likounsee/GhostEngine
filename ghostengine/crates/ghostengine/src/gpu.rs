@@ -4,7 +4,7 @@
 //! adapter metadata rather than WGPU types. WGPU remains an implementation
 //! detail of the GPU backend.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 use std::sync::Arc;
 
@@ -517,11 +517,66 @@ impl fmt::Display for GpuRenderError {
 
 impl std::error::Error for GpuRenderError {}
 
-fn touch_texture_lru(lru: &mut VecDeque<u64>, texture_id: u64) {
-    // Repeated accesses to the newest entry are common during ordered batches.
-    if lru.back() != Some(&texture_id) {
-        lru.retain(|cached_id| *cached_id != texture_id);
-        lru.push_back(texture_id);
+/// Timestamp-indexed LRU order for cached GPU textures.
+///
+/// A cache hit updates two ordered/hash indexes instead of scanning and
+/// rewriting the entire queue. Eviction therefore remains logarithmic as the
+/// texture cache grows.
+#[derive(Debug, Default)]
+struct TextureLru {
+    order: BTreeMap<u64, u64>,
+    timestamps: HashMap<u64, u64>,
+    clock: u64,
+}
+
+impl TextureLru {
+    fn touch(&mut self, texture_id: u64) {
+        if let Some(previous) = self.timestamps.remove(&texture_id) {
+            self.order.remove(&previous);
+        }
+        if self.clock == u64::MAX {
+            self.rebase_clock();
+        }
+        self.clock += 1;
+        self.order.insert(self.clock, texture_id);
+        self.timestamps.insert(texture_id, self.clock);
+    }
+
+    fn rebase_clock(&mut self) {
+        let previous_order = core::mem::take(&mut self.order);
+        for (index, (_, texture_id)) in previous_order.into_iter().enumerate() {
+            let timestamp = index as u64 + 1;
+            self.order.insert(timestamp, texture_id);
+            self.timestamps.insert(texture_id, timestamp);
+        }
+        self.clock = self.order.len() as u64;
+    }
+
+    fn pop_oldest(&mut self) -> Option<u64> {
+        let (timestamp, texture_id) = self.order.pop_first()?;
+        self.timestamps.remove(&texture_id);
+        debug_assert_eq!(self.timestamps.get(&texture_id), None);
+        let _ = timestamp;
+        Some(texture_id)
+    }
+
+    fn remove(&mut self, texture_id: u64) -> bool {
+        let Some(timestamp) = self.timestamps.remove(&texture_id) else {
+            return false;
+        };
+        self.order.remove(&timestamp);
+        true
+    }
+
+    fn clear(&mut self) {
+        self.order.clear();
+        self.timestamps.clear();
+        self.clock = 0;
+    }
+
+    #[cfg(test)]
+    fn len(&self) -> usize {
+        self.order.len()
     }
 }
 
@@ -835,7 +890,7 @@ pub struct GpuOffscreenTarget<'a> {
     // Reuse CPU upload memory when distinct textures enter the GPU cache.
     texture_upload_staging: Vec<u8>,
     texture_budget_ids: HashSet<u64>,
-    texture_cache_lru: VecDeque<u64>,
+    texture_cache_lru: TextureLru,
     texture_cache_bytes: u64,
     // Accumulate actual pixel payloads uploaded by texture-cache misses.
     pending_texture_upload_bytes: u64,
@@ -1479,7 +1534,7 @@ struct VertexOutput {
             texture_cache: HashMap::new(),
             texture_upload_staging: Vec::new(),
             texture_budget_ids: HashSet::new(),
-            texture_cache_lru: VecDeque::new(),
+            texture_cache_lru: TextureLru::default(),
             texture_cache_bytes: 0,
             pending_texture_upload_bytes: 0,
             pending_texture_cache_hits: 0,
@@ -2356,7 +2411,7 @@ struct VertexOutput {
         let texture_id = texture.gpu_cache_id();
         if self.texture_cache.contains_key(&texture_id) {
             self.pending_texture_cache_hits = self.pending_texture_cache_hits.saturating_add(1);
-            touch_texture_lru(&mut self.texture_cache_lru, texture_id);
+            self.texture_cache_lru.touch(texture_id);
             return Ok(texture_id);
         }
         let (byte_size, bytes_per_row, requested_bytes) =
@@ -2373,7 +2428,7 @@ struct VertexOutput {
         while self.texture_cache_bytes.saturating_add(byte_size)
             > self.texture_cache_budget_bytes
         {
-            let Some(evicted_id) = self.texture_cache_lru.pop_front() else {
+            let Some(evicted_id) = self.texture_cache_lru.pop_oldest() else {
                 break;
             };
             if let Some(evicted) = self.texture_cache.remove(&evicted_id) {
@@ -2485,7 +2540,7 @@ struct VertexOutput {
                 self.pending_texture_upload_bytes.saturating_add(byte_size);
             self.pending_texture_cache_misses =
                 self.pending_texture_cache_misses.saturating_add(1);
-            self.texture_cache_lru.push_back(texture_id);
+            self.texture_cache_lru.touch(texture_id);
         }
 
         Ok(texture_id)
@@ -3332,18 +3387,49 @@ mod tests {
     }
 
     #[test]
-    fn texture_lru_touch_keeps_recent_tail_and_moves_older_entries_once() {
-        use super::touch_texture_lru;
-        use std::collections::VecDeque;
+    fn texture_lru_index_preserves_recency_and_evicts_oldest() {
+        use super::TextureLru;
 
-        let mut lru = VecDeque::from([10, 20, 30]);
-        touch_texture_lru(&mut lru, 30);
-        assert_eq!(lru, VecDeque::from([10, 20, 30]));
+        let mut lru = TextureLru::default();
+        lru.touch(10);
+        lru.touch(20);
+        lru.touch(30);
+        lru.touch(30);
+        assert_eq!(lru.len(), 3);
+        assert_eq!(lru.pop_oldest(), Some(10));
 
-        touch_texture_lru(&mut lru, 10);
-        assert_eq!(lru, VecDeque::from([20, 30, 10]));
-        touch_texture_lru(&mut lru, 10);
-        assert_eq!(lru, VecDeque::from([20, 30, 10]));
+        lru.touch(20);
+        assert_eq!(lru.pop_oldest(), Some(30));
+        assert_eq!(lru.pop_oldest(), Some(20));
+        assert_eq!(lru.pop_oldest(), None);
+
+        lru.touch(40);
+        lru.touch(50);
+        assert!(lru.remove(40));
+        assert!(!lru.remove(40));
+        assert_eq!(lru.pop_oldest(), Some(50));
+        assert_eq!(lru.len(), 0);
+
+        lru.touch(60);
+        lru.clear();
+        assert_eq!(lru.len(), 0);
+        assert!(lru.timestamps.is_empty());
+    }
+
+    #[test]
+    fn texture_lru_clock_rebases_without_changing_eviction_order() {
+        use super::TextureLru;
+
+        let mut lru = TextureLru::default();
+        lru.touch(1);
+        lru.touch(2);
+        lru.touch(3);
+        lru.clock = u64::MAX;
+        lru.touch(1);
+        assert_eq!(lru.pop_oldest(), Some(2));
+        assert_eq!(lru.pop_oldest(), Some(3));
+        assert_eq!(lru.pop_oldest(), Some(1));
+        assert_eq!(lru.pop_oldest(), None);
     }
 
     #[test]
