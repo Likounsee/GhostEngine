@@ -3286,6 +3286,35 @@ mod tests {
     }
 
     #[test]
+    fn runtime_glyph_cache_budget_preserves_recent_entries() {
+        use super::{CachedGlyph, GlyphCache};
+        use std::sync::Arc;
+
+        let mut cache = GlyphCache::<u8>::with_budget(12);
+        let glyph = || {
+            Arc::new(CachedGlyph {
+                xmin: 0,
+                ymin: 0,
+                width: 2,
+                height: 2,
+                advance_width: 2.0,
+                bitmap: Arc::from([255_u8; 4]),
+            })
+        };
+        cache.insert(1, glyph());
+        cache.insert(2, glyph());
+        cache.insert(3, glyph());
+        assert!(cache.get(&1).is_some());
+
+        assert_eq!(cache.set_budget(8), 4);
+        assert!(cache.entries.contains_key(&1));
+        assert!(!cache.entries.contains_key(&2));
+        assert!(cache.entries.contains_key(&3));
+        assert_eq!(cache.used_bytes, 8);
+        assert_eq!(cache.evictions, 1);
+    }
+
+    #[test]
     fn runtime_glyph_cache_budget_evicts_lru_entries_from_both_caches() {
         let bytes = include_bytes!("../tests/fixtures/NotoSansHebrew[wdth,wght].ttf");
         let font = FontFace::from_bytes_with_glyph_cache_budget(bytes, 4096)
