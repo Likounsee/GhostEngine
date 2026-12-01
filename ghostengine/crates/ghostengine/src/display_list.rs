@@ -6345,6 +6345,35 @@ mod tests {
     use crate::{Color, Framebuffer, Point, Rect, StrokeStyle, Transform2D};
 
     #[test]
+    fn borrowed_command_replay_matches_display_list_replay() {
+        let mut list = DisplayList::new();
+        list.fill_rect(Rect::new(1, 1, 4, 3), Color::RED);
+        list.fill_rect(Rect::new(3, 2, 3, 3), Color::BLUE);
+
+        let mut regular_target = Framebuffer::new(8, 8, Color::BLACK).unwrap();
+        let regular_stats = list.replay(&mut regular_target);
+
+        let mut borrowed_target = Framebuffer::new(8, 8, Color::BLACK).unwrap();
+        let mut texture_scratch = super::TextureDrawScratch::default();
+        let mut stroke_scratch = super::StrokeScratch::default();
+        let borrowed_stats = DisplayList::replay_commands_with_workspaces(
+            &list.commands,
+            &mut borrowed_target,
+            &mut texture_scratch,
+            &mut stroke_scratch,
+        );
+
+        assert_eq!(regular_stats, borrowed_stats);
+        for (x, y) in [(0, 0), (1, 1), (3, 2), (6, 4), (7, 7)] {
+            assert_eq!(
+                regular_target.get_pixel(x, y),
+                borrowed_target.get_pixel(x, y),
+                "borrowed replay differs at ({x}, {y})",
+            );
+        }
+    }
+
+    #[test]
     fn fallible_rect_and_texture_recording_preserves_order_and_rejects_invalid_regions() {
         use crate::{Texture, TextureFilter};
         use std::sync::Arc;
