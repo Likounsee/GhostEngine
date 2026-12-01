@@ -788,6 +788,22 @@ fn next_gpu_buffer_capacity(
     Ok(capacity)
 }
 
+/// Packs immutable texture pixels into the reusable tightly packed RGBA staging buffer.
+fn pack_texture_upload_pixels(
+    pixels: &[crate::Color],
+    staging: &mut Vec<u8>,
+    requested_bytes: usize,
+) {
+    debug_assert_eq!(pixels.len().checked_mul(4), Some(requested_bytes));
+    staging.resize(requested_bytes, 0);
+    for (pixel, rgba) in pixels.iter().zip(staging.chunks_exact_mut(4)) {
+        rgba[0] = pixel.r;
+        rgba[1] = pixel.g;
+        rgba[2] = pixel.b;
+        rgba[3] = pixel.a;
+    }
+}
+
 fn texture_upload_layout(width: u32, height: u32) -> Result<(u64, u32, usize), GpuRenderError> {
     let bytes_per_row = width
         .checked_mul(4)
@@ -2515,12 +2531,13 @@ struct VertexOutput {
                 usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
                 view_formats: &[],
             });
-            // Keep the staging allocation across cache misses. Loading a scene
-            // with many textures reuses this buffer after its first large upload.
-            for pixel in texture.pixels() {
-                self.texture_upload_staging
-                    .extend_from_slice(&[pixel.r, pixel.g, pixel.b, pixel.a]);
-            }
+            // Keep the staging allocation across cache misses. Resize once,
+            // then write tightly packed RGBA rows without per-pixel Vec growth.
+            pack_texture_upload_pixels(
+                texture.pixels(),
+                &mut self.texture_upload_staging,
+                requested_bytes,
+            );
             self.context._queue.write_texture(
                 wgpu::TexelCopyTextureInfo {
                     texture: &gpu_texture,
@@ -3356,6 +3373,41 @@ mod tests {
         assert_eq!(next_gpu_buffer_capacity(256, 257, 4096).unwrap(), 512);
         assert_eq!(next_gpu_buffer_capacity(256, 513, 600).unwrap(), 600);
         assert!(next_gpu_buffer_capacity(256, 601, 600).is_err());
+    }
+
+    #[test]
+    fn texture_upload_packing_writes_exact_row_major_rgba_bytes() {
+        use super::pack_texture_upload_pixels;
+        use crate::Color;
+
+        let pixels = [
+            Color::rgba(1, 2, 3, 4),
+            Color::rgba(5, 6, 7, 8),
+            Color::rgba(9, 10, 11, 12),
+        ];
+        let mut staging = vec![255; 32];
+
+        pack_texture_upload_pixels(&pixels, &mut staging, 12);
+
+        assert_eq!(
+            staging,
+            [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+        );
+    }
+
+    #[test]
+    fn texture_upload_packing_reuses_capacity_when_next_texture_is_smaller() {
+        use super::pack_texture_upload_pixels;
+        use crate::Color;
+
+        let mut staging = Vec::with_capacity(64);
+        pack_texture_upload_pixels(&[Color::rgba(10, 20, 30, 40); 8], &mut staging, 32);
+        let capacity = staging.capacity();
+
+        pack_texture_upload_pixels(&[Color::rgba(1, 2, 3, 4); 2], &mut staging, 8);
+
+        assert_eq!(staging, [1, 2, 3, 4, 1, 2, 3, 4]);
+        assert_eq!(staging.capacity(), capacity);
     }
 
     #[test]
