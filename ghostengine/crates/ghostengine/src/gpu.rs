@@ -1637,7 +1637,6 @@ struct VertexOutput {
     pub fn trim_display_list_cpu_workspace_to_budget(&mut self, budget_bytes: usize) -> usize {
         let released = trim_display_list_cpu_workspace(
             &mut self.display_list_text_layer,
-            &mut self.display_list_text_layer_dirty_bounds,
             &mut self.display_list_text_texture_scratch,
             &mut self.display_list_text_stroke_scratch,
             budget_bytes,
@@ -1674,6 +1673,7 @@ struct VertexOutput {
             &mut self.tessellation_scratch,
             &mut self.display_list_antialias_scratch,
             &mut self.display_list_text_layer,
+            &mut self.display_list_text_layer_dirty_bounds,
             &mut self.display_list_text_texture_scratch,
             &mut self.display_list_text_stroke_scratch,
         );
