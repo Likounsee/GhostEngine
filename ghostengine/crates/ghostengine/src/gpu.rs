@@ -4448,13 +4448,7 @@ mod tests {
                 4,
                 4,
                 (0..16)
-                    .map(|index| {
-                        crate::Color::rgb(
-                            17 + index * 11,
-                            29 + index * 7,
-                            43 + index * 5,
-                        )
-                    })
+                    .map(|index| crate::Color::rgb(17 + index * 11, 29 + index * 7, 43 + index * 5))
                     .collect(),
             )
             .expect("create affine texture parity fixture"),
@@ -4462,10 +4456,7 @@ mod tests {
         let center = crate::Vector::new(4.0, 4.0);
         let cases = [
             (
-                crate::Transform2D::around(
-                    center,
-                    crate::Transform2D::rotation(0.31),
-                ),
+                crate::Transform2D::around(center, crate::Transform2D::rotation(0.31)),
                 "rotated texture",
             ),
             (
@@ -4524,11 +4515,7 @@ mod tests {
                         );
                     }
                     crate::texture::TextureFilter::Bilinear => {
-                        assert_bilinear_rgba_matches_cpu(
-                            &gpu_rgba,
-                            &cpu_rgba,
-                            label,
-                        );
+                        assert_bilinear_rgba_matches_cpu(&gpu_rgba, &cpu_rgba, label);
                     }
                 }
             }
