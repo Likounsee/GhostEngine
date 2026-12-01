@@ -1941,6 +1941,18 @@ impl DisplayList {
     #[cfg(feature = "gpu-wgpu")]
     #[allow(clippy::too_many_arguments)]
     #[rustfmt::skip]
+    /// Whether a target-wide multisample pass preserves commands that explicitly
+    /// disable antialiasing. A single-sample pass keeps those commands' pixel
+    /// coverage unchanged; AA commands then use their established CPU coverage
+    /// fallback instead of silently inheriting target-wide MSAA.
+    #[cfg(feature = "gpu-wgpu")]
+    pub(crate) fn gpu_multisampling_is_semantically_safe(&self) -> bool {
+        self.commands.iter().all(|command| match command {
+            Command::Line { antialias, .. } | Command::StrokePath { antialias, .. } => *antialias,
+            _ => true,
+        })
+    }
+
     pub(crate) fn gpu_mixed_batches_into(
         &self,
         width: u32,
@@ -6307,6 +6319,32 @@ mod tests {
     #[cfg(feature = "gpu-wgpu")]
     use crate::Path;
     use crate::{Color, Framebuffer, Point, Rect, StrokeStyle, Transform2D};
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
+    fn target_wide_msaa_is_disabled_when_a_command_explicitly_requests_no_aa() {
+        use super::{Command, PathFillRule};
+        let mut list = DisplayList::new();
+        assert!(list.gpu_multisampling_is_semantically_safe());
+
+        list.commands.push(Command::Line {
+            start: Point::new(1, 1),
+            end: Point::new(8, 1),
+            color: Color::WHITE,
+            antialias: false,
+            clip: Rect::new(0, 0, 16, 16),
+        });
+        assert!(!list.gpu_multisampling_is_semantically_safe());
+
+        list.commands.pop();
+        list.commands.push(Command::FillPath {
+            geometry: Path::new().flatten(0.25).unwrap(),
+            color: Color::WHITE,
+            fill_rule: PathFillRule::EvenOddAntialiased,
+            clip: Rect::new(0, 0, 16, 16),
+        });
+        assert!(list.gpu_multisampling_is_semantically_safe());
+    }
 
     #[test]
     fn fallible_rect_and_texture_recording_preserves_order_and_rejects_invalid_regions() {
