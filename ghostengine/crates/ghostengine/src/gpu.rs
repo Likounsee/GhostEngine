@@ -715,6 +715,23 @@ fn validate_display_list_batches(
 const GPU_MSAA_SAMPLE_COUNT: u32 = 4;
 const GPU_MSAA_FALLBACK_SAMPLE_COUNT: u32 = 2;
 
+/// Controls how antialiased display-list commands are rasterized by the GPU target.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum GpuAntialiasingMode {
+    /// Use the highest supported target-wide MSAA mode (4x, 2x, or 1x).
+    ///
+    /// MSAA affects every GPU primitive in a submission, including commands
+    /// that did not request antialiasing.
+    #[default]
+    Multisample,
+    /// Disable target-wide MSAA and preserve antialiased commands through the
+    /// existing CPU coverage path before uploading their result to the GPU.
+    ///
+    /// This avoids implicitly antialiasing commands that explicitly requested
+    /// hard edges, at the cost of CPU work for antialiased paths and strokes.
+    CpuCoverage,
+}
+
 fn gpu_device_limits(adapter_limits: &wgpu::Limits) -> wgpu::Limits {
     wgpu::Limits::downlevel_defaults()
         .using_resolution(adapter_limits.clone())
@@ -731,6 +748,16 @@ fn select_msaa_sample_count(flags: wgpu::TextureFormatFeatureFlags) -> u32 {
         GPU_MSAA_FALLBACK_SAMPLE_COUNT
     } else {
         1
+    }
+}
+
+fn select_msaa_sample_count_for_mode(
+    flags: wgpu::TextureFormatFeatureFlags,
+    mode: GpuAntialiasingMode,
+) -> u32 {
+    match mode {
+        GpuAntialiasingMode::Multisample => select_msaa_sample_count(flags),
+        GpuAntialiasingMode::CpuCoverage => 1,
     }
 }
 
@@ -995,9 +1022,26 @@ pub struct GpuOffscreenTarget<'a> {
 }
 
 impl<'a> GpuOffscreenTarget<'a> {
-    /// Creates an off-screen target and its solid-rectangle pipeline.
-    #[rustfmt::skip]
+    /// Creates an off-screen target using the default target-wide MSAA mode.
+    ///
+    /// Use the explicit antialiasing constructor with CpuCoverage when commands
+    /// that did not request antialiasing must retain hard edges.
     pub fn new(context: &'a GpuContext, width: u32, height: u32) -> Result<Self, GpuRenderError> {
+        Self::new_with_antialiasing(context, width, height, GpuAntialiasingMode::Multisample)
+    }
+
+    /// Creates an off-screen target with an explicit antialiasing policy.
+    ///
+    /// Multisample applies MSAA to the whole target and therefore also affects
+    /// commands that did not request antialiasing. CpuCoverage disables MSAA;
+    /// antialiased path/stroke commands use GhostEngine's CPU coverage fallback.
+    #[rustfmt::skip]
+    pub fn new_with_antialiasing(
+        context: &'a GpuContext,
+        width: u32,
+        height: u32,
+        antialiasing: GpuAntialiasingMode,
+    ) -> Result<Self, GpuRenderError> {
         validate_target_dimensions(
             width,
             height,
@@ -1019,11 +1063,12 @@ impl<'a> GpuOffscreenTarget<'a> {
             view_formats: &[],
         });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let sample_count = select_msaa_sample_count(
+        let sample_count = select_msaa_sample_count_for_mode(
             context
                 ._adapter
                 .get_texture_format_features(wgpu::TextureFormat::Rgba8Unorm)
                 .flags,
+            antialiasing,
         );
         let multisample_attachment =
             create_multisample_attachment(context, width, height, sample_count);
@@ -3402,7 +3447,8 @@ struct VertexOutput {
 mod tests {
     use super::{
         gpu_device_limits, next_gpu_buffer_capacity, select_msaa_sample_count,
-        validate_display_list_batches, viewport_uniform_bytes, GpuColor, GpuDisplayListBatch,
+        select_msaa_sample_count_for_mode, validate_display_list_batches,
+        viewport_uniform_bytes, GpuAntialiasingMode, GpuColor, GpuDisplayListBatch,
         GpuFrameStats, GpuRect,
     };
 
@@ -3489,6 +3535,28 @@ mod tests {
         assert_eq!(select_msaa_sample_count(Flags::MULTISAMPLE_X2), 1);
         assert_eq!(select_msaa_sample_count(resolve), 1);
         assert_eq!(select_msaa_sample_count(Flags::empty()), 1);
+    }
+
+    #[test]
+    fn cpu_coverage_mode_disables_target_wide_multisampling() {
+        use wgpu::TextureFormatFeatureFlags as Flags;
+
+        let flags = Flags::MULTISAMPLE_X4 | Flags::MULTISAMPLE_X2 | Flags::MULTISAMPLE_RESOLVE;
+        assert_eq!(
+            select_msaa_sample_count_for_mode(flags, GpuAntialiasingMode::Multisample),
+            4
+        );
+        assert_eq!(
+            select_msaa_sample_count_for_mode(flags, GpuAntialiasingMode::CpuCoverage),
+            1
+        );
+        assert_eq!(
+            select_msaa_sample_count_for_mode(
+                Flags::empty(),
+                GpuAntialiasingMode::CpuCoverage
+            ),
+            1
+        );
     }
 
     #[test]
