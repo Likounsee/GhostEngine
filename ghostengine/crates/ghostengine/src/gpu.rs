@@ -2422,7 +2422,8 @@ struct VertexOutput {
                 self.ensure_texture_cached(&draw.texture)?;
                 for vertex in &draw.vertices[..usize::from(draw.vertex_count)] {
                     for value in vertex {
-                        self.texture_vertex_staging.extend_from_slice(&value.to_ne_bytes());
+                        self.texture_vertex_staging
+                    .extend_from_slice(&value.to_ne_bytes());
                     }
                 }
             }
