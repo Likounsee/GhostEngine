@@ -402,8 +402,8 @@ pub(crate) fn build_nine_slice_regions(
 
 /// Submission statistics for the most recently completed GPU display-list frame.
 ///
-/// Byte counters describe uploads to the display-list geometry/gradient buffers;
-/// they exclude texture-cache population and command-buffer internals.
+/// Byte counters separate display-list geometry/gradient uploads from texture-cache
+/// pixel uploads. They exclude command-buffer internals and GPU-side allocation overhead.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct GpuFrameStats {
     /// Number of rectangle instances translated for the frame.
@@ -420,13 +420,14 @@ pub struct GpuFrameStats {
     pub vertex_upload_bytes: u64,
     /// Bytes uploaded to the persistent gradient lookup storage buffer this frame.
     pub gradient_lookup_upload_bytes: u64,
-    /// Texture pixel bytes uploaded for cache misses while preparing this frame.
+    /// Raw RGBA8 pixel bytes uploaded for texture-cache misses this frame.
+    /// This excludes row padding and GPU resource allocation overhead.
     pub texture_cache_upload_bytes: u64,
-    /// Number of sampled-texture cache hits while preparing this frame.
+    /// Number of texture draw requests that reused an already cached resource.
     pub texture_cache_hits: u64,
-    /// Number of sampled-texture cache misses uploaded while preparing this frame.
+    /// Number of new GPU texture resources populated from CPU pixels this frame.
     pub texture_cache_misses: u64,
-    /// Number of resident texture resources evicted while preparing this frame.
+    /// Number of cached GPU texture resources evicted during frame preparation/submission.
     pub texture_cache_evictions: u64,
     /// Number of GPU buffers recreated to grow their capacity this frame.
     pub buffer_reallocations: u64,
@@ -1443,8 +1444,8 @@ struct VertexOutput {
 
     /// Returns statistics from the most recently completed display-list submission.
     ///
-    /// The counters are useful for profiling upload volume and batching behavior;
-    /// they are not a GPU timing measurement and do not include texture-cache uploads.
+    /// The counters are useful for profiling upload volume, cache behavior and
+    /// batching. They are submission accounting, not GPU timing measurements.
     #[must_use]
     pub fn last_display_list_stats(&self) -> GpuFrameStats {
         self.last_display_list_stats
