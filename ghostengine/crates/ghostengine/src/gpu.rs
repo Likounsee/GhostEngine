@@ -821,37 +821,64 @@ fn viewport_uniform_bytes(width: u32, height: u32) -> [u8; 16] {
 
 fn display_list_cpu_workspace_bytes(
     layer: Option<&crate::Framebuffer>,
+    retained_text_texture: Option<&Arc<crate::Texture>>,
     texture_scratch: &crate::texture::TextureDrawScratch,
     stroke_scratch: &crate::stroke::StrokeScratch,
 ) -> usize {
+    let retained_texture_bytes = retained_text_texture.map_or(0, |texture| {
+        texture
+            .pixels()
+            .len()
+            .saturating_mul(core::mem::size_of::<crate::Color>())
+    });
     layer
         .map_or(0, crate::Framebuffer::allocated_bytes)
+        .saturating_add(retained_texture_bytes)
         .saturating_add(texture_scratch.allocated_bytes())
         .saturating_add(stroke_scratch.allocated_bytes())
 }
 
 fn trim_display_list_cpu_workspace(
     layer: &mut Option<crate::Framebuffer>,
+    retained_text_texture: &mut Option<Arc<crate::Texture>>,
     texture_scratch: &mut crate::texture::TextureDrawScratch,
     stroke_scratch: &mut crate::stroke::StrokeScratch,
     budget_bytes: usize,
 ) -> usize {
-    let before = display_list_cpu_workspace_bytes(layer.as_ref(), texture_scratch, stroke_scratch);
+    let before = display_list_cpu_workspace_bytes(
+        layer.as_ref(),
+        retained_text_texture.as_ref(),
+        texture_scratch,
+        stroke_scratch,
+    );
+    let mut remaining_budget = budget_bytes;
+    let retained_texture_bytes = retained_text_texture.as_ref().map_or(0, |texture| {
+        texture
+            .pixels()
+            .len()
+            .saturating_mul(core::mem::size_of::<crate::Color>())
+    });
+    if retained_texture_bytes > remaining_budget {
+        *retained_text_texture = None;
+    } else {
+        remaining_budget -= retained_texture_bytes;
+    }
     if layer
         .as_ref()
-        .is_some_and(|framebuffer| framebuffer.allocated_bytes() > budget_bytes)
+        .is_some_and(|framebuffer| framebuffer.allocated_bytes() > remaining_budget)
     {
         *layer = None;
     }
     let layer_bytes = layer
         .as_ref()
         .map_or(0, crate::Framebuffer::allocated_bytes);
-    let texture_budget = budget_bytes.saturating_sub(layer_bytes);
-    texture_scratch.trim_to_budget(texture_budget);
-    let remaining_budget = texture_budget.saturating_sub(texture_scratch.allocated_bytes());
+    remaining_budget = remaining_budget.saturating_sub(layer_bytes);
+    texture_scratch.trim_to_budget(remaining_budget);
+    remaining_budget = remaining_budget.saturating_sub(texture_scratch.allocated_bytes());
     stroke_scratch.trim_to_budget(remaining_budget);
     before.saturating_sub(display_list_cpu_workspace_bytes(
         layer.as_ref(),
+        retained_text_texture.as_ref(),
         texture_scratch,
         stroke_scratch,
     ))
@@ -1593,6 +1620,7 @@ struct VertexOutput {
     pub fn display_list_cpu_workspace_bytes(&self) -> usize {
         display_list_cpu_workspace_bytes(
             self.display_list_text_layer.as_ref(),
+            self.display_list_text_texture.as_ref(),
             &self.display_list_text_texture_scratch,
             &self.display_list_text_stroke_scratch,
         )
@@ -1641,6 +1669,7 @@ struct VertexOutput {
     pub fn trim_display_list_cpu_workspace_to_budget(&mut self, budget_bytes: usize) -> usize {
         let released = trim_display_list_cpu_workspace(
             &mut self.display_list_text_layer,
+            &mut self.display_list_text_texture,
             &mut self.display_list_text_texture_scratch,
             &mut self.display_list_text_stroke_scratch,
             budget_bytes,
@@ -3788,18 +3817,25 @@ mod nine_slice_geometry_tests {
 mod display_list_workspace_tests {
     use super::{display_list_cpu_workspace_bytes, trim_display_list_cpu_workspace};
     use crate::{stroke::StrokeScratch, texture::TextureDrawScratch, Color, Framebuffer};
+    use std::sync::Arc;
 
     #[test]
     fn text_workspace_budget_drops_oversized_framebuffer_and_reports_released_bytes() {
         let mut layer = Some(Framebuffer::new(4, 4, Color::TRANSPARENT).unwrap());
+        let mut retained_text_texture = None;
         let mut texture_scratch = TextureDrawScratch::default();
         let mut stroke_scratch = StrokeScratch::default();
-        let before =
-            display_list_cpu_workspace_bytes(layer.as_ref(), &texture_scratch, &stroke_scratch);
+        let before = display_list_cpu_workspace_bytes(
+            layer.as_ref(),
+            retained_text_texture.as_ref(),
+            &texture_scratch,
+            &stroke_scratch,
+        );
         assert_eq!(before, 4 * 4 * core::mem::size_of::<Color>());
 
         let released = trim_display_list_cpu_workspace(
             &mut layer,
+            &mut retained_text_texture,
             &mut texture_scratch,
             &mut stroke_scratch,
             before - 1,
@@ -3808,7 +3844,12 @@ mod display_list_workspace_tests {
         assert!(layer.is_none());
         assert_eq!(released, before);
         assert_eq!(
-            display_list_cpu_workspace_bytes(layer.as_ref(), &texture_scratch, &stroke_scratch,),
+            display_list_cpu_workspace_bytes(
+                layer.as_ref(),
+                retained_text_texture.as_ref(),
+                &texture_scratch,
+                &stroke_scratch,
+            ),
             0,
         );
     }
@@ -3816,13 +3857,19 @@ mod display_list_workspace_tests {
     #[test]
     fn text_workspace_budget_preserves_framebuffer_that_fits() {
         let mut layer = Some(Framebuffer::new(2, 2, Color::TRANSPARENT).unwrap());
+        let mut retained_text_texture = None;
         let mut texture_scratch = TextureDrawScratch::default();
         let mut stroke_scratch = StrokeScratch::default();
-        let before =
-            display_list_cpu_workspace_bytes(layer.as_ref(), &texture_scratch, &stroke_scratch);
+        let before = display_list_cpu_workspace_bytes(
+            layer.as_ref(),
+            retained_text_texture.as_ref(),
+            &texture_scratch,
+            &stroke_scratch,
+        );
 
         let released = trim_display_list_cpu_workspace(
             &mut layer,
+            &mut retained_text_texture,
             &mut texture_scratch,
             &mut stroke_scratch,
             before,
@@ -3831,8 +3878,40 @@ mod display_list_workspace_tests {
         assert!(layer.is_some());
         assert_eq!(released, 0);
         assert_eq!(
-            display_list_cpu_workspace_bytes(layer.as_ref(), &texture_scratch, &stroke_scratch,),
+            display_list_cpu_workspace_bytes(
+                layer.as_ref(),
+                retained_text_texture.as_ref(),
+                &texture_scratch,
+                &stroke_scratch,
+            ),
             before,
         );
+    }
+
+    #[test]
+    fn text_workspace_budget_accounts_for_retained_gpu_upload_texture() {
+        let mut layer = None;
+        let mut retained_text_texture = Some(Arc::new(
+            crate::Texture::new(2, 2, vec![Color::WHITE; 4]).unwrap(),
+        ));
+        let mut texture_scratch = TextureDrawScratch::default();
+        let mut stroke_scratch = StrokeScratch::default();
+        let before = display_list_cpu_workspace_bytes(
+            layer.as_ref(),
+            retained_text_texture.as_ref(),
+            &texture_scratch,
+            &stroke_scratch,
+        );
+        assert_eq!(before, 4 * core::mem::size_of::<Color>());
+
+        let released = trim_display_list_cpu_workspace(
+            &mut layer,
+            &mut retained_text_texture,
+            &mut texture_scratch,
+            &mut stroke_scratch,
+            before - 1,
+        );
+        assert!(retained_text_texture.is_none());
+        assert_eq!(released, before);
     }
 }
