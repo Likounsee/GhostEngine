@@ -3843,6 +3843,45 @@ mod tests {
     }
 
     #[test]
+    fn bilinear_sampling_bounds_collapse_single_texel_axes_and_nearest_stays_unclamped() {
+        let cases = [
+            (2.0, 3.0, 1.0, 1.0, [2.5 / 8.0, 3.5 / 8.0, 2.5 / 8.0, 3.5 / 8.0]),
+            (1.0, 2.0, 1.0, 4.0, [1.5 / 8.0, 2.5 / 8.0, 1.5 / 8.0, 5.5 / 8.0]),
+            (2.0, 1.0, 4.0, 1.0, [2.5 / 8.0, 1.5 / 8.0, 5.5 / 8.0, 1.5 / 8.0]),
+        ];
+
+        for (source_x, source_y, source_width, source_height, expected) in cases {
+            assert_eq!(
+                texture_sampling_bounds(
+                    source_x,
+                    source_y,
+                    source_width,
+                    source_height,
+                    8.0,
+                    8.0,
+                    crate::texture::TextureFilter::Bilinear,
+                ),
+                expected,
+                "single-texel axes must clamp to their only texel center",
+            );
+        }
+
+        assert_eq!(
+            texture_sampling_bounds(
+                2.0,
+                3.0,
+                1.0,
+                1.0,
+                8.0,
+                8.0,
+                crate::texture::TextureFilter::Nearest,
+            ),
+            [0.0, 0.0, 1.0, 1.0],
+            "nearest sampling must retain its full-texture clamp bounds",
+        );
+    }
+
+    #[test]
     fn readback_returns_batched_and_clipped_rectangles_matching_cpu_pixels() {
         struct ThreadWake(std::thread::Thread);
 
@@ -4231,6 +4270,112 @@ mod tests {
             &nine_slice_cpu_rgba,
             "display-list bilinear nine-slice atlas",
         );
+
+        // One-texel-wide/high atlas regions must clamp independently on each
+        // axis. Run both filters to guard the existing nearest behavior too.
+        let narrow_texture = crate::Texture::new(
+            3,
+            3,
+            vec![
+                crate::Color::rgb(17, 31, 47),
+                crate::Color::rgb(211, 23, 41),
+                crate::Color::rgb(29, 223, 53),
+                crate::Color::rgb(43, 59, 227),
+                crate::Color::rgb(239, 197, 19),
+                crate::Color::rgb(13, 191, 211),
+                crate::Color::rgb(199, 37, 173),
+                crate::Color::rgb(71, 229, 97),
+                crate::Color::rgb(233, 83, 31),
+            ],
+        )
+        .expect("create narrow atlas fixture");
+        let narrow_cases = [
+            (
+                crate::Rect::new(1, 1, 1, 1),
+                crate::Rect::new(1, 1, 5, 3),
+                crate::Rect::new(2, 1, 3, 3),
+            ),
+            (
+                crate::Rect::new(1, 0, 1, 3),
+                crate::Rect::new(1, 1, 5, 3),
+                crate::Rect::new(2, 1, 3, 3),
+            ),
+            (
+                crate::Rect::new(0, 1, 3, 1),
+                crate::Rect::new(1, 1, 5, 3),
+                crate::Rect::new(2, 1, 3, 3),
+            ),
+        ];
+        for filter in [
+            crate::texture::TextureFilter::Bilinear,
+            crate::texture::TextureFilter::Nearest,
+        ] {
+            for (source, destination, clip) in narrow_cases {
+                let mut narrow_gpu = GpuOffscreenTarget::new_with_antialiasing(
+                    &context,
+                    width,
+                    height,
+                    GpuAntialiasingMode::CpuCoverage,
+                )
+                .expect("create narrow atlas GPU target");
+                narrow_gpu
+                    .render_texture_region_clipped(
+                        &narrow_texture,
+                        source,
+                        GpuRect::new(
+                            destination.x as f32,
+                            destination.y as f32,
+                            destination.width as f32,
+                            destination.height as f32,
+                        ),
+                        GpuRect::new(
+                            clip.x as f32,
+                            clip.y as f32,
+                            clip.width as f32,
+                            clip.height as f32,
+                        ),
+                        filter,
+                        Some(GpuColor::from(clear)),
+                    )
+                    .expect("render narrow atlas region");
+                let narrow_gpu_pixels = narrow_gpu
+                    .read_pixels()
+                    .expect("read narrow atlas GPU pixels");
+
+                let mut narrow_cpu =
+                    crate::Framebuffer::new(width, height, clear).expect("create narrow CPU target");
+                crate::texture::draw_texture_region_clipped(
+                    &mut narrow_cpu,
+                    &narrow_texture,
+                    source,
+                    destination,
+                    filter,
+                    clip,
+                );
+                let narrow_cpu_rgba: Vec<u8> = narrow_cpu
+                    .pixels()
+                    .iter()
+                    .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
+                    .collect();
+
+                match filter {
+                    crate::texture::TextureFilter::Bilinear => {
+                        assert_bilinear_rgba_matches_cpu(
+                            &narrow_gpu_pixels,
+                            &narrow_cpu_rgba,
+                            "single-texel-axis bilinear atlas region",
+                        );
+                    }
+                    crate::texture::TextureFilter::Nearest => {
+                        assert_eq!(
+                            narrow_gpu_pixels,
+                            narrow_cpu_rgba,
+                            "nearest narrow atlas region must remain pixel-identical to CPU",
+                        );
+                    }
+                }
+            }
+        }
     }
 
     #[test]
