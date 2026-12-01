@@ -162,9 +162,10 @@ pub struct GpuRect {
 
 /// Returns source-space UV coordinates at the destination rectangle's edges.
 ///
-/// Nearest sampling follows the CPU renderer's floor(offset * source /
-/// destination) rule. Bilinear sampling uses texel-center coordinates and
-/// clamps to the selected source region to prevent atlas bleeding.
+/// Nearest sampling follows the CPU renderer's pixel-center mapping:
+/// floor((destination_offset + 0.5) * source_extent / destination_extent).
+/// Bilinear sampling uses texel-center coordinates and clamps to the selected
+/// source region to prevent atlas bleeding.
 #[inline]
 fn texture_sampling_edges(
     source_start: f32,
@@ -173,13 +174,10 @@ fn texture_sampling_edges(
     filter: crate::texture::TextureFilter,
 ) -> [f32; 2] {
     match filter {
-        crate::texture::TextureFilter::Nearest => {
-            let step = source_extent / destination_extent;
-            [
-                source_start - 0.5 * step,
-                source_start + source_extent - 0.5 * step,
-            ]
-        }
+        crate::texture::TextureFilter::Nearest => [
+            source_start,
+            source_start + source_extent,
+        ]
         crate::texture::TextureFilter::Bilinear => {
             let source_end = source_start + source_extent;
             [
@@ -2868,8 +2866,8 @@ struct VertexOutput {
         };
 
         // Keep the CPU and GPU sampling conventions aligned. Nearest UVs
-        // describe source coordinates at destination edges, offset by half a
-        // source step so each fragment center maps to floor(offset * scale).
+        // interpolate across the source region's exact edges, so fragment
+        // centers reproduce the CPU renderer's pixel-center sampling rule.
         // Bilinear UVs remain clamped to source texel centers to isolate atlases.
         let texture_width = texture.width() as f32;
         let texture_height = texture.height() as f32;
@@ -3719,7 +3717,7 @@ mod tests {
     };
 
     #[test]
-    fn nearest_texture_uv_edges_match_cpu_floor_mapping_for_upscale_and_downscale() {
+    fn nearest_texture_uv_edges_match_cpu_pixel_center_mapping() {
         for (source_start, source_extent, destination_extent) in
             [(3.0, 2.0, 5.0), (2.0, 7.0, 3.0), (1.0, 1.0, 4.0)]
         {
@@ -3735,7 +3733,7 @@ mod tests {
                 let interpolated = left + (right - left) * t + 1.0e-6;
                 let gpu_texel = interpolated.floor() as u32;
                 let cpu_texel =
-                    source_start as u32 + (destination_offset as f32 * step).floor() as u32;
+                    (source_start + (destination_offset as f32 + 0.5) * step).floor() as u32;
                 assert_eq!(
                     gpu_texel, cpu_texel,
                     "source={source_start}+{source_extent}, destination={destination_extent}, offset={destination_offset}"
