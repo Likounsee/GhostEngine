@@ -10,11 +10,11 @@ This document separates source-code implementation from runtime validation. The 
 |---|---:|---:|---:|
 | Backend foundation, adapter/device setup and off-screen target | 15% | 80% | 12.0 points |
 | Native GPU coverage of 2D commands and geometry | 25% | 67% | 16.75 points |
-| Resource reuse, staging and CPU/GPU transfer efficiency | 15% | 57% | 8.55 points |
+| Resource reuse, staging and CPU/GPU transfer efficiency | 15% | 58% | 8.70 points |
 | Presentation, resize lifecycle and device-loss recovery | 15% | 10% | 1.5 points |
 | Correctness tests, pixel parity and CI validation | 15% | 21% | 3.15 points |
 | Physical-device compatibility and repeatable benchmarks | 15% | 0% | 0.0 points |
-| **Total** | **100%** |  | **41.95 points ≈ 42%** |
+| **Total** | **100%** |  | **42.10 points ≈ 42%** |
 
 The workstream scores are engineering judgements from the implementation inventory below. They are not percentages of functions or lines of code. The estimate should move only when code, automated test results or hardware evidence closes one of the listed gaps. In particular, no speedup is implied by the 42% figure.
 
@@ -60,6 +60,10 @@ In particular:
 ## Glyph-cache eviction complexity
 
 The per-font character and shaped-glyph caches maintain a timestamp-ordered index alongside their key lookup table. Cache hits update that index and budget-driven evictions remove the oldest entry without scanning the full hash table. This changes victim selection from an O(n) scan per eviction to O(log n) ordered-index maintenance while preserving the existing LRU policy, byte budgets, cache counters and zero-budget behavior. The index is rebuilt when the monotonic timestamp counter wraps; the existing wraparound regression test also checks the eviction order.
+
+## Cache eviction behavior
+
+Both the per-font glyph caches and the GPU texture cache now maintain timestamp-ordered LRU indexes. Hits update recency without scanning the full cache, and budget-driven eviction removes the oldest entry from the ordered index. This replaces repeated linear scans/queue rewrites with logarithmic index operations while preserving cache budgets and eviction order. The glyph-cache index also rebuilds safely at timestamp wrap; focused unit tests cover both LRU indexes, budget trimming and wraparound. These are source-level optimizations; their end-to-end benefit still requires workload benchmarks.
 
 ## Remaining work, in priority order
 
