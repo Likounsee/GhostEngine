@@ -9804,7 +9804,7 @@ mod tests {
 
     #[cfg(feature = "gpu-wgpu")]
     #[test]
-    fn gpu_texture_transform_classifier_accepts_axis_scales_and_rejects_shear_rotation() {
+    fn gpu_texture_axis_aligned_fast_path_accepts_scales_and_rejects_affine_meshes() {
         let destination = Rect::new(2, 3, 5, 7);
         let scaled = Transform2D::translation(4.0, 6.0)
             .then(Transform2D::scale(2.0, 3.0));
