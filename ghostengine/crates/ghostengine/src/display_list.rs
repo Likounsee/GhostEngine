@@ -9978,6 +9978,47 @@ mod tests {
 
     #[cfg(feature = "gpu-wgpu")]
     #[test]
+    fn gpu_translation_clips_rotated_texture_mesh_and_interpolates_uvs() {
+        use crate::{Texture, TextureFilter};
+
+        let mut list = DisplayList::new();
+        list.push_clip(Rect::new(10, 10, 3, 3));
+        assert!(list.push_transform(Transform2D::rotation(0.5)));
+        assert!(list.push_transform(Transform2D::translation(8.0, 8.0)));
+        list.draw_texture(
+            Texture::new(4, 4, vec![Color::WHITE; 16]).unwrap(),
+            Rect::new(1, 1, 6, 4),
+            TextureFilter::Bilinear,
+        );
+        assert!(list.pop_transform());
+        assert!(list.pop_transform());
+
+        let mut rectangles = Vec::new();
+        let mut triangles = Vec::new();
+        let mut textures = Vec::new();
+        let mut gradients = Vec::new();
+        let mut batches = Vec::new();
+        let mut tessellation_scratch = crate::gpu_tessellation::TessellationScratch::default();
+        let mut antialias_scratch = super::GpuAntialiasScratch::default();
+        list.gpu_mixed_batches_into(
+            20, 20, false, &mut rectangles, &mut triangles, &mut textures,
+            &mut gradients, &mut batches, &mut tessellation_scratch, &mut antialias_scratch,
+        ).unwrap();
+
+        assert_eq!(textures.len(), 1);
+        assert!(textures[0].vertex_count >= 6);
+        assert!(textures[0].vertex_count <= 18);
+        assert_eq!(textures[0].vertex_count % 3, 0);
+        for vertex in &textures[0].vertices[..usize::from(textures[0].vertex_count)] {
+            assert!((10.0..=13.0).contains(&vertex[0]));
+            assert!((10.0..=13.0).contains(&vertex[1]));
+            assert!(vertex[2].is_finite() && (0.0..=1.0).contains(&vertex[2]));
+            assert!(vertex[3].is_finite() && (0.0..=1.0).contains(&vertex[3]));
+        }
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
     fn gpu_translation_keeps_texture_rectangles_and_texture_layers_ordered() {
         use crate::gpu::GpuDisplayListBatch as Batch;
         use crate::{Texture, TextureFilter};
