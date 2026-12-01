@@ -6215,6 +6215,13 @@ pub(crate) struct GpuAntialiasScratch {
     stroke: StrokeScratch,
 }
 
+impl GpuAntialiasScratch {
+    /// Drops retained CPU coverage, geometry and scan-conversion scratch.
+    pub(crate) fn release(&mut self) {
+        *self = Self::default();
+    }
+}
+
 #[cfg(feature = "gpu-wgpu")]
 #[allow(clippy::too_many_arguments)]
 fn gpu_append_antialiased_path(
