@@ -18,6 +18,10 @@ This document separates source-code implementation from runtime validation. The 
 
 The workstream scores are engineering judgements from the implementation inventory below. They are not percentages of functions or lines of code. The estimate should move only when code, automated test results or hardware evidence closes one of the listed gaps. In particular, no speedup is implied by the 42% figure.
 
+### Off-screen pixel readback
+
+`GpuOffscreenTarget::read_pixels()` returns the resolved target as tightly packed, row-major RGBA8 bytes. The implementation copies the target into a MAP_READ staging buffer, pads each GPU copy row to `COPY_BYTES_PER_ROW_ALIGNMENT`, waits for the submitted copy, then strips row padding into the returned byte vector. This is a synchronous diagnostic/readback API: it stalls until the copy is complete and should not be used in a latency-sensitive frame loop. Pure layout tests cover narrow rows, aligned rows, padding, zero dimensions and arithmetic overflow; adapter-backed pixel verification is still outstanding.
+
 ### Runtime instrumentation
 
 The WGPU off-screen target now exposes `last_display_list_stats()` and `GpuFrameStats`. After a successful display-list submission, callers can inspect primitive counts, encoded draw-call count, geometry-buffer upload bytes, gradient-lookup upload bytes, texture pixel bytes uploaded on cache misses, texture-cache hits/misses/evictions and GPU buffer growth events. It also reports the logical CPU bytes retained by the reusable text fallback workspace after submission (a retained-memory snapshot, not per-frame allocation volume). Texture-cache upload bytes are tracked separately from vertex-buffer uploads. The values are submission accounting rather than GPU timing. This instrumentation provides a baseline for later profiling without changing rendering behavior.
@@ -73,7 +77,7 @@ Both the per-font glyph caches and the GPU texture cache now maintain timestamp-
 - [ ] Exercise alpha compositing and overlapping geometry, especially native stroke meshes where overdraw can change translucent results.
 - [ ] Implement device-loss detection/recovery or explicitly return a stable terminal backend error and document recreation requirements.
 - [x] Validate non-zero target dimensions against the device limit before target creation or resize.
-- [ ] Add adapter-backed resize/readback tests, minimized-window policy and target recreation coverage.
+- [ ] Add adapter-backed pixel readback/parity tests, minimized-window policy and target recreation coverage.
 - [ ] Define and test resource-cache retention/invalidation across target resize and device recreation.
 
 ### P1 — coverage
