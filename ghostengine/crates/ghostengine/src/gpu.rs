@@ -1713,7 +1713,8 @@ struct VertexOutput {
     /// peak-frame CPU allocations. GPU buffers and resource caches remain intact;
     /// the next render repopulates these vectors and may allocate again.
     /// Returns released vector capacity in bytes; allocator metadata and internal
-    /// tessellation/antialias scratch capacities are excluded from this estimate.
+    /// tessellation, antialias and text-sampling scratch capacities are excluded
+    /// from this estimate.
     pub fn release_display_list_staging(&mut self) -> usize {
         let mut released = 0_usize;
         released = released.saturating_add(release_vec_capacity(&mut self.gradient_vertex_staging));
@@ -1731,6 +1732,8 @@ struct VertexOutput {
         self.path_tessellation_scratch.release();
         self.tessellation_scratch.release();
         self.display_list_antialias_scratch.release();
+        self.display_list_text_texture_scratch.release();
+        self.display_list_text_stroke_scratch.release();
         released
     }
 
