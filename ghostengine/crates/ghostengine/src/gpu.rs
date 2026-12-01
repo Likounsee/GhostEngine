@@ -3845,9 +3845,27 @@ mod tests {
     #[test]
     fn bilinear_sampling_bounds_collapse_single_texel_axes_and_nearest_stays_unclamped() {
         let cases = [
-            (2.0, 3.0, 1.0, 1.0, [2.5 / 8.0, 3.5 / 8.0, 2.5 / 8.0, 3.5 / 8.0]),
-            (1.0, 2.0, 1.0, 4.0, [1.5 / 8.0, 2.5 / 8.0, 1.5 / 8.0, 5.5 / 8.0]),
-            (2.0, 1.0, 4.0, 1.0, [2.5 / 8.0, 1.5 / 8.0, 5.5 / 8.0, 1.5 / 8.0]),
+            (
+                2.0,
+                3.0,
+                1.0,
+                1.0,
+                [2.5 / 8.0, 3.5 / 8.0, 2.5 / 8.0, 3.5 / 8.0],
+            ),
+            (
+                1.0,
+                2.0,
+                1.0,
+                4.0,
+                [1.5 / 8.0, 2.5 / 8.0, 1.5 / 8.0, 5.5 / 8.0],
+            ),
+            (
+                2.0,
+                1.0,
+                4.0,
+                1.0,
+                [2.5 / 8.0, 1.5 / 8.0, 5.5 / 8.0, 1.5 / 8.0],
+            ),
         ];
 
         for (source_x, source_y, source_width, source_height, expected) in cases {
@@ -4342,8 +4360,8 @@ mod tests {
                     .read_pixels()
                     .expect("read narrow atlas GPU pixels");
 
-                let mut narrow_cpu =
-                    crate::Framebuffer::new(width, height, clear).expect("create narrow CPU target");
+                let mut narrow_cpu = crate::Framebuffer::new(width, height, clear)
+                    .expect("create narrow CPU target");
                 crate::texture::draw_texture_region_clipped(
                     &mut narrow_cpu,
                     &narrow_texture,
@@ -4368,8 +4386,7 @@ mod tests {
                     }
                     crate::texture::TextureFilter::Nearest => {
                         assert_eq!(
-                            narrow_gpu_pixels,
-                            narrow_cpu_rgba,
+                            narrow_gpu_pixels, narrow_cpu_rgba,
                             "nearest narrow atlas region must remain pixel-identical to CPU",
                         );
                     }
