@@ -538,7 +538,7 @@ fn texture_run_end(textures: &[GpuTextureDraw], start: usize, end: usize) -> usi
     run_end
 }
 
-fn texture_vertex_count(
+fn texture_vertex_range_count(
     textures: &[GpuTextureDraw],
     start: usize,
     end: usize,
@@ -2092,7 +2092,7 @@ struct VertexOutput {
                         pass.set_vertex_buffer(0, self.texture_vertex_buffer.slice(..));
                         let end = start + count;
                         let mut index = start;
-                        let mut vertex_cursor = texture_vertex_count(textures, 0, start)
+                        let mut vertex_cursor = texture_vertex_range_count(textures, 0, start)
                             .expect("validated texture vertices fit in u32");
                         while index < end {
                             // Consecutive draws sampling the same resource and
@@ -2106,7 +2106,7 @@ struct VertexOutput {
                                 crate::texture::TextureFilter::Bilinear => &cached.linear_bind_group,
                             };
                             pass.set_bind_group(1, bind_group, &[]);
-                            let run_vertices = texture_vertex_count(textures, index, run_end)
+                            let run_vertices = texture_vertex_range_count(textures, index, run_end)
                                 .expect("validated texture run fits in u32");
                             let vertex_end = vertex_cursor + run_vertices;
                             debug_assert!(vertex_end <= texture_vertex_count_u32);
@@ -3218,7 +3218,7 @@ mod tests {
 
     #[test]
     fn texture_vertex_ranges_account_for_variable_affine_mesh_sizes() {
-        use super::{texture_vertex_count, GpuRect, GpuTextureDraw};
+        use super::{texture_vertex_range_count, GpuRect, GpuTextureDraw};
         use crate::{Color, Texture, TextureFilter};
         use std::sync::Arc;
 
@@ -3234,11 +3234,11 @@ mod tests {
             filter: TextureFilter::Nearest,
         };
         let draws = [make_draw(6), make_draw(9), make_draw(18)];
-        assert_eq!(texture_vertex_count(&draws, 0, 0), Some(0));
-        assert_eq!(texture_vertex_count(&draws, 0, 2), Some(15));
-        assert_eq!(texture_vertex_count(&draws, 1, 3), Some(27));
-        assert_eq!(texture_vertex_count(&draws, 0, 4), None);
-        assert_eq!(texture_vertex_count(&draws, 2, 1), None);
+        assert_eq!(texture_vertex_range_count(&draws, 0, 0), Some(0));
+        assert_eq!(texture_vertex_range_count(&draws, 0, 2), Some(15));
+        assert_eq!(texture_vertex_range_count(&draws, 1, 3), Some(27));
+        assert_eq!(texture_vertex_range_count(&draws, 0, 4), None);
+        assert_eq!(texture_vertex_range_count(&draws, 2, 1), None);
     }
 
     #[test]
