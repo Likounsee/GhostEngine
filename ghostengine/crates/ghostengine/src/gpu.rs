@@ -2915,7 +2915,8 @@ struct VertexOutput {
         self.texture_vertex_staging.clear();
         for vertex in vertices {
             for value in vertex {
-                self.texture_vertex_staging.extend_from_slice(&value.to_ne_bytes());
+                self.texture_vertex_staging
+                    .extend_from_slice(&value.to_ne_bytes());
             }
         }
         self.context._queue.write_buffer(
@@ -3019,7 +3020,8 @@ struct VertexOutput {
             ];
             for vertex in vertices {
                 for value in vertex {
-                    self.texture_vertex_staging.extend_from_slice(&value.to_ne_bytes());
+                    self.texture_vertex_staging
+                    .extend_from_slice(&value.to_ne_bytes());
                 }
             }
         }
