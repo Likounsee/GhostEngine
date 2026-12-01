@@ -2422,7 +2422,8 @@ struct VertexOutput {
                 self.ensure_texture_cached(&draw.texture)?;
                 for vertex in &draw.vertices[..usize::from(draw.vertex_count)] {
                     for value in vertex {
-                        self.texture_vertex_staging.extend_from_slice(&value.to_ne_bytes());
+                        self.texture_vertex_staging
+                    .extend_from_slice(&value.to_ne_bytes());
                     }
                 }
             }
@@ -2865,13 +2866,13 @@ struct VertexOutput {
         let source_v0 = (source_y + 0.5).min(source_bottom - 0.5) / texture_height;
         let source_u1 = (source_right - 0.5).max(source_x + 0.5) / texture_width;
         let source_v1 = (source_bottom - 0.5).max(source_y + 0.5) / texture_height;
-        let left_t = ((destination.x - mapping_destination.x) / mapping_destination.width)
-            .clamp(0.0, 1.0);
+        let left_t =
+            ((destination.x - mapping_destination.x) / mapping_destination.width).clamp(0.0, 1.0);
         let right_t = ((destination.x + destination.width - mapping_destination.x)
             / mapping_destination.width)
             .clamp(0.0, 1.0);
-        let top_t = ((destination.y - mapping_destination.y) / mapping_destination.height)
-            .clamp(0.0, 1.0);
+        let top_t =
+            ((destination.y - mapping_destination.y) / mapping_destination.height).clamp(0.0, 1.0);
         let bottom_t = ((destination.y + destination.height - mapping_destination.y)
             / mapping_destination.height)
             .clamp(0.0, 1.0);
@@ -2897,8 +2898,12 @@ struct VertexOutput {
         let x1 = destination.x + destination.width;
         let y1 = destination.y + destination.height;
         let vertices = [
-            [x0, y0, u0, v0], [x1, y0, u1, v0], [x0, y1, u0, v1],
-            [x0, y1, u0, v1], [x1, y0, u1, v0], [x1, y1, u1, v1],
+            [x0, y0, u0, v0],
+            [x1, y0, u1, v0],
+            [x0, y1, u0, v1],
+            [x0, y1, u0, v1],
+            [x1, y0, u1, v0],
+            [x1, y1, u1, v1],
         ];
         self.texture_vertex_staging.clear();
         for vertex in vertices {
@@ -2907,17 +2912,24 @@ struct VertexOutput {
             }
         }
         self.context._queue.write_buffer(
-            &self.texture_vertex_buffer, 0, &self.texture_vertex_staging,
+            &self.texture_vertex_buffer,
+            0,
+            &self.texture_vertex_staging,
         );
 
-        let mut encoder = self.context._device.create_command_encoder(
-            &wgpu::CommandEncoderDescriptor { label: Some("GhostEngine textured quad encoder") },
-        );
+        let mut encoder =
+            self.context
+                ._device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("GhostEngine textured quad encoder"),
+                });
         {
             let load = match clear_color {
                 Some(color) => wgpu::LoadOp::Clear(wgpu::Color {
-                    r: f64::from(color.red), g: f64::from(color.green),
-                    b: f64::from(color.blue), a: f64::from(color.alpha),
+                    r: f64::from(color.red),
+                    g: f64::from(color.green),
+                    b: f64::from(color.blue),
+                    a: f64::from(color.alpha),
                 }),
                 None => wgpu::LoadOp::Load,
             };
@@ -2926,7 +2938,10 @@ struct VertexOutput {
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: self.multisample_view.as_ref().unwrap_or(&self.view),
                     resolve_target: (self.sample_count > 1).then_some(&self.view),
-                    ops: wgpu::Operations { load, store: wgpu::StoreOp::Store },
+                    ops: wgpu::Operations {
+                        load,
+                        store: wgpu::StoreOp::Store,
+                    },
                 })],
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
