@@ -3450,20 +3450,16 @@ struct VertexOutput {
                 depth_or_array_layers: 1,
             },
         );
-        let submission = self.context._queue.submit(Some(encoder.finish()));
+        let _submission = self.context._queue.submit(Some(encoder.finish()));
 
         let slice = buffer.slice(..);
         let (sender, receiver) = std::sync::mpsc::channel();
         slice.map_async(wgpu::MapMode::Read, move |result| {
             let _ = sender.send(result);
         });
-        self.context
-            ._device
-            .poll(wgpu::PollType::Wait {
-                submission_index: Some(submission),
-                timeout: None,
-            })
-            .map_err(|error| GpuRenderError::ReadbackFailed(error.to_string()))?;
+        // wgpu 24 exposes the blocking poll policy as Maintain::Wait.
+        // Its return value reports queue state; it is not a fallible Result.
+        let _queue_empty = self.context._device.poll(wgpu::Maintain::Wait);
         receiver
             .recv()
             .map_err(|error| GpuRenderError::ReadbackFailed(error.to_string()))?
