@@ -3624,6 +3624,7 @@ mod tests {
         select_msaa_sample_count_for_mode, validate_display_list_batches, viewport_uniform_bytes,
         GpuAntialiasingMode, GpuColor, GpuContext, GpuDisplayListBatch, GpuFrameStats,
         GpuInitError, GpuOffscreenTarget, GpuRect, GpuRectInstance, GpuRequestOptions,
+        GpuTriangle,
     };
 
     #[test]
@@ -3706,6 +3707,49 @@ mod tests {
         assert_eq!(
             gpu_pixels, cpu_rgba,
             "GPU rectangle output must match every CPU framebuffer pixel"
+        );
+
+        let triangle_color = crate::Color::rgb(191, 73, 29);
+        let points = [
+            crate::Point::new(1, 1),
+            crate::Point::new(6, 1),
+            crate::Point::new(1, 4),
+        ];
+        let triangle = GpuTriangle::new(
+            points.map(|point| crate::Vector::new(point.x as f32, point.y as f32)),
+            GpuColor::from(triangle_color),
+        );
+        let mut triangle_target = GpuOffscreenTarget::new_with_antialiasing(
+            &context,
+            width,
+            height,
+            GpuAntialiasingMode::CpuCoverage,
+        )
+        .expect("create triangle parity target");
+        triangle_target
+            .render_triangles(&[triangle], GpuColor::from(clear))
+            .expect("render GPU triangle parity fixture");
+        let triangle_gpu_pixels = triangle_target
+            .read_pixels()
+            .expect("read GPU triangle pixels");
+
+        let mut triangle_cpu_target = crate::Framebuffer::new(width, height, clear)
+            .expect("create CPU triangle reference framebuffer");
+        crate::rasterizer::fill_triangle(
+            &mut triangle_cpu_target,
+            points[0],
+            points[1],
+            points[2],
+            triangle_color,
+        );
+        let triangle_cpu_rgba: Vec<u8> = triangle_cpu_target
+            .pixels()
+            .iter()
+            .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
+            .collect();
+        assert_eq!(
+            triangle_gpu_pixels, triangle_cpu_rgba,
+            "GPU triangle output must match every CPU framebuffer pixel"
         );
     }
 
