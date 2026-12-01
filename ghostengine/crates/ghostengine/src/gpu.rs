@@ -2865,8 +2865,6 @@ struct VertexOutput {
         let source_v0 = (source_y + 0.5).min(source_bottom - 0.5) / texture_height;
         let source_u1 = (source_right - 0.5).max(source_x + 0.5) / texture_width;
         let source_v1 = (source_bottom - 0.5).max(source_y + 0.5) / texture_height;
-        let mapping_right = mapping_destination.x + mapping_destination.width;
-        let mapping_bottom = mapping_destination.y + mapping_destination.height;
         let left_t = ((destination.x - mapping_destination.x) / mapping_destination.width)
             .clamp(0.0, 1.0);
         let right_t = ((destination.x + destination.width - mapping_destination.x)
@@ -2877,15 +2875,27 @@ struct VertexOutput {
         let bottom_t = ((destination.y + destination.height - mapping_destination.y)
             / mapping_destination.height)
             .clamp(0.0, 1.0);
-        let u0 = source_u0 + (source_u1 - source_u0) * left_t;
-        let u1 = source_u0 + (source_u1 - source_u0) * right_t;
-        let v0 = source_v0 + (source_v1 - source_v0) * top_t;
-        let v1 = source_v0 + (source_v1 - source_v0) * bottom_t;
+        let nearest_bias_x = if filter == crate::texture::TextureFilter::Nearest {
+            1.0e-6 / texture_width
+        } else {
+            0.0
+        };
+        let nearest_bias_y = if filter == crate::texture::TextureFilter::Nearest {
+            1.0e-6 / texture_height
+        } else {
+            0.0
+        };
+        // The CPU nearest sampler uses floor(), so exact texel-boundary ties
+        // select the texel on the positive side. Nudge GPU UVs by a tiny amount
+        // to make the hardware sampler follow the same tie-breaking rule.
+        let u0 = source_u0 + (source_u1 - source_u0) * left_t + nearest_bias_x;
+        let u1 = source_u0 + (source_u1 - source_u0) * right_t + nearest_bias_x;
+        let v0 = source_v0 + (source_v1 - source_v0) * top_t + nearest_bias_y;
+        let v1 = source_v0 + (source_v1 - source_v0) * bottom_t + nearest_bias_y;
         let x0 = destination.x;
         let y0 = destination.y;
         let x1 = destination.x + destination.width;
         let y1 = destination.y + destination.height;
-        let _ = (mapping_right, mapping_bottom);
         let vertices = [
             [x0, y0, u0, v0], [x1, y0, u1, v0], [x0, y1, u0, v1],
             [x0, y1, u0, v1], [x1, y0, u1, v0], [x1, y1, u1, v1],
