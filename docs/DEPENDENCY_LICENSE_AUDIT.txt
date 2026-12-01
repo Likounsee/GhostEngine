@@ -3,12 +3,18 @@ ahash@0.8.15 (2): MIT, Apache-2.0
 allocator-api2@0.2.22 (2): MIT, Apache-2.0
 android-activity@0.6.1 (2): MIT, Apache-2.0
 android-properties@0.2.2 (1): MIT
+android_system_properties@0.1.6 (2): MIT, Apache-2.0
 arboard@3.7.0 (2): MIT, Apache-2.0
+arrayvec@0.7.9 (2): MIT, Apache-2.0
 as-raw-xcb-connection@1.0.1 (2): MIT, Apache-2.0
+ash@0.38.0+1.3.281 (2): MIT, Apache-2.0
 atomic-waker@1.1.2 (2): Apache-2.0, MIT
 autocfg@1.5.1 (2): Apache-2.0, MIT
+bit-set@0.8.0 (2): Apache-2.0, MIT
+bit-vec@0.8.0 (2): Apache-2.0, MIT
 bitflags@1.3.2 (2): MIT, Apache-2.0
 bitflags@2.13.2 (2): MIT, Apache-2.0
+block@0.1.6 (1): MIT
 block2@0.5.1 (1): MIT
 bumpalo@3.20.4 (2): MIT, Apache-2.0
 bytemuck@1.25.2 (3): Zlib, Apache-2.0, MIT
@@ -21,6 +27,7 @@ cc@1.12.0 (2): MIT, Apache-2.0
 cfg-if@1.0.5 (2): MIT, Apache-2.0
 cfg_aliases@0.2.2 (1): MIT
 clipboard-win@5.4.3 (1): BSL-1.0
+codespan-reporting@0.11.1 (1): Apache-2.0
 combine@4.6.9 (1): MIT
 concurrent-queue@2.5.0 (2): Apache-2.0, MIT
 core-foundation@0.9.4 (2): MIT, Apache-2.0
@@ -34,6 +41,7 @@ ctor@0.10.1 (2): Apache-2.0, MIT
 cursor-icon@1.2.0 (3): MIT, Apache-2.0, Zlib
 dispatch@0.2.0 (1): MIT
 dlib@0.5.3 (1): MIT
+document-features@0.2.12 (2): MIT, Apache-2.0
 downcast-rs@1.2.1 (2): MIT, Apache-2.0
 dpi@0.1.2 (2): Apache-2.0, MIT
 drm@0.14.1 (1): MIT
@@ -58,9 +66,19 @@ futures-util@0.3.34 (2): MIT, Apache-2.0
 gethostname@1.1.0 (1): Apache-2.0
 getrandom@0.4.3 (2): MIT, Apache-2.0
 ghostengine@0.1.0 (2): MIT, Apache-2.0
+gl_generator@0.14.0 (1): Apache-2.0
+glow@0.16.0 (3): MIT, Apache-2.0, Zlib
+glutin_wgl_sys@0.6.1 (1): Apache-2.0
+gpu-alloc@0.6.2 (2): MIT, Apache-2.0
+gpu-alloc-types@0.3.1 (2): MIT, Apache-2.0
+gpu-allocator@0.27.0 (2): MIT, Apache-2.0
+gpu-descriptor@0.3.2 (2): MIT, Apache-2.0
+gpu-descriptor-types@0.2.0 (2): MIT, Apache-2.0
 hashbrown@0.15.5 (2): MIT, Apache-2.0
 hashbrown@0.17.2 (2): MIT, Apache-2.0
+heck@0.5.0 (2): MIT, Apache-2.0
 hermit-abi@0.5.3 (2): MIT, Apache-2.0
+hexf-parse@0.2.1 (1): CC0-1.0
 image@0.25.9 (2): MIT, Apache-2.0
 indexmap@2.14.2 (2): Apache-2.0, MIT
 jni@0.22.4 (2): MIT, Apache-2.0
@@ -70,6 +88,8 @@ jni-sys@0.4.1 (2): MIT, Apache-2.0
 jni-sys-macros@0.4.1 (2): MIT, Apache-2.0
 jobserver@0.1.35 (2): MIT, Apache-2.0
 js-sys@0.3.107 (2): MIT, Apache-2.0
+khronos-egl@6.0.0 (2): MIT, Apache-2.0
+khronos_api@3.1.0 (1): Apache-2.0
 libc@0.2.191 (2): MIT, Apache-2.0
 libloading@0.8.9 (1): ISC
 libm@0.2.16 (1): MIT
@@ -77,19 +97,25 @@ libredox@0.1.25 (1): MIT
 linux-raw-sys@0.12.1 (3): Apache-2.0 WITH LLVM-exception, Apache-2.0, MIT
 linux-raw-sys@0.4.15 (3): Apache-2.0 WITH LLVM-exception, Apache-2.0, MIT
 linux-raw-sys@0.9.4 (3): Apache-2.0 WITH LLVM-exception, Apache-2.0, MIT
+litrs@1.1.0 (2): MIT, Apache-2.0
 lock_api@0.4.14 (2): MIT, Apache-2.0
 log@0.4.35 (2): MIT, Apache-2.0
+malloc_buf@0.0.6 (1): MIT
 memchr@2.8.3 (2): Unlicense, MIT
 memmap2@0.9.12 (2): MIT, Apache-2.0
+metal@0.31.0 (2): MIT, Apache-2.0
 miniz_oxide@0.8.9 (3): MIT, Zlib, Apache-2.0
 miniz_oxide@0.9.1 (3): MIT, Zlib, Apache-2.0
 moxcms@0.7.11 (2): BSD-3-Clause, Apache-2.0
+naga@24.0.0 (2): MIT, Apache-2.0
 ndk@0.9.0 (2): MIT, Apache-2.0
 ndk-context@0.1.1 (2): MIT, Apache-2.0
+ndk-sys@0.5.0+25.2.9519653 (2): MIT, Apache-2.0
 ndk-sys@0.6.0+11769913 (2): MIT, Apache-2.0
 num-traits@0.2.19 (2): MIT, Apache-2.0
 num_enum@0.7.6 (3): BSD-3-Clause, MIT, Apache-2.0
 num_enum_derive@0.7.6 (3): BSD-3-Clause, MIT, Apache-2.0
+objc@0.2.7 (1): MIT
 objc-sys@0.3.5 (1): MIT
 objc2@0.5.3 (1): MIT
 objc2@0.6.5 (1): MIT
@@ -104,8 +130,10 @@ objc2-quartz-core@0.3.2 (3): Zlib, Apache-2.0, MIT
 objc2-ui-kit@0.2.2 (1): MIT
 once_cell@1.21.4 (2): MIT, Apache-2.0
 orbclient@0.3.55 (1): MIT
+ordered-float@4.6.0 (1): MIT
 parking_lot@0.12.5 (2): MIT, Apache-2.0
 parking_lot_core@0.9.12 (2): MIT, Apache-2.0
+paste@1.0.15 (2): MIT, Apache-2.0
 percent-encoding@2.3.2 (2): MIT, Apache-2.0
 pin-project@1.2.0 (2): Apache-2.0, MIT
 pin-project-internal@1.2.0 (2): Apache-2.0, MIT
@@ -114,16 +142,21 @@ pkg-config@0.3.34 (2): MIT, Apache-2.0
 plain@0.2.3 (2): MIT, Apache-2.0
 png@0.18.1 (2): MIT, Apache-2.0
 polling@3.11.0 (2): Apache-2.0, MIT
+presser@0.3.1 (2): MIT, Apache-2.0
 proc-macro-crate@3.5.0 (2): MIT, Apache-2.0
 proc-macro2@1.0.107 (2): MIT, Apache-2.0
+profiling@1.0.18 (2): MIT, Apache-2.0
 pxfm@0.1.30 (2): BSD-3-Clause, Apache-2.0
 quick-xml@0.41.0 (1): MIT
 quote@1.0.47 (2): MIT, Apache-2.0
 r-efi@6.0.0 (3): MIT, Apache-2.0, LGPL-2.1-or-later
+range-alloc@0.1.5 (2): MIT, Apache-2.0
 raw-window-handle@0.6.2 (3): MIT, Apache-2.0, Zlib
 redox_syscall@0.4.1 (1): MIT
 redox_syscall@0.5.18 (1): MIT
 redox_syscall@0.9.5 (1): MIT
+renderdoc-sys@1.1.0 (2): MIT, Apache-2.0
+rustc-hash@1.1.0 (2): Apache-2.0, MIT
 rustc_version@0.4.1 (2): MIT, Apache-2.0
 rustix@0.38.44 (3): Apache-2.0 WITH LLVM-exception, Apache-2.0, MIT
 rustix@1.1.6 (3): Apache-2.0 WITH LLVM-exception, Apache-2.0, MIT
@@ -134,17 +167,24 @@ same-file@1.0.6 (2): Unlicense, MIT
 scoped-tls@1.0.1 (2): MIT, Apache-2.0
 scopeguard@1.2.0 (2): MIT, Apache-2.0
 semver@1.0.28 (2): MIT, Apache-2.0
+serde_core@1.0.229 (2): MIT, Apache-2.0
 shlex@2.0.1 (2): MIT, Apache-2.0
 simd-adler32@0.3.10 (1): MIT
 simd_cesu8@1.2.0 (2): Apache-2.0, MIT
 simdutf8@0.1.5 (2): MIT, Apache-2.0
 slab@0.4.12 (1): MIT
+slotmap@1.1.1 (1): Zlib
 smallvec@1.16.6 (2): MIT, Apache-2.0
 smithay-client-toolkit@0.19.2 (1): MIT
 smol_str@0.2.2 (2): MIT, Apache-2.0
 softbuffer@0.4.8 (2): MIT, Apache-2.0
+spirv@0.3.0+sdk-1.3.268.0 (1): Apache-2.0
+static_assertions@1.1.0 (2): MIT, Apache-2.0
+strum@0.26.3 (1): MIT
+strum_macros@0.26.4 (1): MIT
 syn@2.0.119 (2): MIT, Apache-2.0
 syn@3.0.10 (2): MIT, Apache-2.0
+termcolor@1.4.1 (2): Unlicense, MIT
 thiserror@1.0.69 (2): MIT, Apache-2.0
 thiserror@2.0.21 (2): MIT, Apache-2.0
 thiserror-impl@1.0.69 (2): MIT, Apache-2.0
@@ -164,6 +204,8 @@ unicode-ident@1.0.27 (3): MIT, Apache-2.0, Unicode-3.0
 unicode-properties@0.1.5 (3): MIT, Apache-2.0, Unicode-3.0
 unicode-script@0.5.9 (2): MIT, Apache-2.0
 unicode-segmentation@1.13.3 (2): MIT, Apache-2.0
+unicode-width@0.1.14 (2): MIT, Apache-2.0
+unicode-xid@0.2.6 (2): MIT, Apache-2.0
 version_check@0.9.5 (2): MIT, Apache-2.0
 walkdir@2.5.1 (2): Unlicense, MIT
 wasm-bindgen@0.2.130 (2): MIT, Apache-2.0
@@ -182,9 +224,19 @@ wayland-scanner@0.31.11 (1): MIT
 wayland-sys@0.31.11 (1): MIT
 web-sys@0.3.107 (2): MIT, Apache-2.0
 web-time@1.1.0 (2): MIT, Apache-2.0
+wgpu@24.0.5 (2): MIT, Apache-2.0
+wgpu-core@24.0.5 (2): MIT, Apache-2.0
+wgpu-hal@24.0.4 (2): MIT, Apache-2.0
+wgpu-types@24.0.0 (2): MIT, Apache-2.0
 wide@0.7.33 (3): Zlib, Apache-2.0, MIT
 winapi-util@0.1.11 (2): Unlicense, MIT
+windows@0.58.0 (2): MIT, Apache-2.0
+windows-core@0.58.0 (2): MIT, Apache-2.0
+windows-implement@0.58.0 (2): MIT, Apache-2.0
+windows-interface@0.58.0 (2): MIT, Apache-2.0
 windows-link@0.2.1 (2): MIT, Apache-2.0
+windows-result@0.2.0 (2): MIT, Apache-2.0
+windows-strings@0.1.0 (2): MIT, Apache-2.0
 windows-sys@0.52.0 (2): MIT, Apache-2.0
 windows-sys@0.59.0 (2): MIT, Apache-2.0
 windows-sys@0.61.2 (2): MIT, Apache-2.0
@@ -205,7 +257,7 @@ x11rb-protocol@0.13.2 (2): MIT, Apache-2.0
 xcursor@0.3.11 (1): MIT
 xkbcommon-dl@0.4.2 (1): MIT
 xkeysym@0.2.1 (3): MIT, Apache-2.0, Zlib
+xml-rs@0.8.29 (1): MIT
 zerocopy@0.8.66 (3): BSD-2-Clause, Apache-2.0, MIT
 zune-core@0.5.3 (3): MIT, Apache-2.0, Zlib
 zune-jpeg@0.5.15 (3): MIT, Apache-2.0, Zlib
-hexf-parse@0.2.1 (1): CC0-1.0
