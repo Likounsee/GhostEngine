@@ -9470,7 +9470,6 @@ mod tests {
             &mut antialias_scratch,
             &mut None,
             &mut None,
-
             &mut None,
             &mut super::TextureDrawScratch::default(),
             &mut super::StrokeScratch::default(),
@@ -9533,7 +9532,6 @@ mod tests {
             &mut antialias_scratch,
             &mut None,
             &mut None,
-
             &mut None,
             &mut super::TextureDrawScratch::default(),
             &mut super::StrokeScratch::default(),
@@ -9592,7 +9590,6 @@ mod tests {
             &mut antialias_scratch,
             &mut None,
             &mut None,
-
             &mut None,
             &mut super::TextureDrawScratch::default(),
             &mut super::StrokeScratch::default(),
@@ -9651,7 +9648,6 @@ mod tests {
             &mut antialias_scratch,
             &mut None,
             &mut None,
-
             &mut None,
             &mut super::TextureDrawScratch::default(),
             &mut super::StrokeScratch::default(),
@@ -9813,7 +9809,6 @@ mod tests {
             &mut antialias_scratch,
             &mut None,
             &mut None,
-
             &mut None,
             &mut super::TextureDrawScratch::default(),
             &mut super::StrokeScratch::default(),
@@ -9904,7 +9899,6 @@ mod tests {
             &mut antialias_scratch,
             &mut None,
             &mut None,
-
             &mut None,
             &mut super::TextureDrawScratch::default(),
             &mut super::StrokeScratch::default(),
@@ -9960,7 +9954,6 @@ mod tests {
             &mut antialias_scratch,
             &mut None,
             &mut None,
-
             &mut None,
             &mut super::TextureDrawScratch::default(),
             &mut super::StrokeScratch::default(),
@@ -10023,7 +10016,6 @@ mod tests {
             &mut antialias_scratch,
             &mut None,
             &mut None,
-
             &mut None,
             &mut super::TextureDrawScratch::default(),
             &mut super::StrokeScratch::default(),
@@ -10065,7 +10057,6 @@ mod tests {
             &mut antialias_scratch,
             &mut None,
             &mut None,
-
             &mut None,
             &mut super::TextureDrawScratch::default(),
             &mut super::StrokeScratch::default(),
@@ -10144,7 +10135,6 @@ mod tests {
                 &mut antialias_scratch,
                 &mut None,
                 &mut None,
-
                 &mut None,
                 &mut super::TextureDrawScratch::default(),
                 &mut super::StrokeScratch::default(),
@@ -10193,7 +10183,6 @@ mod tests {
             &mut antialias_scratch,
             &mut None,
             &mut None,
-
             &mut None,
             &mut super::TextureDrawScratch::default(),
             &mut super::StrokeScratch::default(),
@@ -10329,7 +10318,6 @@ mod tests {
             &mut antialias_scratch,
             &mut None,
             &mut None,
-
             &mut None,
             &mut super::TextureDrawScratch::default(),
             &mut super::StrokeScratch::default(),
@@ -10389,7 +10377,6 @@ mod tests {
             &mut antialias_scratch,
             &mut None,
             &mut None,
-
             &mut None,
             &mut super::TextureDrawScratch::default(),
             &mut super::StrokeScratch::default(),
@@ -10476,7 +10463,6 @@ mod tests {
             &mut antialias_scratch,
             &mut None,
             &mut None,
-
             &mut None,
             &mut super::TextureDrawScratch::default(),
             &mut super::StrokeScratch::default(),
@@ -10512,7 +10498,6 @@ mod tests {
                 &mut antialias_scratch,
                 &mut None,
                 &mut None,
-
                 &mut None,
                 &mut super::TextureDrawScratch::default(),
                 &mut super::StrokeScratch::default(),
@@ -10564,7 +10549,6 @@ mod tests {
             &mut antialias_scratch,
             &mut None,
             &mut None,
-
             &mut None,
             &mut super::TextureDrawScratch::default(),
             &mut super::StrokeScratch::default(),
@@ -10633,7 +10617,6 @@ mod tests {
             &mut antialias_scratch,
             &mut None,
             &mut None,
-
             &mut None,
             &mut super::TextureDrawScratch::default(),
             &mut super::StrokeScratch::default(),
