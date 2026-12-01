@@ -2422,8 +2422,7 @@ struct VertexOutput {
                 self.ensure_texture_cached(&draw.texture)?;
                 for vertex in &draw.vertices[..usize::from(draw.vertex_count)] {
                     for value in vertex {
-                        self.texture_vertex_staging
-                    .extend_from_slice(&value.to_ne_bytes());
+                        self.texture_vertex_staging.extend_from_slice(&value.to_ne_bytes());
                     }
                 }
             }
@@ -2839,9 +2838,16 @@ struct VertexOutput {
         }
         let source_right = source_x + source_width;
         let source_bottom = source_y + source_height;
-        if ![source_x, source_y, source_width, source_height, source_right, source_bottom]
-            .into_iter()
-            .all(f32::is_finite)
+        if ![
+            source_x,
+            source_y,
+            source_width,
+            source_height,
+            source_right,
+            source_bottom,
+        ]
+        .into_iter()
+        .all(f32::is_finite)
             || source_x < 0.0
             || source_y < 0.0
             || source_width <= 0.0
