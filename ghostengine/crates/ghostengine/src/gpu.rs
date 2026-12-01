@@ -3713,9 +3713,9 @@ mod tests {
     use super::{
         gpu_device_limits, next_gpu_buffer_capacity, select_msaa_sample_count,
         select_msaa_sample_count_for_mode, texture_sampling_edges, validate_display_list_batches,
-        viewport_uniform_bytes,
-        GpuAntialiasingMode, GpuColor, GpuContext, GpuDisplayListBatch, GpuFrameStats,
-        GpuInitError, GpuOffscreenTarget, GpuRect, GpuRectInstance, GpuRequestOptions, GpuTriangle,
+        viewport_uniform_bytes, GpuAntialiasingMode, GpuColor, GpuContext, GpuDisplayListBatch,
+        GpuFrameStats, GpuInitError, GpuOffscreenTarget, GpuRect, GpuRectInstance,
+        GpuRequestOptions, GpuTriangle,
     };
 
     #[test]
@@ -3734,8 +3734,8 @@ mod tests {
                 let t = (destination_offset as f32 + 0.5) / destination_extent;
                 let interpolated = left + (right - left) * t + 1.0e-6;
                 let gpu_texel = interpolated.floor() as u32;
-                let cpu_texel = source_start as u32
-                    + (destination_offset as f32 * step).floor() as u32;
+                let cpu_texel =
+                    source_start as u32 + (destination_offset as f32 * step).floor() as u32;
                 assert_eq!(
                     gpu_texel, cpu_texel,
                     "source={source_start}+{source_extent}, destination={destination_extent}, offset={destination_offset}"
@@ -3754,8 +3754,7 @@ mod tests {
                 crate::texture::TextureFilter::Bilinear,
             );
             let expected_left = (source_start + 0.5).min(source_start + source_extent - 0.5);
-            let expected_right =
-                (source_start + source_extent - 0.5).max(source_start + 0.5);
+            let expected_right = (source_start + source_extent - 0.5).max(source_start + 0.5);
             assert_eq!(left, expected_left);
             assert_eq!(right, expected_right);
         }
