@@ -114,6 +114,7 @@ pub(crate) struct TessellationScratch {
 
 impl TessellationScratch {
     /// Returns the logical heap capacity retained by this scratch workspace.
+    #[cfg(test)]
     #[must_use]
     pub(crate) fn allocated_bytes(&self) -> usize {
         self.edges
