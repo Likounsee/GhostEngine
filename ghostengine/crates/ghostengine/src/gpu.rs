@@ -495,7 +495,7 @@ impl fmt::Display for GpuRenderError {
                 limit,
             } => write!(
                 formatter,
-                "GPU target dimensions {width}x{height} exceed the device limit of {limit}"
+                "GPU resource dimensions {width}x{height} exceed the device limit of {limit}"
             ),
             Self::InvalidRectangle => write!(
                 formatter,
@@ -2466,6 +2466,14 @@ struct VertexOutput {
             self.texture_cache_lru.touch(texture_id);
             return Ok(texture_id);
         }
+        // Validate against the selected adapter before asking WGPU to create
+        // the texture. Oversized CPU textures remain valid CPU assets, but must
+        // fail cleanly on a GPU whose 2D texture limit is smaller.
+        validate_target_dimensions(
+            texture.width(),
+            texture.height(),
+            self.context._device.limits().max_texture_dimension_2d,
+        )?;
         let (byte_size, bytes_per_row, requested_bytes) =
             texture_upload_layout(texture.width(), texture.height())?;
 
