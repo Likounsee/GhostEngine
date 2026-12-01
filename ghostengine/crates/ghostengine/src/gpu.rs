@@ -2864,6 +2864,10 @@ struct VertexOutput {
         self.texture_cache.clear();
         self.texture_cache_lru.clear();
         self.texture_cache_bytes = 0;
+        // The upload staging buffer can retain the size of the largest texture
+        // ever uploaded. Releasing it here makes explicit cache cleanup return
+        // that potentially large CPU allocation as well as the GPU resources.
+        self.texture_upload_staging = Vec::new();
     }
 
     /// Sets the maximum retained GPU texture-cache size in bytes.
