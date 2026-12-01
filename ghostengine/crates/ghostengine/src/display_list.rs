@@ -8473,9 +8473,10 @@ mod tests {
         let x_bounds = fallback_triangles
             .iter()
             .flat_map(|triangle| triangle.points)
-            .fold((f32::INFINITY, f32::NEG_INFINITY), |(min_x, max_x), point| {
-                (min_x.min(point.x), max_x.max(point.x))
-            });
+            .fold(
+                (f32::INFINITY, f32::NEG_INFINITY),
+                |(min_x, max_x), point| (min_x.min(point.x), max_x.max(point.x)),
+            );
         assert!((x_bounds.0 - 2.0).abs() < 0.0001);
         assert!((x_bounds.1 - 8.0).abs() < 0.0001);
 
@@ -8900,9 +8901,10 @@ mod tests {
 
         assert!(handled);
         assert_eq!(triangles.len(), 6);
-        assert!(triangles.iter().flat_map(|triangle| triangle.points).all(|point| {
-            point.x.is_finite() && point.y.is_finite()
-        }));
+        assert!(triangles
+            .iter()
+            .flat_map(|triangle| triangle.points)
+            .all(|point| { point.x.is_finite() && point.y.is_finite() }));
     }
 
     #[cfg(feature = "gpu-wgpu")]
@@ -8961,9 +8963,10 @@ mod tests {
         .unwrap();
         assert!(handled);
         assert_eq!(triangles.len(), 6);
-        assert!(triangles.iter().flat_map(|triangle| triangle.points).all(|point| {
-            point.x.is_finite() && point.y.is_finite()
-        }));
+        assert!(triangles
+            .iter()
+            .flat_map(|triangle| triangle.points)
+            .all(|point| { point.x.is_finite() && point.y.is_finite() }));
     }
 
     #[cfg(feature = "gpu-wgpu")]
