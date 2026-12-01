@@ -604,9 +604,12 @@ fn texture_vertex_range_count(
     start: usize,
     end: usize,
 ) -> Option<u32> {
-    textures.get(start..end)?.iter().try_fold(0_u32, |total, draw| {
-        total.checked_add(u32::from(draw.vertex_count))
-    })
+    textures
+        .get(start..end)?
+        .iter()
+        .try_fold(0_u32, |total, draw| {
+            total.checked_add(u32::from(draw.vertex_count))
+        })
 }
 
 fn display_list_draw_call_count(
@@ -773,23 +776,21 @@ fn next_gpu_buffer_capacity(
     Ok(capacity)
 }
 
-fn texture_upload_layout(
-    width: u32,
-    height: u32,
-) -> Result<(u64, u32, usize), GpuRenderError> {
-    let bytes_per_row = width.checked_mul(4).ok_or(GpuRenderError::AllocationFailed {
-        requested_bytes: usize::MAX,
-    })?;
+fn texture_upload_layout(width: u32, height: u32) -> Result<(u64, u32, usize), GpuRenderError> {
+    let bytes_per_row = width
+        .checked_mul(4)
+        .ok_or(GpuRenderError::AllocationFailed {
+            requested_bytes: usize::MAX,
+        })?;
     let byte_size = u64::from(bytes_per_row)
         .checked_mul(u64::from(height))
         .ok_or(GpuRenderError::AllocationFailed {
             requested_bytes: usize::MAX,
         })?;
-    let staging_bytes = usize::try_from(byte_size).map_err(|_| {
-        GpuRenderError::AllocationFailed {
+    let staging_bytes =
+        usize::try_from(byte_size).map_err(|_| GpuRenderError::AllocationFailed {
             requested_bytes: usize::MAX,
-        }
-    })?;
+        })?;
     Ok((byte_size, bytes_per_row, staging_bytes))
 }
 
@@ -835,11 +836,7 @@ fn trim_display_list_cpu_workspace(
     stroke_scratch: &mut crate::stroke::StrokeScratch,
     budget_bytes: usize,
 ) -> usize {
-    let before = display_list_cpu_workspace_bytes(
-        layer.as_ref(),
-        texture_scratch,
-        stroke_scratch,
-    );
+    let before = display_list_cpu_workspace_bytes(layer.as_ref(), texture_scratch, stroke_scratch);
     if layer
         .as_ref()
         .is_some_and(|framebuffer| framebuffer.allocated_bytes() > budget_bytes)
@@ -3283,8 +3280,8 @@ struct VertexOutput {
 mod tests {
     use super::{
         gpu_device_limits, next_gpu_buffer_capacity, select_msaa_sample_count,
-        validate_display_list_batches,
-        viewport_uniform_bytes, GpuColor, GpuDisplayListBatch, GpuFrameStats, GpuRect,
+        validate_display_list_batches, viewport_uniform_bytes, GpuColor, GpuDisplayListBatch,
+        GpuFrameStats, GpuRect,
     };
 
     #[test]
@@ -3314,14 +3311,8 @@ mod tests {
         use wgpu::TextureFormatFeatureFlags as Flags;
 
         let resolve = Flags::MULTISAMPLE_RESOLVE;
-        assert_eq!(
-            select_msaa_sample_count(Flags::MULTISAMPLE_X4 | resolve),
-            4
-        );
-        assert_eq!(
-            select_msaa_sample_count(Flags::MULTISAMPLE_X2 | resolve),
-            2
-        );
+        assert_eq!(select_msaa_sample_count(Flags::MULTISAMPLE_X4 | resolve), 4);
+        assert_eq!(select_msaa_sample_count(Flags::MULTISAMPLE_X2 | resolve), 2);
         assert_eq!(
             select_msaa_sample_count(Flags::MULTISAMPLE_X4 | Flags::MULTISAMPLE_X2 | resolve),
             4
@@ -3492,7 +3483,9 @@ mod tests {
 
     #[test]
     fn display_list_draw_call_count_accounts_for_adjacent_texture_runs() {
-        use super::{display_list_draw_call_count, GpuDisplayListBatch as Batch, GpuRect, GpuTextureDraw};
+        use super::{
+            display_list_draw_call_count, GpuDisplayListBatch as Batch, GpuRect, GpuTextureDraw,
+        };
         use crate::{Color, Texture, TextureFilter};
         use std::sync::Arc;
 
@@ -3780,18 +3773,15 @@ mod nine_slice_geometry_tests {
 #[cfg(test)]
 mod display_list_workspace_tests {
     use super::{display_list_cpu_workspace_bytes, trim_display_list_cpu_workspace};
-    use crate::{texture::TextureDrawScratch, stroke::StrokeScratch, Color, Framebuffer};
+    use crate::{stroke::StrokeScratch, texture::TextureDrawScratch, Color, Framebuffer};
 
     #[test]
     fn text_workspace_budget_drops_oversized_framebuffer_and_reports_released_bytes() {
         let mut layer = Some(Framebuffer::new(4, 4, Color::TRANSPARENT).unwrap());
         let mut texture_scratch = TextureDrawScratch::default();
         let mut stroke_scratch = StrokeScratch::default();
-        let before = display_list_cpu_workspace_bytes(
-            layer.as_ref(),
-            &texture_scratch,
-            &stroke_scratch,
-        );
+        let before =
+            display_list_cpu_workspace_bytes(layer.as_ref(), &texture_scratch, &stroke_scratch);
         assert_eq!(before, 4 * 4 * core::mem::size_of::<Color>());
 
         let released = trim_display_list_cpu_workspace(
@@ -3804,11 +3794,7 @@ mod display_list_workspace_tests {
         assert!(layer.is_none());
         assert_eq!(released, before);
         assert_eq!(
-            display_list_cpu_workspace_bytes(
-                layer.as_ref(),
-                &texture_scratch,
-                &stroke_scratch,
-            ),
+            display_list_cpu_workspace_bytes(layer.as_ref(), &texture_scratch, &stroke_scratch,),
             0,
         );
     }
@@ -3818,11 +3804,8 @@ mod display_list_workspace_tests {
         let mut layer = Some(Framebuffer::new(2, 2, Color::TRANSPARENT).unwrap());
         let mut texture_scratch = TextureDrawScratch::default();
         let mut stroke_scratch = StrokeScratch::default();
-        let before = display_list_cpu_workspace_bytes(
-            layer.as_ref(),
-            &texture_scratch,
-            &stroke_scratch,
-        );
+        let before =
+            display_list_cpu_workspace_bytes(layer.as_ref(), &texture_scratch, &stroke_scratch);
 
         let released = trim_display_list_cpu_workspace(
             &mut layer,
@@ -3834,11 +3817,7 @@ mod display_list_workspace_tests {
         assert!(layer.is_some());
         assert_eq!(released, 0);
         assert_eq!(
-            display_list_cpu_workspace_bytes(
-                layer.as_ref(),
-                &texture_scratch,
-                &stroke_scratch,
-            ),
+            display_list_cpu_workspace_bytes(layer.as_ref(), &texture_scratch, &stroke_scratch,),
             before,
         );
     }
