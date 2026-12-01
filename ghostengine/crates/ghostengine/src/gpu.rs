@@ -4411,6 +4411,131 @@ mod tests {
     }
 
     #[test]
+    fn affine_texture_display_lists_match_cpu_pixels_for_rotation_and_shear() {
+        struct ThreadWake(std::thread::Thread);
+
+        impl Wake for ThreadWake {
+            fn wake(self: Arc<Self>) {
+                self.0.unpark();
+            }
+
+            fn wake_by_ref(self: &Arc<Self>) {
+                self.0.unpark();
+            }
+        }
+
+        fn block_on<F: Future>(future: F) -> F::Output {
+            let waker = Waker::from(Arc::new(ThreadWake(std::thread::current())));
+            let mut context = Context::from_waker(&waker);
+            let mut future = std::pin::pin!(future);
+            loop {
+                match future.as_mut().poll(&mut context) {
+                    Poll::Ready(output) => return output,
+                    Poll::Pending => std::thread::park(),
+                }
+            }
+        }
+
+        let context = match block_on(GpuContext::request(GpuRequestOptions::default())) {
+            Ok(context) => context,
+            Err(GpuInitError::AdapterUnavailable(_)) => return,
+            Err(error) => panic!("available GPU adapter could not initialize: {error}"),
+        };
+        let width = 12;
+        let height = 10;
+        let texture = Arc::new(
+            crate::Texture::new(
+                4,
+                4,
+                (0..16)
+                    .map(|index| {
+                        crate::Color::rgb(
+                            17 + index * 11,
+                            29 + index * 7,
+                            43 + index * 5,
+                        )
+                    })
+                    .collect(),
+            )
+            .expect("create affine texture parity fixture"),
+        );
+        let center = crate::Vector::new(4.0, 4.0);
+        let cases = [
+            (
+                crate::Transform2D::around(
+                    center,
+                    crate::Transform2D::rotation(0.31),
+                ),
+                "rotated texture",
+            ),
+            (
+                crate::Transform2D::around(
+                    center,
+                    crate::Transform2D::new(1.0, 0.25, 0.15, 1.0, 0.0, 0.0),
+                ),
+                "sheared texture",
+            ),
+        ];
+
+        for (transform, label) in cases {
+            for filter in [
+                crate::texture::TextureFilter::Nearest,
+                crate::texture::TextureFilter::Bilinear,
+            ] {
+                let mut list = crate::DisplayList::new();
+                list.push_clip(crate::Rect::new(1, 1, 9, 8));
+                assert!(list.push_transform(transform));
+                list.draw_shared_texture(
+                    Arc::clone(&texture),
+                    crate::Rect::new(2, 2, 4, 4),
+                    filter,
+                );
+                assert!(list.pop_transform());
+
+                let mut cpu_target =
+                    crate::Framebuffer::new(width, height, crate::Color::TRANSPARENT)
+                        .expect("create affine CPU reference target");
+                list.replay(&mut cpu_target);
+                let cpu_rgba: Vec<u8> = cpu_target
+                    .pixels()
+                    .iter()
+                    .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
+                    .collect();
+
+                let mut gpu_target = GpuOffscreenTarget::new_with_antialiasing(
+                    &context,
+                    width,
+                    height,
+                    GpuAntialiasingMode::CpuCoverage,
+                )
+                .expect("create affine GPU parity target");
+                gpu_target
+                    .render_display_list(&list)
+                    .expect("render affine GPU texture display list");
+                let gpu_rgba = gpu_target
+                    .read_pixels()
+                    .expect("read affine GPU texture pixels");
+
+                match filter {
+                    crate::texture::TextureFilter::Nearest => {
+                        assert_eq!(
+                            gpu_rgba, cpu_rgba,
+                            "{label}: nearest GPU pixels must match the CPU renderer",
+                        );
+                    }
+                    crate::texture::TextureFilter::Bilinear => {
+                        assert_bilinear_rgba_matches_cpu(
+                            &gpu_rgba,
+                            &cpu_rgba,
+                            label,
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn readback_layout_pads_rows_and_keeps_output_tightly_packed() {
         use super::readback_buffer_layout;
 
