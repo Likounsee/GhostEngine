@@ -1962,6 +1962,9 @@ impl DisplayList {
         batches: &mut Vec<crate::gpu::GpuDisplayListBatch>,
         tessellation_scratch: &mut crate::gpu_tessellation::TessellationScratch,
         antialias_scratch: &mut GpuAntialiasScratch,
+        text_layer: &mut Option<Framebuffer>,
+        text_texture_scratch: &mut TextureDrawScratch,
+        text_stroke_scratch: &mut StrokeScratch,
     ) -> Result<crate::gpu::GpuColor, crate::gpu::GpuRenderError> {
         rectangles.clear();
         triangles.clear();
@@ -2440,6 +2443,9 @@ impl DisplayList {
                             height,
                             target_bounds,
                             textures,
+                            text_layer,
+                            text_texture_scratch,
+                            text_stroke_scratch,
                         )?;
                     }
                 }
@@ -5321,27 +5327,38 @@ fn gpu_append_cpu_rasterized_text_run(
     height: u32,
     target_bounds: Rect,
     output: &mut Vec<crate::gpu::GpuTextureDraw>,
+    reusable_layer: &mut Option<Framebuffer>,
+    texture_scratch: &mut TextureDrawScratch,
+    stroke_scratch: &mut StrokeScratch,
 ) -> Result<(), crate::gpu::GpuRenderError> {
     if commands.is_empty() {
         return Ok(());
     }
-    let mut layer = Framebuffer::new(width, height, Color::TRANSPARENT).map_err(|_| {
-        crate::gpu::GpuRenderError::AllocationFailed {
-            requested_bytes: (width as usize)
-                .saturating_mul(height as usize)
-                .saturating_mul(core::mem::size_of::<Color>()),
+    if let Some(layer) = reusable_layer.as_mut() {
+        if layer.width() != width || layer.height() != height {
+            layer.resize_and_clear(width, height, Color::TRANSPARENT).map_err(|_| {
+                crate::gpu::GpuRenderError::AllocationFailed {
+                    requested_bytes: (width as usize)
+                        .saturating_mul(height as usize)
+                        .saturating_mul(core::mem::size_of::<Color>()),
+                }
+            })?;
+        } else {
+            layer.clear(Color::TRANSPARENT);
         }
-    })?;
-    // Replay the borrowed command slice directly: cloning text strings and
-    // shaped glyph runs just to construct a temporary DisplayList is avoidable.
-    let mut texture_scratch = TextureDrawScratch::default();
-    let mut stroke_scratch = StrokeScratch::default();
-    DisplayList::replay_commands_with_workspaces(
-        commands,
-        &mut layer,
-        &mut texture_scratch,
-        &mut stroke_scratch,
-    );
+    } else {
+        *reusable_layer = Some(Framebuffer::new(width, height, Color::TRANSPARENT).map_err(|_| {
+            crate::gpu::GpuRenderError::AllocationFailed {
+                requested_bytes: (width as usize)
+                    .saturating_mul(height as usize)
+                    .saturating_mul(core::mem::size_of::<Color>()),
+            }
+        })?);
+    }
+    let layer = reusable_layer.as_mut().expect("text layer initialized above");
+    // Replay borrowed commands into retained frame and raster workspaces. This
+    // avoids reallocating a full target and texture/stroke scratch for each run.
+    DisplayList::replay_commands_with_workspaces(commands, layer, texture_scratch, stroke_scratch);
 
     // Keep only the glyph pixels' bounding rectangle. This avoids uploading a
     // full-target transparent texture for ordinary text while preserving the
