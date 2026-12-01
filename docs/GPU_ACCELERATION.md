@@ -57,6 +57,10 @@ In particular:
 - The current renderer targets off-screen textures. Target resize is implemented and recreates the color/MSAA attachments without rebuilding pipelines; zero-sized targets are rejected. Application-level native presentation and end-to-end frame pacing are separate work.
 - MSAA capability selection is implemented, but the interaction between a globally multisampled target and commands that explicitly request no antialiasing needs a defined contract and regression coverage.
 
+## Glyph-cache eviction complexity
+
+The per-font character and shaped-glyph caches maintain a timestamp-ordered index alongside their key lookup table. Cache hits update that index and budget-driven evictions remove the oldest entry without scanning the full hash table. This changes victim selection from an O(n) scan per eviction to O(log n) ordered-index maintenance while preserving the existing LRU policy, byte budgets, cache counters and zero-budget behavior. The index is rebuilt when the monotonic timestamp counter wraps; the existing wraparound regression test also checks the eviction order.
+
 ## Remaining work, in priority order
 
 ### P0 — correctness and lifecycle
