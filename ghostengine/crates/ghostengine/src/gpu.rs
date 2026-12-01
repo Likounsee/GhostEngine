@@ -1712,7 +1712,8 @@ struct VertexOutput {
     /// Call between frames (for example after unloading a large scene) to return
     /// peak-frame CPU allocations. GPU buffers and resource caches remain intact;
     /// the next render repopulates these vectors and may allocate again.
-    /// Returns the logical vector capacity released, excluding allocator metadata.
+    /// Returns released vector capacity in bytes; allocator metadata and internal
+    /// tessellation/antialias scratch capacities are excluded from this estimate.
     pub fn release_display_list_staging(&mut self) -> usize {
         let mut released = 0_usize;
         released = released.saturating_add(release_vec_capacity(&mut self.gradient_vertex_staging));
@@ -1727,6 +1728,9 @@ struct VertexOutput {
         released = released.saturating_add(release_vec_capacity(&mut self.display_list_batches));
         released = released.saturating_add(release_vec_capacity(&mut self.path_triangles));
         released = released.saturating_add(release_vec_capacity(&mut self.vertex_staging));
+        self.path_tessellation_scratch.release();
+        self.tessellation_scratch.release();
+        self.display_list_antialias_scratch.release();
         released
     }
 
