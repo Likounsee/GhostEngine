@@ -170,7 +170,6 @@ pub struct GpuRect {
 fn texture_sampling_edges(
     source_start: f32,
     source_extent: f32,
-    destination_extent: f32,
     filter: crate::texture::TextureFilter,
 ) -> [f32; 2] {
     match filter {
@@ -2874,13 +2873,11 @@ struct VertexOutput {
         let [source_u0, source_u1] = texture_sampling_edges(
             source_x,
             source_width,
-            mapping_destination.width,
             filter,
         );
         let [source_v0, source_v1] = texture_sampling_edges(
             source_y,
             source_height,
-            mapping_destination.height,
             filter,
         );
         let source_u0 = source_u0 / texture_width;
@@ -3724,7 +3721,6 @@ mod tests {
             let [left, right] = texture_sampling_edges(
                 source_start,
                 source_extent,
-                destination_extent,
                 crate::texture::TextureFilter::Nearest,
             );
             let step = source_extent / destination_extent;
@@ -3748,7 +3744,6 @@ mod tests {
             let [left, right] = texture_sampling_edges(
                 source_start,
                 source_extent,
-                9.0,
                 crate::texture::TextureFilter::Bilinear,
             );
             let expected_left = (source_start + 0.5).min(source_start + source_extent - 0.5);
