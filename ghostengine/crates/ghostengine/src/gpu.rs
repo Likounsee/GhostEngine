@@ -3750,6 +3750,55 @@ mod tests {
             triangle_gpu_pixels, triangle_cpu_rgba,
             "GPU triangle output must match every CPU framebuffer pixel"
         );
+
+        // A 1:1 opaque texture draw is the first sampling case whose CPU and
+        // GPU pixel centers have an exact, unambiguous correspondence.
+        let texture_pixels = [
+            crate::Color::rgb(231, 17, 29),
+            crate::Color::rgb(19, 223, 41),
+            crate::Color::rgb(37, 53, 239),
+            crate::Color::rgb(211, 197, 23),
+        ];
+        let texture = crate::Texture::new(2, 2, texture_pixels.to_vec())
+            .expect("create texture parity fixture");
+        let texture_destination = crate::Rect::new(2, 1, 2, 2);
+        let mut texture_target = GpuOffscreenTarget::new_with_antialiasing(
+            &context,
+            width,
+            height,
+            GpuAntialiasingMode::CpuCoverage,
+        )
+        .expect("create texture parity target");
+        texture_target
+            .render_texture_region(
+                &texture,
+                crate::Rect::new(0, 0, 2, 2),
+                GpuRect::new(2.0, 1.0, 2.0, 2.0),
+                crate::texture::TextureFilter::Nearest,
+                Some(GpuColor::from(clear)),
+            )
+            .expect("render nearest-filtered GPU texture");
+        let texture_gpu_pixels = texture_target
+            .read_pixels()
+            .expect("read GPU texture pixels");
+
+        let mut texture_cpu_target = crate::Framebuffer::new(width, height, clear)
+            .expect("create CPU texture reference framebuffer");
+        crate::texture::draw_texture(
+            &mut texture_cpu_target,
+            &texture,
+            texture_destination,
+            crate::texture::TextureFilter::Nearest,
+        );
+        let texture_cpu_rgba: Vec<u8> = texture_cpu_target
+            .pixels()
+            .iter()
+            .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
+            .collect();
+        assert_eq!(
+            texture_gpu_pixels, texture_cpu_rgba,
+            "GPU nearest texture output must match every CPU framebuffer pixel"
+        );
     }
 
     #[test]
