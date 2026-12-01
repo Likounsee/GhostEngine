@@ -2045,7 +2045,8 @@ impl DisplayList {
                         });
                         (0, triangles, 0, 0)
                     }
-                    Command::DrawTexture { .. } | Command::DrawTextureRegion { .. } => {
+                    Command::DrawTexture { .. } | Command::DrawTextureRegion { .. }
+                    | Command::DrawText { .. } | Command::DrawShapedText { .. } => {
                         (0, 0, 1, 0)
                     }
                     Command::DrawNineSliceTexture { .. } => (0, 0, 9, 0),
@@ -2401,6 +2402,15 @@ impl DisplayList {
                             )?;
                         }
                     }
+                }
+                Command::DrawText { .. } | Command::DrawShapedText { .. } => {
+                    gpu_append_cpu_rasterized_text(
+                        command,
+                        width,
+                        height,
+                        target_bounds,
+                        textures,
+                    )?;
                 }
                 Command::DrawTexture {
                     texture,
@@ -5228,6 +5238,84 @@ fn gpu_append_texture_draw(
 }
 
  
+#[cfg(feature = "gpu-wgpu")]
+fn gpu_append_cpu_rasterized_text(
+    command: &Command,
+    width: u32,
+    height: u32,
+    target_bounds: Rect,
+    output: &mut Vec<crate::gpu::GpuTextureDraw>,
+) -> Result<(), crate::gpu::GpuRenderError> {
+    let mut layer = Framebuffer::new(width, height, Color::TRANSPARENT).map_err(|_| {
+        crate::gpu::GpuRenderError::AllocationFailed {
+            requested_bytes: (width as usize)
+                .saturating_mul(height as usize)
+                .saturating_mul(core::mem::size_of::<Color>()),
+        }
+    })?;
+    let mut isolated = DisplayList::new();
+    isolated.commands.try_reserve(1).map_err(|_| {
+        crate::gpu::GpuRenderError::AllocationFailed {
+            requested_bytes: core::mem::size_of::<Command>(),
+        }
+    })?;
+    isolated.commands.push(command.clone());
+    isolated.replay(&mut layer);
+
+    // Keep only the glyph pixels' bounding rectangle. This avoids uploading a
+    // full-target transparent texture for ordinary text while preserving the
+    // exact CPU shaping, hinting, transform and clipping implementation.
+    let mut bounds = None::<(u32, u32, u32, u32)>;
+    for (index, pixel) in layer.pixels().iter().enumerate() {
+        if pixel.a == 0 { continue; }
+        let x = (index % width as usize) as u32;
+        let y = (index / width as usize) as u32;
+        bounds = Some(match bounds {
+            Some((left, top, right, bottom)) => (
+                left.min(x), top.min(y), right.max(x + 1), bottom.max(y + 1),
+            ),
+            None => (x, y, x + 1, y + 1),
+        });
+    }
+    let Some((left, top, right, bottom)) = bounds else {
+        return Ok(());
+    };
+    let cropped_width = right - left;
+    let cropped_height = bottom - top;
+    let pixel_count = (cropped_width as usize)
+        .checked_mul(cropped_height as usize)
+        .ok_or(crate::gpu::GpuRenderError::AllocationFailed { requested_bytes: usize::MAX })?;
+    let mut pixels = Vec::new();
+    pixels.try_reserve_exact(pixel_count).map_err(|_| {
+        crate::gpu::GpuRenderError::AllocationFailed {
+            requested_bytes: pixel_count.saturating_mul(core::mem::size_of::<Color>()),
+        }
+    })?;
+    let source_width = width as usize;
+    for y in top..bottom {
+        let start = (y as usize) * source_width + left as usize;
+        let end = start + cropped_width as usize;
+        pixels.extend_from_slice(&layer.pixels()[start..end]);
+    }
+    let texture = Arc::new(Texture::try_from_pixels(cropped_width, cropped_height, &pixels)
+        .map_err(|_| crate::gpu::GpuRenderError::AllocationFailed {
+            requested_bytes: pixel_count.saturating_mul(core::mem::size_of::<Color>()),
+        })?);
+    gpu_append_texture_draw(
+        &texture,
+        [0.0, 0.0, cropped_width as f32, cropped_height as f32],
+        crate::gpu::GpuRect::new(
+            left as f32, top as f32, cropped_width as f32, cropped_height as f32,
+        ),
+        false,
+        false,
+        TextureFilter::Nearest,
+        target_bounds,
+        target_bounds,
+        output,
+    )
+}
+
 #[cfg(feature = "gpu-wgpu")]
 fn gpu_append_affine_texture_draw(
     texture: &Arc<Texture>,
