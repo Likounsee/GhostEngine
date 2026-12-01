@@ -10193,7 +10193,7 @@ mod tests {
         assert!(list.push_transform(Transform2D::scale(-2.0, -3.0)));
         assert!(list.push_transform(Transform2D::translation(10.0, 10.0)));
         list.draw_texture(
-            Texture::new(2, 1, vec![Color::RED, Color::BLUE]).unwrap(),
+            Texture::new(2, 2, vec![Color::RED, Color::BLUE, Color::GREEN, Color::WHITE]).unwrap(),
             Rect::new(1, 1, 2, 1),
             TextureFilter::Nearest,
         );
@@ -10235,9 +10235,7 @@ mod tests {
         assert!(textures[0].vertices[0][0] < textures[0].vertices[1][0]);
         assert!(textures[0].vertices[0][2] > textures[0].vertices[1][2]);
         assert!(textures[0].vertices[0][1] < textures[0].vertices[2][1]);
-        // The source texture is only one texel high, so both vertical
-        // endpoints clamp to the same texel center even under reflection.
-        assert_eq!(textures[0].vertices[0][3], textures[0].vertices[2][3]);
+        assert!(textures[0].vertices[0][3] > textures[0].vertices[2][3]);
         assert!(textures[0].flip_x);
         assert!(textures[0].flip_y);
     }
