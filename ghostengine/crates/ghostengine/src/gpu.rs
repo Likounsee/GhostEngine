@@ -179,7 +179,7 @@ fn texture_sampling_edges(
 }
 
 /// Returns normalized UV clamp bounds for bilinear sampling. Nearest sampling
-/// deliberately uses the full texture bounds so its sampling rule is unchanged.
+/// uses a negative-X sentinel to select deterministic integer texel loads.
 #[inline]
 fn texture_sampling_bounds(
     source_x: f32,
@@ -3868,7 +3868,7 @@ mod tests {
     }
 
     #[test]
-    fn bilinear_sampling_bounds_collapse_single_texel_axes_and_nearest_stays_unclamped() {
+    fn bilinear_sampling_bounds_collapse_single_texel_axes_and_nearest_selects_integer_loads() {
         let cases = [
             (
                 2.0,
@@ -3919,8 +3919,8 @@ mod tests {
                 8.0,
                 crate::texture::TextureFilter::Nearest,
             ),
-            [0.0, 0.0, 1.0, 1.0],
-            "nearest sampling must retain its full-texture clamp bounds",
+            [-1.0, 0.0, 1.0, 1.0],
+            "nearest sampling must select explicit integer texel loads",
         );
     }
 
