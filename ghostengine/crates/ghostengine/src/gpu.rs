@@ -1525,8 +1525,9 @@ struct VertexOutput {
     /// Returns logical CPU bytes retained by the display-list text fallback.
     ///
     /// This includes the reusable full-target text framebuffer and the texture
-    /// and stroke rasterization workspaces. It excludes allocator metadata and
-    /// GPU allocations. The framebuffer can be sizable at high resolutions.
+    /// and stroke rasterization workspaces. It excludes FontFace glyph caches,
+    /// allocator metadata and GPU allocations. Inspect FontFace::glyph_cache_stats
+    /// and configure those independent caches through set_glyph_cache_budget.
     #[must_use]
     pub fn display_list_cpu_workspace_bytes(&self) -> usize {
         display_list_cpu_workspace_bytes(
