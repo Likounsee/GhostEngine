@@ -3661,18 +3661,9 @@ mod tests {
         let height = 5;
         let clear = crate::Color::rgb(7, 11, 13);
         let rectangles = [
-            (
-                crate::Rect::new(0, 0, 4, 4),
-                crate::Color::rgb(101, 31, 51),
-            ),
-            (
-                crate::Rect::new(2, 1, 4, 3),
-                crate::Color::rgb(21, 151, 61),
-            ),
-            (
-                crate::Rect::new(6, 4, 3, 2),
-                crate::Color::rgb(11, 41, 201),
-            ),
+            (crate::Rect::new(0, 0, 4, 4), crate::Color::rgb(101, 31, 51)),
+            (crate::Rect::new(2, 1, 4, 3), crate::Color::rgb(21, 151, 61)),
+            (crate::Rect::new(6, 4, 3, 2), crate::Color::rgb(11, 41, 201)),
         ];
         let gpu_rectangles: Vec<_> = rectangles
             .iter()
