@@ -10,11 +10,11 @@ This document separates source-code implementation from runtime validation. The 
 |---|---:|---:|---:|
 | Backend foundation, adapter/device setup and off-screen target | 15% | 80% | 12.0 points |
 | Native GPU coverage of 2D commands and geometry | 25% | 67% | 16.75 points |
-| Resource reuse, staging and CPU/GPU transfer efficiency | 15% | 56% | 8.40 points |
+| Resource reuse, staging and CPU/GPU transfer efficiency | 15% | 57% | 8.55 points |
 | Presentation, resize lifecycle and device-loss recovery | 15% | 10% | 1.5 points |
 | Correctness tests, pixel parity and CI validation | 15% | 21% | 3.15 points |
 | Physical-device compatibility and repeatable benchmarks | 15% | 0% | 0.0 points |
-| **Total** | **100%** |  | **41.80 points ≈ 42%** |
+| **Total** | **100%** |  | **41.95 points ≈ 42%** |
 
 The workstream scores are engineering judgements from the implementation inventory below. They are not percentages of functions or lines of code. The estimate should move only when code, automated test results or hardware evidence closes one of the listed gaps. In particular, no speedup is implied by the 42% figure.
 
@@ -83,6 +83,7 @@ In particular:
 - [ ] Profile draw-call count, pipeline switches, buffer growth and command submission.
 - [x] Batch adjacent CPU-rasterized text commands into one transparent layer and one cropped GPU texture upload; replay borrows commands to avoid copying strings/shaped runs, and mixed command boundaries remain ordered.
 - [x] Expose retained CPU text-workspace byte accounting and explicit release/budget trimming to manage full-target fallback memory; add tests for over-budget release and within-budget retention. An opt-in automatic budget can enforce the cap after each successful display-list submission.
+- [x] Allow runtime per-FontFace glyph-cache budget changes, immediate least-recently-used eviction and retained-byte reporting; test budget reduction, zero retention, LRU preservation and budget increases.
 - [ ] Optimize only measured bottlenecks and retain pixel-equivalence tests.
 - [ ] Compare CPU and GPU end-to-end frame time on the same scenes, resolution, device, driver, build profile and synchronization policy.
 
