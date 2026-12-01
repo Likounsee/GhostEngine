@@ -6363,9 +6363,9 @@ fn gpu_append_antialiased_path(
 
 #[cfg(test)]
 mod tests {
-    use super::DisplayList;
     #[cfg(feature = "gpu-wgpu")]
     use super::gpu_crop_text_layer;
+    use super::DisplayList;
     #[cfg(feature = "gpu-wgpu")]
     use crate::rasterizer::Gradient;
     #[cfg(feature = "gpu-wgpu")]
