@@ -3694,6 +3694,7 @@ mod tests {
         use super::readback_buffer_layout;
 
         assert_eq!(readback_buffer_layout(1, 1).unwrap(), (256, 256, 4));
+        assert_eq!(readback_buffer_layout(63, 2).unwrap(), (256, 512, 504));
         assert_eq!(readback_buffer_layout(64, 2).unwrap(), (256, 512, 512));
         assert_eq!(readback_buffer_layout(65, 2).unwrap(), (512, 1024, 520));
     }
