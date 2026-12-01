@@ -63,11 +63,14 @@ In particular:
 - [ ] Add pixel-reference tests comparing GPU output with CPU output for each supported primitive, texture mode, gradient, fill rule, clip and supported stroke topology.
 - [ ] Exercise alpha compositing and overlapping geometry, especially native stroke meshes where overdraw can change translucent results.
 - [ ] Implement device-loss detection/recovery or explicitly return a stable terminal backend error and document recreation requirements.
-- [x] Validate non-zero target dimensions against the device limit before target creation or resize.\n- [ ] Add adapter-backed resize/readback tests, minimized-window policy and target recreation coverage.\n- [ ] Define and test resource-cache retention/invalidation across target resize and device recreation.
+- [x] Validate non-zero target dimensions against the device limit before target creation or resize.
+- [ ] Add adapter-backed resize/readback tests, minimized-window policy and target recreation coverage.
+- [ ] Define and test resource-cache retention/invalidation across target resize and device recreation.
 
 ### P1 — coverage
 - [ ] Inventory every display-list command and classify it as native GPU, CPU-prepared/GPU-executed, CPU fallback, or unsupported.
-- [x] Add source-space clipping regression coverage for reflected axis-aligned texture draws.\n- [x] Add native rotated/sheared texture quads using convex polygon clipping and UV interpolation; GPU-vs-CPU pixel-reference tests remain outstanding.
+- [x] Add source-space clipping regression coverage for reflected axis-aligned texture draws.
+- [x] Add native rotated/sheared texture quads using convex polygon clipping and UV interpolation; GPU-vs-CPU pixel-reference tests remain outstanding.
 - [ ] Expand native stroke/fill geometry only where overlap, winding, clipping and alpha behavior can be proven correct.
 - [ ] Keep unsupported features on the existing CPU fallback; never silently drop commands.
 - [ ] Establish whether native window/surface presentation belongs in this backend or in a separate host integration layer.
