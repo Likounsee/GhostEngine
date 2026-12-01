@@ -283,6 +283,10 @@ pub(crate) struct GpuTextureDraw {
     pub(crate) destination: GpuRect,
     pub(crate) flip_x: bool,
     pub(crate) flip_y: bool,
+    /// Triangle-list vertices as x, y, u, v. Six vertices cover a quad;
+    /// clipped affine quads can require up to eighteen.
+    pub(crate) vertices: [[f32; 4]; 18],
+    pub(crate) vertex_count: u8,
     pub(crate) filter: crate::texture::TextureFilter,
 }
 
@@ -1660,13 +1664,12 @@ struct VertexOutput {
             );
         }
 
-        let texture_vertex_count = u64::try_from(textures.len())
-            .ok()
-            .and_then(|count| count.checked_mul(6))
-            .ok_or(GpuRenderError::BatchTooLarge {
-                requested_bytes: u64::MAX,
-                limit_bytes: max_buffer_size,
-            })?;
+        let texture_vertex_count = textures.iter().try_fold(0_u64, |total, draw| {
+            total.checked_add(u64::from(draw.vertex_count))
+        }).ok_or(GpuRenderError::BatchTooLarge {
+            requested_bytes: u64::MAX,
+            limit_bytes: max_buffer_size,
+        })?;
         let texture_bytes = texture_vertex_count
             .checked_mul(TEXTURE_VERTEX_STRIDE)
             .ok_or(GpuRenderError::BatchTooLarge {
@@ -1987,24 +1990,14 @@ struct VertexOutput {
                     || source_x < 0.0 || source_y < 0.0 || source_width <= 0.0 || source_height <= 0.0
                     || source_right > draw.texture.width() as f32
                     || source_bottom > draw.texture.height() as f32
+                    || !(6..=18).contains(&draw.vertex_count)
+                    || draw.vertex_count % 3 != 0
+                    || !draw.vertices[..usize::from(draw.vertex_count)].iter().flatten().all(|v| v.is_finite())
                 {
                     return Err(GpuRenderError::InvalidRectangle);
                 }
                 self.ensure_texture_cached(&draw.texture)?;
-                let mut u0 = (source_x + 0.5).min(source_right - 0.5) / draw.texture.width() as f32;
-                let mut v0 = (source_y + 0.5).min(source_bottom - 0.5) / draw.texture.height() as f32;
-                let mut u1 = (source_right - 0.5).max(source_x + 0.5) / draw.texture.width() as f32;
-                let mut v1 = (source_bottom - 0.5).max(source_y + 0.5) / draw.texture.height() as f32;
-                if draw.flip_x { core::mem::swap(&mut u0, &mut u1); }
-                if draw.flip_y { core::mem::swap(&mut v0, &mut v1); }
-                let x0 = draw.destination.x;
-                let y0 = draw.destination.y;
-                let x1 = x0 + draw.destination.width;
-                let y1 = y0 + draw.destination.height;
-                for vertex in [
-                    [x0, y0, u0, v0], [x1, y0, u1, v0], [x0, y1, u0, v1],
-                    [x0, y1, u0, v1], [x1, y0, u1, v0], [x1, y1, u1, v1],
-                ] {
+                for vertex in &draw.vertices[..usize::from(draw.vertex_count)] {
                     for value in vertex {
                         self.texture_vertex_staging.extend_from_slice(&value.to_ne_bytes());
                     }
@@ -2089,9 +2082,11 @@ struct VertexOutput {
                         pass.set_vertex_buffer(0, self.texture_vertex_buffer.slice(..));
                         let end = start + count;
                         let mut index = start;
+                        let mut vertex_cursor = textures[..start].iter()
+                            .map(|draw| u32::from(draw.vertex_count)).sum::<u32>();
                         while index < end {
-                            // Consecutive quads sampling the same resource with
-                            // the same filter share one bind and one draw call.
+                            // Consecutive draws sampling the same resource and
+                            // filter share one bind and one GPU draw call.
                             let run_end = texture_run_end(textures, index, end);
                             let draw = &textures[index];
                             let cached = self.texture_cache.get(&draw.texture.gpu_cache_id())
@@ -2101,10 +2096,12 @@ struct VertexOutput {
                                 crate::texture::TextureFilter::Bilinear => &cached.linear_bind_group,
                             };
                             pass.set_bind_group(1, bind_group, &[]);
-                            let first = (index as u32) * 6;
-                            let last = (run_end as u32) * 6;
-                            debug_assert!(last <= texture_vertex_count_u32);
-                            pass.draw(first..last, 0..1);
+                            let run_vertices = textures[index..run_end].iter()
+                                .map(|draw| u32::from(draw.vertex_count)).sum::<u32>();
+                            let vertex_end = vertex_cursor + run_vertices;
+                            debug_assert!(vertex_end <= texture_vertex_count_u32);
+                            pass.draw(vertex_cursor..vertex_end, 0..1);
+                            vertex_cursor = vertex_end;
                             index = run_end;
                         }
                     }
