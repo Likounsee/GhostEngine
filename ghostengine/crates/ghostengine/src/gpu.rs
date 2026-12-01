@@ -334,6 +334,23 @@ pub(crate) fn build_nine_slice_regions(
     destination: GpuRect,
     margins: crate::NineSliceMargins,
 ) -> ([NineSliceRegion; 9], usize) {
+    let empty = (0.0, 0.0, 0.0, 0.0, GpuRect::new(0.0, 0.0, 0.0, 0.0));
+    // Match the CPU nine-slice contract: malformed source rectangles and
+    // borders extending beyond the source are ignored, never tessellated into
+    // negative UV extents or overflowing integer coordinates.
+    if source.width == 0
+        || source.height == 0
+        || source.x.checked_add(source.width).is_none()
+        || source.y.checked_add(source.height).is_none()
+        || u64::from(margins.left) + u64::from(margins.right)
+            > u64::from(source.width)
+        || u64::from(margins.top) + u64::from(margins.bottom)
+            > u64::from(source.height)
+        || !destination.is_valid()
+    {
+        return ([empty; 9], 0);
+    }
+
     let source_x = [
         source.x,
         source.x + margins.left,
@@ -372,7 +389,6 @@ pub(crate) fn build_nine_slice_regions(
         destination.y + destination.height - bottom * scale_y,
         destination.y + destination.height,
     ];
-    let empty = (0.0, 0.0, 0.0, 0.0, GpuRect::new(0.0, 0.0, 0.0, 0.0));
     let mut patches = [empty; 9];
     let mut count = 0;
     for row in 0..3 {
@@ -3791,6 +3807,31 @@ mod nine_slice_geometry_tests {
         assert!((patches[2].4.height - 3.0).abs() < f32::EPSILON);
         assert!((patches[3].4.x + patches[3].4.width - 11.0).abs() < f32::EPSILON);
         assert!((patches[3].4.y + patches[3].4.height - 13.0).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn nine_slice_rejects_margins_that_exceed_the_source_like_the_cpu_path() {
+        let (patches, count) = build_nine_slice_regions(
+            Rect::new(4, 8, 10, 10),
+            GpuRect::new(0.0, 0.0, 20.0, 20.0),
+            NineSliceMargins::new(6, 2, 5, 2),
+        );
+        assert_eq!(count, 0);
+        assert!(patches.iter().all(|patch| patch.2 == 0.0 && patch.3 == 0.0));
+    }
+
+    #[test]
+    fn nine_slice_rejects_invalid_source_and_destination_geometry() {
+        let margins = NineSliceMargins::new(1, 1, 1, 1);
+        for (source, destination) in [
+            (Rect::new(0, 0, 0, 10), GpuRect::new(0.0, 0.0, 10.0, 10.0)),
+            (Rect::new(u32::MAX - 2, 0, 4, 10), GpuRect::new(0.0, 0.0, 10.0, 10.0)),
+            (Rect::new(0, 0, 10, 10), GpuRect::new(0.0, 0.0, f32::NAN, 10.0)),
+            (Rect::new(0, 0, 10, 10), GpuRect::new(0.0, 0.0, -1.0, 10.0)),
+        ] {
+            let (_, count) = build_nine_slice_regions(source, destination, margins);
+            assert_eq!(count, 0);
+        }
     }
 
     #[test]
