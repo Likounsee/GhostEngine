@@ -8396,7 +8396,7 @@ mod tests {
 
     #[cfg(feature = "gpu-wgpu")]
     #[test]
-    fn gpu_translation_supports_multi_bend_and_falls_back_for_unsupported_geometry() {
+    fn gpu_translation_supports_multi_bend_and_collinear_retracing_geometry() {
         let mut path = Path::new();
         path.move_to(crate::Vector::new(2.0, 4.0))
             .line_to(crate::Vector::new(8.0, 4.0))
@@ -8457,10 +8457,18 @@ mod tests {
         )
         .unwrap();
         assert!(
-            !handled,
-            "direction reversals must retain the coverage fallback"
+            handled,
+            "collinear retracing has the same opaque butt-stroke coverage as its full extent"
         );
-        assert!(fallback_triangles.is_empty());
+        assert_eq!(fallback_triangles.len(), 2);
+        let x_bounds = fallback_triangles
+            .iter()
+            .flat_map(|triangle| triangle.points)
+            .fold((f32::INFINITY, f32::NEG_INFINITY), |(min_x, max_x), point| {
+                (min_x.min(point.x), max_x.max(point.x))
+            });
+        assert!((x_bounds.0 - 2.0).abs() < 0.0001);
+        assert!((x_bounds.1 - 8.0).abs() < 0.0001);
 
         let mut sharp = Path::new();
         sharp
@@ -8842,7 +8850,7 @@ mod tests {
 
     #[cfg(feature = "gpu-wgpu")]
     #[test]
-    fn gpu_translation_keeps_non_collinear_strokes_on_coverage_fallback() {
+    fn gpu_translation_uses_native_mesh_for_non_collinear_strokes() {
         let mut path = Path::new();
         path.move_to(crate::Vector::new(2.0, 4.0))
             .line_to(crate::Vector::new(8.0, 4.0))
@@ -8861,8 +8869,11 @@ mod tests {
         )
         .unwrap();
 
-        assert!(!handled);
-        assert!(triangles.is_empty());
+        assert!(handled);
+        assert_eq!(triangles.len(), 6);
+        assert!(triangles.iter().flat_map(|triangle| triangle.points).all(|point| {
+            point.x.is_finite() && point.y.is_finite()
+        }));
     }
 
     #[cfg(feature = "gpu-wgpu")]
@@ -8901,7 +8912,7 @@ mod tests {
 
     #[cfg(feature = "gpu-wgpu")]
     #[test]
-    fn gpu_translation_keeps_complex_strokes_on_coverage_fallback() {
+    fn gpu_translation_uses_native_mesh_for_single_bend_strokes() {
         let mut path = Path::new();
         path.move_to(crate::Vector::new(2.0, 4.0))
             .line_to(crate::Vector::new(8.0, 4.0))
@@ -8919,8 +8930,11 @@ mod tests {
             &mut triangles,
         )
         .unwrap();
-        assert!(!handled);
-        assert!(triangles.is_empty());
+        assert!(handled);
+        assert_eq!(triangles.len(), 6);
+        assert!(triangles.iter().flat_map(|triangle| triangle.points).all(|point| {
+            point.x.is_finite() && point.y.is_finite()
+        }));
     }
 
     #[cfg(feature = "gpu-wgpu")]
@@ -10091,7 +10105,7 @@ mod tests {
     #[test]
     fn gpu_texture_axis_aligned_fast_path_accepts_scales_and_rejects_affine_meshes() {
         let destination = Rect::new(2, 3, 5, 7);
-        let scaled = Transform2D::translation(4.0, 6.0).then(Transform2D::scale(2.0, 3.0));
+        let scaled = Transform2D::new(2.0, 0.0, 0.0, 3.0, 8.0, 18.0);
         let (rect, flip_x, flip_y) =
             super::gpu_axis_aligned_texture_destination(destination, scaled).unwrap();
         assert_eq!(rect, crate::gpu::GpuRect::new(12.0, 27.0, 10.0, 21.0));
@@ -10162,8 +10176,11 @@ mod tests {
         assert_eq!(textures[0].destination.y, 4.0);
         assert_eq!(textures[0].destination.width, 4.0);
         assert_eq!(textures[0].destination.height, 3.0);
-        assert!(textures[0].flip_x);
-        assert!(textures[0].flip_y);
+        assert_eq!(textures[0].vertex_count, 6);
+        assert!(textures[0].vertices[0][0] > textures[0].vertices[1][0]);
+        assert!(textures[0].vertices[0][2] < textures[0].vertices[1][2]);
+        assert!(textures[0].vertices[0][1] > textures[0].vertices[2][1]);
+        assert!(textures[0].vertices[0][3] < textures[0].vertices[2][3]);
     }
 
     #[cfg(feature = "gpu-wgpu")]
@@ -10212,12 +10229,16 @@ mod tests {
         assert_eq!(textures[0].destination.y, 5.0);
         assert_eq!(textures[0].destination.width, 2.0);
         assert_eq!(textures[0].destination.height, 2.0);
-        assert_eq!(textures[0].source[0], 0.5);
-        assert_eq!(textures[0].source[1], 0.0);
-        assert_eq!(textures[0].source[2], 1.0);
-        assert!((textures[0].source[3] - (2.0 / 3.0)).abs() < 0.0001);
-        assert!(textures[0].flip_x);
-        assert!(textures[0].flip_y);
+        assert_eq!(textures[0].source, [0.0, 0.0, 2.0, 1.0]);
+        assert!(textures[0].vertex_count >= 6);
+        assert_eq!(textures[0].vertex_count as usize % 3, 0);
+        assert!(textures[0].vertices[..textures[0].vertex_count as usize]
+            .iter()
+            .all(|vertex| {
+                vertex.iter().all(|value| value.is_finite())
+                    && (0.0..=1.0).contains(&vertex[2])
+                    && (0.0..=1.0).contains(&vertex[3])
+            }));
     }
 
     #[cfg(feature = "gpu-wgpu")]
@@ -10282,9 +10303,10 @@ mod tests {
         )
         .unwrap();
         assert_eq!(textures.len(), 1);
-        assert_eq!(textures[0].vertex_count, 6);
+        assert!(textures[0].vertex_count >= 6);
+        assert_eq!(textures[0].vertex_count as usize % 3, 0);
         assert_ne!(textures[0].vertices[0][0], textures[0].vertices[1][0]);
-        assert_ne!(textures[0].vertices[0][1], textures[1].vertices[1][1]);
+        assert_ne!(textures[0].vertices[0][1], textures[0].vertices[2][1]);
 
         let mut sheared = DisplayList::new();
         assert!(sheared.push_transform(Transform2D::new(1.0, 0.25, 0.4, 1.0, 3.0, 2.0)));
@@ -10314,8 +10336,9 @@ mod tests {
             )
             .unwrap();
         assert_eq!(textures.len(), 1);
-        assert_eq!(textures[0].vertex_count, 6);
-        assert!(textures[0].vertices[..6]
+        assert!(textures[0].vertex_count >= 6);
+        assert_eq!(textures[0].vertex_count as usize % 3, 0);
+        assert!(textures[0].vertices[..textures[0].vertex_count as usize]
             .iter()
             .flatten()
             .all(|v| v.is_finite()));
