@@ -10223,7 +10223,12 @@ mod tests {
         assert!(list.push_transform(Transform2D::scale(-2.0, -3.0)));
         assert!(list.push_transform(Transform2D::translation(10.0, 10.0)));
         list.draw_texture(
-            Texture::new(2, 2, vec![Color::RED, Color::BLUE, Color::GREEN, Color::WHITE]).unwrap(),
+            Texture::new(
+                2,
+                2,
+                vec![Color::RED, Color::BLUE, Color::GREEN, Color::WHITE],
+            )
+            .unwrap(),
             Rect::new(1, 1, 2, 1),
             TextureFilter::Nearest,
         );
