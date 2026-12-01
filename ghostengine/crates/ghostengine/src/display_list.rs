@@ -5313,10 +5313,14 @@ fn gpu_crop_text_layer(
         let end = start + cropped_width as usize;
         pixels.extend_from_slice(&layer.pixels()[start..end]);
     }
-    let texture = Texture::try_from_pixels(cropped_width, cropped_height, &pixels)
-        .map_err(|_| crate::gpu::GpuRenderError::AllocationFailed {
+    // Transfer the cropped allocation directly into the immutable texture.
+    // The previous borrowed-slice constructor copied every glyph pixel again.
+    let cropped = Framebuffer::from_pixels(cropped_width, cropped_height, pixels).map_err(|_| {
+        crate::gpu::GpuRenderError::AllocationFailed {
             requested_bytes: pixel_count.saturating_mul(core::mem::size_of::<Color>()),
-        })?;
+        }
+    })?;
+    let texture = Texture::from_framebuffer_owned(cropped);
     Ok(Some((left, top, texture)))
 }
 
