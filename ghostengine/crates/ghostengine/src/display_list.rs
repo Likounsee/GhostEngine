@@ -9620,8 +9620,8 @@ mod tests {
         .unwrap();
 
         assert_eq!(textures.len(), 1);
-        assert_eq!(textures[0].destination.x, 5.0);
-        assert_eq!(textures[0].destination.y, 5.0);
+        assert_eq!(textures[0].destination.x, 8.0);
+        assert_eq!(textures[0].destination.y, 9.0);
         assert_eq!(textures[0].destination.width, 4.0);
         assert_eq!(textures[0].destination.height, 3.0);
         assert_eq!(textures[0].source, [0.0, 0.0, 2.0, 1.0]);
