@@ -33,7 +33,8 @@ Source of truth: `ghostengine/crates/ghostengine/src/gpu.rs` and `display_list.r
 | Rectangle primitives | Yes | Instanced GPU path |
 | Triangle geometry | Yes | GPU vertex path |
 | Ordered display lists | Yes | Rectangles, triangles, textures and gradients retain command order and share a render pass |
-| Textures | Yes | Cached GPU copies, nearest/bilinear sampling, regions, clipping, nine-slice and affine transforms (including rotation, shear and reflections) via clipped GPU triangle meshes with interpolated UVs |\n| Text | Partial | Existing CPU shaping, hinting and glyph rasterization is retained; each text command is rasterized to a transparent CPU layer, cropped to glyph bounds and uploaded as an ordered GPU texture draw. A native GPU glyph atlas is not implemented |
+| Textures | Yes | Cached GPU copies, nearest/bilinear sampling, regions, clipping, nine-slice and affine transforms (including rotation, shear and reflections) via clipped GPU triangle meshes with interpolated UVs |
+| Text | Partial | Existing CPU shaping, hinting and glyph rasterization is retained; each text command is rasterized to a transparent CPU layer, cropped to glyph bounds and uploaded as an ordered GPU texture draw. A native GPU glyph atlas is not implemented |
 | Gradients | Yes | Linear, radial and conic shader evaluation through cached lookup tables; unsupported/hard-stop cases retain CPU fallback |
 | Path fills | Partial | Tessellated GPU geometry; supported AA fills can use MSAA; unsupported cases retain CPU coverage fallback |
 | Strokes | Partial | Native meshes for several collinear, bent and closed contour cases; complex/unsupported cases retain CPU coverage fallback |
@@ -68,7 +69,8 @@ In particular:
 - [ ] Define and test resource-cache retention/invalidation across target resize and device recreation.
 
 ### P1 — coverage
-- [ ] Complete the inventory of every display-list command and classify it as native GPU, CPU-prepared/GPU-executed, CPU fallback, or unsupported.\n- [x] Preserve scalar and shaped text in GPU display lists through ordered CPU-rasterized, glyph-bounds-cropped texture layers; native glyph-atlas rendering remains outstanding.
+- [ ] Complete the inventory of every display-list command and classify it as native GPU, CPU-prepared/GPU-executed, CPU fallback, or unsupported.
+- [x] Preserve scalar and shaped text in GPU display lists through ordered CPU-rasterized, glyph-bounds-cropped texture layers; native glyph-atlas rendering remains outstanding.
 - [x] Add source-space clipping regression coverage for reflected axis-aligned texture draws.
 - [x] Add native rotated/sheared texture quads using convex polygon clipping and UV interpolation; GPU-vs-CPU pixel-reference tests remain outstanding.
 - [ ] Expand native stroke/fill geometry only where overlap, winding, clipping and alpha behavior can be proven correct.
