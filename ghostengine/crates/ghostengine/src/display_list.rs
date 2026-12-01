@@ -5267,36 +5267,38 @@ fn gpu_append_affine_texture_draw(
         crate::Vector::new(x1, y1),
         crate::Vector::new(x0, y1),
     ];
-    let mut polygon = Vec::new();
-    polygon.try_reserve(8).map_err(|_| crate::gpu::GpuRenderError::AllocationFailed {
-        requested_bytes: 8 * core::mem::size_of::<[f32; 4]>(),
-    })?;
-    for (point, uv) in corners.into_iter().zip([[u0, v0], [u1, v0], [u1, v1], [u0, v1]]) {
+    // A convex quad clipped by an axis-aligned rectangle has at most eight
+    // vertices. Keep both clipping buffers on the stack to avoid per-draw heap
+    // allocation in the affine texture path.
+    let mut polygon = [[0.0; 4]; 8];
+    let mut polygon_len = 4;
+    for (index, (point, uv)) in corners.into_iter()
+        .zip([[u0, v0], [u1, v0], [u1, v1], [u0, v1]])
+        .enumerate()
+    {
         let transformed = transform.transform_point(point);
         if !transformed.x.is_finite() || !transformed.y.is_finite() {
             return Err(crate::gpu::GpuRenderError::InvalidRectangle);
         }
-        polygon.push([transformed.x, transformed.y, uv[0], uv[1]]);
+        polygon[index] = [transformed.x, transformed.y, uv[0], uv[1]];
     }
-    // Sutherland–Hodgman clipping keeps the affine UV mapping continuous at
-    // every clip intersection. A convex quad clipped by a rectangle has <= 8 vertices.
+    // Sutherland–Hodgman clipping interpolates both position and UV at every
+    // intersection, preserving the source mapping for rotated and sheared quads.
     for (axis, boundary, keep_greater) in [
         (0_usize, clip_left, true),
         (0, clip_right, false),
         (1, clip_top, true),
         (1, clip_bottom, false),
     ] {
-        let mut clipped = Vec::new();
-        clipped.try_reserve(8).map_err(|_| crate::gpu::GpuRenderError::AllocationFailed {
-            requested_bytes: 8 * core::mem::size_of::<[f32; 4]>(),
-        })?;
-        if polygon.is_empty() { break; }
+        if polygon_len == 0 { break; }
+        let mut clipped = [[0.0; 4]; 8];
+        let mut clipped_len = 0;
         let inside = |point: &[f32; 4]| {
             if keep_greater { point[axis] >= boundary } else { point[axis] <= boundary }
         };
-        let mut previous = *polygon.last().expect("non-empty polygon checked");
+        let mut previous = polygon[polygon_len - 1];
         let mut previous_inside = inside(&previous);
-        for current in polygon.iter().copied() {
+        for current in polygon[..polygon_len].iter().copied() {
             let current_inside = inside(&current);
             if current_inside != previous_inside {
                 let denominator = current[axis] - previous[axis];
@@ -5308,29 +5310,38 @@ fn gpu_append_affine_texture_draw(
                             + (current[component] - previous[component]) * t;
                     }
                     intersection[axis] = boundary;
-                    clipped.push(intersection);
+                    if clipped_len == clipped.len() {
+                        return Err(crate::gpu::GpuRenderError::UnsupportedDisplayListCommand);
+                    }
+                    clipped[clipped_len] = intersection;
+                    clipped_len += 1;
                 }
             }
-            if current_inside { clipped.push(current); }
+            if current_inside {
+                if clipped_len == clipped.len() {
+                    return Err(crate::gpu::GpuRenderError::UnsupportedDisplayListCommand);
+                }
+                clipped[clipped_len] = current;
+                clipped_len += 1;
+            }
             previous = current;
             previous_inside = current_inside;
         }
         polygon = clipped;
+        polygon_len = clipped_len;
     }
-    if polygon.len() < 3 { return Ok(()); }
-    if polygon.len() > 8 {
-        return Err(crate::gpu::GpuRenderError::UnsupportedDisplayListCommand);
-    }
-    let min_x = polygon.iter().map(|p| p[0]).fold(f32::INFINITY, f32::min);
-    let min_y = polygon.iter().map(|p| p[1]).fold(f32::INFINITY, f32::min);
-    let max_x = polygon.iter().map(|p| p[0]).fold(f32::NEG_INFINITY, f32::max);
-    let max_y = polygon.iter().map(|p| p[1]).fold(f32::NEG_INFINITY, f32::max);
+    if polygon_len < 3 { return Ok(()); }
+    let clipped_polygon = &polygon[..polygon_len];
+    let min_x = clipped_polygon.iter().map(|p| p[0]).fold(f32::INFINITY, f32::min);
+    let min_y = clipped_polygon.iter().map(|p| p[1]).fold(f32::INFINITY, f32::min);
+    let max_x = clipped_polygon.iter().map(|p| p[0]).fold(f32::NEG_INFINITY, f32::max);
+    let max_y = clipped_polygon.iter().map(|p| p[1]).fold(f32::NEG_INFINITY, f32::max);
     let bounds = crate::gpu::GpuRect::new(min_x, min_y, max_x - min_x, max_y - min_y);
     if !bounds.is_valid() { return Ok(()); }
-    let triangle_vertices = (polygon.len() - 2) * 3;
+    let triangle_vertices = (polygon_len - 2) * 3;
     let mut vertices = [[0.0; 4]; 18];
     let mut cursor = 0;
-    for index in 1..polygon.len() - 1 {
+    for index in 1..polygon_len - 1 {
         for point in [polygon[0], polygon[index], polygon[index + 1]] {
             vertices[cursor] = point;
             cursor += 1;
