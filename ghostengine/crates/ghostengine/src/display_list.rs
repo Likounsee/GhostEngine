@@ -9639,6 +9639,37 @@ mod tests {
 
     #[cfg(feature = "gpu-wgpu")]
     #[test]
+    fn gpu_texture_transform_classifier_accepts_axis_scales_and_rejects_shear_rotation() {
+        let destination = Rect::new(2, 3, 5, 7);
+        let scaled = Transform2D::translation(4.0, 6.0)
+            .then(Transform2D::scale(2.0, 3.0));
+        let (rect, flip_x, flip_y) =
+            super::gpu_axis_aligned_texture_destination(destination, scaled).unwrap();
+        assert_eq!(rect, crate::gpu::GpuRect::new(12.0, 27.0, 10.0, 21.0));
+        assert!(!flip_x);
+        assert!(!flip_y);
+
+        let sheared = Transform2D::new(1.0, 0.25, 0.0, 1.0, 0.0, 0.0);
+        assert!(super::gpu_axis_aligned_texture_destination(destination, sheared).is_none());
+        assert!(super::gpu_axis_aligned_texture_destination(
+            destination,
+            Transform2D::rotation(0.25),
+        )
+        .is_none());
+        assert!(super::gpu_axis_aligned_texture_destination(
+            Rect::new(0, 0, 0, 7),
+            Transform2D::IDENTITY,
+        )
+        .is_none());
+        assert!(super::gpu_axis_aligned_texture_destination(
+            destination,
+            Transform2D::new(f32::NAN, 0.0, 0.0, 1.0, 0.0, 0.0),
+        )
+        .is_none());
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
     fn gpu_translation_supports_reflected_axis_aligned_texture_draws() {
         use crate::{Texture, TextureFilter};
 
