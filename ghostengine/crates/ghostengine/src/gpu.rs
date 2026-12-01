@@ -913,6 +913,8 @@ pub struct GpuOffscreenTarget<'a> {
     display_list_antialias_scratch: crate::display_list::GpuAntialiasScratch,
     // Retain CPU text compatibility resources across ordered text runs/frames.
     display_list_text_layer: Option<crate::Framebuffer>,
+    // Stable CPU texture identity avoids re-uploading unchanged static text.
+    display_list_text_texture: Option<Arc<crate::Texture>>,
     // Bounds of non-transparent pixels left by the previous text run.
     display_list_text_layer_dirty_bounds: Option<crate::Rect>,
     display_list_text_texture_scratch: crate::texture::TextureDrawScratch,
@@ -1554,6 +1556,7 @@ struct VertexOutput {
             last_display_list_stats: GpuFrameStats::default(),
             display_list_antialias_scratch: crate::display_list::GpuAntialiasScratch::default(),
             display_list_text_layer: None,
+            display_list_text_texture: None,
             display_list_text_layer_dirty_bounds: None,
             display_list_text_texture_scratch: crate::texture::TextureDrawScratch::default(),
             display_list_text_stroke_scratch: crate::stroke::StrokeScratch::default(),
@@ -1622,6 +1625,7 @@ struct VertexOutput {
     pub fn release_display_list_cpu_workspace(&mut self) -> usize {
         let before = self.display_list_cpu_workspace_bytes();
         self.display_list_text_layer = None;
+        self.display_list_text_texture = None;
         self.display_list_text_layer_dirty_bounds = None;
         self.display_list_text_texture_scratch.release();
         self.display_list_text_stroke_scratch.release();
@@ -1674,6 +1678,7 @@ struct VertexOutput {
             &mut self.display_list_antialias_scratch,
             &mut self.display_list_text_layer,
             &mut self.display_list_text_layer_dirty_bounds,
+            &mut self.display_list_text_texture,
             &mut self.display_list_text_texture_scratch,
             &mut self.display_list_text_stroke_scratch,
         );
