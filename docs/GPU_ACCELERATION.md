@@ -10,13 +10,13 @@ This document separates source-code implementation from runtime validation. The 
 |---|---:|---:|---:|
 | Backend foundation, adapter/device setup and off-screen target | 15% | 80% | 12.0 points |
 | Native GPU coverage of 2D commands and geometry | 25% | 67% | 16.75 points |
-| Resource reuse, staging and CPU/GPU transfer efficiency | 15% | 54% | 8.10 points |
+| Resource reuse, staging and CPU/GPU transfer efficiency | 15% | 55% | 8.25 points |
 | Presentation, resize lifecycle and device-loss recovery | 15% | 10% | 1.5 points |
 | Correctness tests, pixel parity and CI validation | 15% | 21% | 3.15 points |
 | Physical-device compatibility and repeatable benchmarks | 15% | 0% | 0.0 points |
-| **Total** | **100%** |  | **41.50 points ≈ 42%** |
+| **Total** | **100%** |  | **41.65 points ≈ 42%** |
 
-The workstream scores are engineering judgements from the implementation inventory below. They are not percentages of functions or lines of code. The estimate should move only when code, automated test results or hardware evidence closes one of the listed gaps. In particular, no speedup is implied by the 41% figure.
+The workstream scores are engineering judgements from the implementation inventory below. They are not percentages of functions or lines of code. The estimate should move only when code, automated test results or hardware evidence closes one of the listed gaps. In particular, no speedup is implied by the 42% figure.
 
 ### Runtime instrumentation
 
@@ -34,7 +34,7 @@ Source of truth: `ghostengine/crates/ghostengine/src/gpu.rs` and `display_list.r
 | Triangle geometry | Yes | GPU vertex path |
 | Ordered display lists | Yes | Rectangles, triangles, textures and gradients retain command order and share a render pass |
 | Textures | Yes | Cached GPU copies, nearest/bilinear sampling, regions, clipping, nine-slice and affine transforms (including rotation, shear and reflections) via clipped GPU triangle meshes with interpolated UVs |
-| Text | Partial | Existing CPU shaping, hinting and glyph rasterization is retained; consecutive text commands are replayed together from a borrowed command slice into one transparent CPU layer, without cloning their strings or shaped runs; the target retains that full-size layer plus texture/stroke raster workspaces across text runs and frames, clearing/reusing them rather than reallocating for each run. The layer is cropped once to glyph bounds, and the cropped pixel allocation is transferred into the texture without a second full pixel copy before one ordered GPU texture draw. Non-text commands still delimit runs. A native GPU glyph atlas is not implemented |
+| Text | Partial | Existing CPU shaping, hinting and glyph rasterization is retained; consecutive text commands are replayed together from a borrowed command slice into one transparent CPU layer, without cloning their strings or shaped runs; the target retains that full-size layer plus texture/stroke raster workspaces across text runs and frames, clearing/reusing them rather than reallocating for each run. Public byte accounting and explicit release/budget-trim methods let applications inspect and bound this retained CPU memory; a framebuffer larger than the requested budget is dropped and recreated lazily. The layer is cropped once to glyph bounds, and the cropped pixel allocation is transferred into the texture without a second full pixel copy before one ordered GPU texture draw. Non-text commands still delimit runs. A native GPU glyph atlas is not implemented |
 | Gradients | Yes | Linear, radial and conic shader evaluation through cached lookup tables; unsupported/hard-stop cases retain CPU fallback |
 | Path fills | Partial | Tessellated GPU geometry; supported AA fills can use MSAA; unsupported cases retain CPU coverage fallback |
 | Strokes | Partial | Native meshes for several collinear, bent and closed contour cases; complex/unsupported cases retain CPU coverage fallback |
@@ -82,6 +82,7 @@ In particular:
 - [ ] Measure cache hit/miss behavior and upload volume for textures and gradient lookup tables.
 - [ ] Profile draw-call count, pipeline switches, buffer growth and command submission.
 - [x] Batch adjacent CPU-rasterized text commands into one transparent layer and one cropped GPU texture upload; replay borrows commands to avoid copying strings/shaped runs, and mixed command boundaries remain ordered.
+- [x] Expose retained CPU text-workspace byte accounting and explicit release/budget trimming to manage full-target fallback memory.
 - [ ] Optimize only measured bottlenecks and retain pixel-equivalence tests.
 - [ ] Compare CPU and GPU end-to-end frame time on the same scenes, resolution, device, driver, build profile and synchronization policy.
 
