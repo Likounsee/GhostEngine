@@ -10716,11 +10716,10 @@ mod tests {
         )
         .unwrap();
 
-        let retained_layer = layer.as_ref().expect("retained text framebuffer should be reused");
         for y in previous_bounds.y..previous_bounds.y + previous_bounds.height {
             for x in previous_bounds.x..previous_bounds.x + previous_bounds.width {
                 assert_eq!(
-                    retained_layer.get_pixel(x, y),
+                    layer.as_ref().expect("retained text framebuffer should be reused").get_pixel(x, y),
                     Some(Color::TRANSPARENT),
                     "stale text pixel remained at ({x}, {y})",
                 );
@@ -10745,6 +10744,7 @@ mod tests {
             &mut stroke_scratch,
         )
         .unwrap();
+        let retained_layer = layer.as_ref().expect("retained text framebuffer should be reused");
         assert!(Arc::ptr_eq(&second_texture, &output[2].texture));
         assert_eq!(
             second_texture.gpu_cache_id(),
