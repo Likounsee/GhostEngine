@@ -10401,6 +10401,11 @@ mod tests {
         // the lower two-thirds vertically in target space. Because both axes
         // are reflected, source-space cropping starts at the opposite edge.
         assert_eq!(textures[0].source, [0.5, 0.0, 1.0, 2.0 / 3.0]);
+        assert_eq!(
+            textures[0].sampling_bounds,
+            [0.0, 0.0, 2.0, 1.0],
+            "clipping must preserve the original source region for bilinear sampling bounds",
+        );
         assert!(textures[0].vertex_count >= 6);
         assert_eq!(textures[0].vertex_count as usize % 3, 0);
         assert!(textures[0].vertices[..textures[0].vertex_count as usize]
