@@ -478,6 +478,7 @@ pub enum GpuRenderError {
         requested_bytes: u64,
         limit_bytes: u64,
     },
+    ReadbackFailed(String),
 }
 
 impl fmt::Display for GpuRenderError {
@@ -523,6 +524,7 @@ impl fmt::Display for GpuRenderError {
                 formatter,
                 "GPU render batch needs {requested_bytes} bytes, exceeding the {limit_bytes}-byte buffer limit"
             ),
+            Self::ReadbackFailed(message) => write!(formatter, "GPU target readback failed: {message}"),
         }
     }
 }
@@ -829,6 +831,46 @@ fn pack_texture_upload_pixels(
         rgba[2] = pixel.b;
         rgba[3] = pixel.a;
     }
+}
+
+fn readback_buffer_layout(
+    width: u32,
+    height: u32,
+) -> Result<(u32, u64, usize), GpuRenderError> {
+    if width == 0 || height == 0 {
+        return Err(GpuRenderError::InvalidDimensions { width, height });
+    }
+
+    let bytes_per_pixel = 4_u32;
+    let unpadded_bytes_per_row = width
+        .checked_mul(bytes_per_pixel)
+        .ok_or(GpuRenderError::AllocationFailed {
+            requested_bytes: usize::MAX,
+        })?;
+    let alignment = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+    let padded_bytes_per_row = unpadded_bytes_per_row
+        .checked_add(alignment - 1)
+        .map(|bytes| (bytes / alignment) * alignment)
+        .ok_or(GpuRenderError::AllocationFailed {
+            requested_bytes: usize::MAX,
+        })?;
+    let buffer_size = u64::from(padded_bytes_per_row)
+        .checked_mul(u64::from(height))
+        .ok_or(GpuRenderError::AllocationFailed {
+            requested_bytes: usize::MAX,
+        })?;
+    let output_size = usize::try_from(unpadded_bytes_per_row)
+        .ok()
+        .and_then(|row| row.checked_mul(height as usize))
+        .ok_or(GpuRenderError::AllocationFailed {
+            requested_bytes: usize::MAX,
+        })?;
+
+    Ok((
+        padded_bytes_per_row,
+        buffer_size,
+        output_size,
+    ))
 }
 
 fn texture_upload_layout(width: u32, height: u32) -> Result<(u64, u32, usize), GpuRenderError> {
@@ -3308,6 +3350,94 @@ struct VertexOutput {
         self.sample_count
     }
 
+    /// Reads the resolved target pixels into tightly packed, row-major RGBA8 bytes.
+    ///
+    /// This operation synchronizes with the GPU and is intended for screenshots,
+    /// diagnostics and pixel-reference tests, not for a latency-sensitive frame loop.
+    pub fn read_pixels(&self) -> Result<Vec<u8>, GpuRenderError> {
+        let (padded_bytes_per_row, buffer_size, output_size) =
+            readback_buffer_layout(self.width, self.height)?;
+        let unpadded_bytes_per_row = usize::try_from(self.width)
+            .ok()
+            .and_then(|width| width.checked_mul(4))
+            .ok_or(GpuRenderError::AllocationFailed {
+                requested_bytes: usize::MAX,
+            })?;
+
+        let buffer = self.context._device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("GhostEngine off-screen pixel readback"),
+            size: buffer_size,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder =
+            self.context
+                ._device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("GhostEngine off-screen pixel readback encoder"),
+                });
+        encoder.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo {
+                texture: &self._texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(padded_bytes_per_row),
+                    rows_per_image: Some(self.height),
+                },
+            },
+            wgpu::Extent3d {
+                width: self.width,
+                height: self.height,
+                depth_or_array_layers: 1,
+            },
+        );
+        let submission = self.context._queue.submit(Some(encoder.finish()));
+
+        let slice = buffer.slice(..);
+        let (sender, receiver) = std::sync::mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |result| {
+            let _ = sender.send(result);
+        });
+        self.context
+            ._device
+            .poll(wgpu::PollType::Wait {
+                submission_index: Some(submission),
+                timeout: None,
+            })
+            .map_err(|error| GpuRenderError::ReadbackFailed(error.to_string()))?;
+        receiver
+            .recv()
+            .map_err(|error| GpuRenderError::ReadbackFailed(error.to_string()))?
+            .map_err(|error| GpuRenderError::ReadbackFailed(error.to_string()))?;
+
+        let mapped = slice.get_mapped_range();
+        let padded_row_bytes = padded_bytes_per_row as usize;
+        let mut pixels = Vec::new();
+        pixels
+            .try_reserve_exact(output_size)
+            .map_err(|_| GpuRenderError::AllocationFailed {
+                requested_bytes: output_size,
+            })?;
+        pixels.resize(output_size, 0);
+        for row in 0..self.height as usize {
+            let source_start = row * padded_row_bytes;
+            let source_end = source_start + unpadded_bytes_per_row;
+            let destination_start = row * unpadded_bytes_per_row;
+            let destination_end = destination_start + unpadded_bytes_per_row;
+            pixels[destination_start..destination_end]
+                .copy_from_slice(&mapped[source_start..source_end]);
+        }
+        drop(mapped);
+        buffer.unmap();
+        Ok(pixels)
+    }
+
     /// Clears the target and draws one solid rectangle on the GPU.
     pub fn render_rect(
         &mut self,
@@ -3461,6 +3591,29 @@ mod tests {
         select_msaa_sample_count_for_mode, validate_display_list_batches, viewport_uniform_bytes,
         GpuAntialiasingMode, GpuColor, GpuDisplayListBatch, GpuFrameStats, GpuRect,
     };
+
+    #[test]
+    fn readback_layout_pads_rows_and_keeps_output_tightly_packed() {
+        use super::readback_buffer_layout;
+
+        assert_eq!(readback_buffer_layout(1, 1).unwrap(), (256, 256, 4));
+        assert_eq!(readback_buffer_layout(64, 2).unwrap(), (256, 512, 512));
+        assert_eq!(readback_buffer_layout(65, 2).unwrap(), (512, 1024, 520));
+    }
+
+    #[test]
+    fn readback_layout_rejects_zero_dimensions_and_overflow() {
+        use super::readback_buffer_layout;
+
+        assert!(matches!(
+            readback_buffer_layout(0, 1),
+            Err(super::GpuRenderError::InvalidDimensions { .. })
+        ));
+        assert!(matches!(
+            readback_buffer_layout(u32::MAX, 1),
+            Err(super::GpuRenderError::AllocationFailed { .. })
+        ));
+    }
 
     #[test]
     fn gpu_frame_stats_default_retained_text_workspace_to_zero() {
