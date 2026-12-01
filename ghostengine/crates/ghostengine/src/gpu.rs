@@ -3459,11 +3459,17 @@ mod tests {
         assert_eq!(texture_upload_layout(16, 8).unwrap(), (512, 64, 512));
         assert_eq!(
             texture_upload_layout(0, 8),
-            Err(super::GpuRenderError::InvalidDimensions { width: 0, height: 8 })
+            Err(super::GpuRenderError::InvalidDimensions {
+                width: 0,
+                height: 8
+            })
         );
         assert_eq!(
             texture_upload_layout(16, 0),
-            Err(super::GpuRenderError::InvalidDimensions { width: 16, height: 0 })
+            Err(super::GpuRenderError::InvalidDimensions {
+                width: 16,
+                height: 0
+            })
         );
         assert!(texture_upload_layout(u32::MAX, 1).is_err());
     }
