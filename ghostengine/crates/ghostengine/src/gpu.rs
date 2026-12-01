@@ -826,10 +826,7 @@ fn display_list_cpu_workspace_bytes(
     stroke_scratch: &crate::stroke::StrokeScratch,
 ) -> usize {
     let retained_texture_bytes = retained_text_texture.map_or(0, |texture| {
-        texture
-            .pixels()
-            .len()
-            .saturating_mul(core::mem::size_of::<crate::Color>())
+        texture.allocated_bytes()
     });
     layer
         .map_or(0, crate::Framebuffer::allocated_bytes)
@@ -853,10 +850,7 @@ fn trim_display_list_cpu_workspace(
     );
     let mut remaining_budget = budget_bytes;
     let retained_texture_bytes = retained_text_texture.as_ref().map_or(0, |texture| {
-        texture
-            .pixels()
-            .len()
-            .saturating_mul(core::mem::size_of::<crate::Color>())
+        texture.allocated_bytes()
     });
     if retained_texture_bytes > remaining_budget {
         *retained_text_texture = None;
