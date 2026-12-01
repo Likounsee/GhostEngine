@@ -3256,7 +3256,10 @@ fn gpu_append_native_stroke(
         return Ok(true);
     };
     if antialias
-        || !matches!(style.cap, StrokeCap::Butt | StrokeCap::Square | StrokeCap::Round)
+        || !matches!(
+            style.cap,
+            StrokeCap::Butt | StrokeCap::Square | StrokeCap::Round
+        )
         || !style.width.is_finite()
         || style.width <= 0.0
         || (style.join == crate::StrokeJoin::Miter
@@ -3275,12 +3278,8 @@ fn gpu_append_native_stroke(
             continue;
         }
         let subpath_triangles = if subpath.closed {
-            let triangles = gpu_native_closed_stroke_triangle_count(
-                &subpath.points,
-                radius,
-                style,
-                color,
-            );
+            let triangles =
+                gpu_native_closed_stroke_triangle_count(&subpath.points, radius, style, color);
             let Some(triangles) = triangles else {
                 return Ok(false);
             };
@@ -3318,11 +3317,11 @@ fn gpu_append_native_stroke(
     let maximum_output = if effective_clip == target_bounds {
         triangle_count
     } else {
-        triangle_count.checked_mul(5).ok_or(
-            crate::gpu::GpuRenderError::AllocationFailed {
+        triangle_count
+            .checked_mul(5)
+            .ok_or(crate::gpu::GpuRenderError::AllocationFailed {
                 requested_bytes: usize::MAX,
-            },
-        )?
+            })?
     };
     output.try_reserve(maximum_output).map_err(|_| {
         crate::gpu::GpuRenderError::AllocationFailed {
@@ -3426,12 +3425,8 @@ fn gpu_native_closed_stroke_triangle_count(
         .with_miter_limit(style.miter_limit);
     for index in 0..count {
         let next = (index + 1) % count;
-        if gpu_native_collinear_stroke_quad(
-            &[points[index], points[next]],
-            radius,
-            StrokeCap::Butt,
-        )
-        .is_none()
+        if gpu_native_collinear_stroke_quad(&[points[index], points[next]], radius, StrokeCap::Butt)
+            .is_none()
         {
             return None;
         }
@@ -3499,7 +3494,10 @@ fn gpu_stroke_segments_intersect(
     let ab_d = cross(a, b, d);
     let cd_a = cross(c, d, a);
     let cd_b = cross(c, d, b);
-    if ![ab_c, ab_d, cd_a, cd_b].iter().all(|value| value.is_finite()) {
+    if ![ab_c, ab_d, cd_a, cd_b]
+        .iter()
+        .all(|value| value.is_finite())
+    {
         return true;
     }
     let scale = [
@@ -3567,15 +3565,10 @@ fn gpu_append_native_closed_stroke(
         let previous = (index + count - 1) % count;
         let next = (index + 1) % count;
         let bend_points = [points[previous], points[index], points[next]];
-        if let Some(bend) = gpu_native_single_bend_stroke(&bend_points, radius, join_style, Color::WHITE) {
-            gpu_append_native_bend_stroke(
-                &bend_points,
-                bend,
-                clip,
-                target_bounds,
-                color,
-                output,
-            )?;
+        if let Some(bend) =
+            gpu_native_single_bend_stroke(&bend_points, radius, join_style, Color::WHITE)
+        {
+            gpu_append_native_bend_stroke(&bend_points, bend, clip, target_bounds, color, output)?;
         }
     }
     Ok(())
@@ -3591,11 +3584,7 @@ fn gpu_native_polyline_stroke_triangle_count(
     style: StrokeStyle,
     color: Color,
 ) -> Option<usize> {
-    if points.len() < 3
-        || !radius.is_finite()
-        || radius <= 0.0
-        || color.a != u8::MAX
-    {
+    if points.len() < 3 || !radius.is_finite() || radius <= 0.0 || color.a != u8::MAX {
         return None;
     }
     let mut triangles = points.len().checked_sub(1)?.checked_mul(2)?;
@@ -3612,13 +3601,8 @@ fn gpu_native_polyline_stroke_triangle_count(
         } else {
             0.0
         };
-        if gpu_native_polyline_segment_quad(
-            segment,
-            radius,
-            start_extension,
-            end_extension,
-        )
-        .is_none()
+        if gpu_native_polyline_segment_quad(segment, radius, start_extension, end_extension)
+            .is_none()
         {
             return None;
         }
@@ -3633,9 +3617,7 @@ fn gpu_native_polyline_stroke_triangle_count(
         .with_join(style.join)
         .with_miter_limit(style.miter_limit);
     for bend_points in points.windows(3) {
-        if let Some(bend) =
-            gpu_native_single_bend_stroke(bend_points, radius, join_style, color)
-        {
+        if let Some(bend) = gpu_native_single_bend_stroke(bend_points, radius, join_style, color) {
             triangles = triangles.checked_add(bend.triangle_count.checked_sub(4)?)?;
         } else if !gpu_native_straight_stroke_triplet(bend_points) {
             return None;
@@ -3717,12 +3699,9 @@ fn gpu_append_native_polyline_stroke(
         } else {
             0.0
         };
-        let Some([a, b, c, d]) = gpu_native_polyline_segment_quad(
-            segment,
-            radius,
-            start_extension,
-            end_extension,
-        ) else {
+        let Some([a, b, c, d]) =
+            gpu_native_polyline_segment_quad(segment, radius, start_extension, end_extension)
+        else {
             unreachable!("all native polyline segments were validated before appending");
         };
         let mesh = [[a, b, c], [c, b, d]];
@@ -3741,14 +3720,7 @@ fn gpu_append_native_polyline_stroke(
         if let Some(bend) =
             gpu_native_single_bend_stroke(bend_points, radius, join_style, Color::WHITE)
         {
-            gpu_append_native_bend_stroke(
-                bend_points,
-                bend,
-                clip,
-                target_bounds,
-                color,
-                output,
-            )?;
+            gpu_append_native_bend_stroke(bend_points, bend, clip, target_bounds, color, output)?;
         }
     }
 
@@ -3981,11 +3953,7 @@ fn gpu_native_single_bend_stroke(
     style: StrokeStyle,
     color: Color,
 ) -> Option<GpuNativeStrokeBend> {
-    if style.cap != StrokeCap::Butt
-        || color.a != u8::MAX
-        || !radius.is_finite()
-        || radius <= 0.0
-    {
+    if style.cap != StrokeCap::Butt || color.a != u8::MAX || !radius.is_finite() || radius <= 0.0 {
         return None;
     }
     let (start, corner, end) = gpu_native_single_bend_points(points)?;
@@ -4107,16 +4075,15 @@ fn gpu_append_native_bend_stroke(
             )?;
         }
         crate::StrokeJoin::Round => {
-            let first_angle = (bend.outer_start.y - corner.y)
-                .atan2(bend.outer_start.x - corner.x);
+            let first_angle = (bend.outer_start.y - corner.y).atan2(bend.outer_start.x - corner.x);
             let radius = ((bend.outer_start.x - corner.x).powi(2)
                 + (bend.outer_start.y - corner.y).powi(2))
-                .sqrt();
+            .sqrt();
             for step in 0..bend.join_segments {
-                let angle0 = first_angle
-                    + bend.turn_angle * step as f32 / bend.join_segments as f32;
-                let angle1 = first_angle
-                    + bend.turn_angle * (step + 1) as f32 / bend.join_segments as f32;
+                let angle0 =
+                    first_angle + bend.turn_angle * step as f32 / bend.join_segments as f32;
+                let angle1 =
+                    first_angle + bend.turn_angle * (step + 1) as f32 / bend.join_segments as f32;
                 let point0 = crate::Vector::new(
                     corner.x + radius * angle0.cos(),
                     corner.y + radius * angle0.sin(),
@@ -4148,10 +4115,7 @@ fn gpu_stroke_subpath_is_degenerate(points: &[crate::Vector]) -> bool {
         return false;
     }
     points.iter().all(|point| {
-        point.x.is_finite()
-            && point.y.is_finite()
-            && point.x == first.x
-            && point.y == first.y
+        point.x.is_finite() && point.y.is_finite() && point.x == first.x && point.y == first.y
     })
 }
 
@@ -4173,12 +4137,10 @@ fn gpu_round_cap_segments(radius: f32) -> usize {
     if !step.is_finite() || step <= 0.0 {
         return GPU_ROUND_CAP_MAX_SEGMENTS;
     }
-    (core::f64::consts::PI / step)
-        .ceil()
-        .clamp(
-            GPU_ROUND_CAP_MIN_SEGMENTS as f64,
-            GPU_ROUND_CAP_MAX_SEGMENTS as f64,
-        ) as usize
+    (core::f64::consts::PI / step).ceil().clamp(
+        GPU_ROUND_CAP_MIN_SEGMENTS as f64,
+        GPU_ROUND_CAP_MAX_SEGMENTS as f64,
+    ) as usize
 }
 
 #[cfg(feature = "gpu-wgpu")]
@@ -4275,8 +4237,7 @@ fn gpu_append_native_round_capsule(
     )?;
     previous = lower_start;
     for step in 1..=segments {
-        let angle = core::f32::consts::PI
-            + core::f32::consts::PI * step as f32 / segments as f32;
+        let angle = core::f32::consts::PI + core::f32::consts::PI * step as f32 / segments as f32;
         let current = point_on_cap(start, angle);
         gpu_append_native_stroke_triangle(
             [center, previous, current],
@@ -4332,7 +4293,11 @@ fn gpu_native_collinear_stroke_quad(
     let inverse_length = length_squared.sqrt().recip();
     let unit_x = dx * inverse_length;
     let unit_y = dy * inverse_length;
-    let cap_extension = if cap == StrokeCap::Square { radius } else { 0.0 };
+    let cap_extension = if cap == StrokeCap::Square {
+        radius
+    } else {
+        0.0
+    };
     let start = crate::Vector::new(
         start.x - unit_x * cap_extension,
         start.y - unit_y * cap_extension,
@@ -4979,21 +4944,16 @@ fn gpu_append_line_pixels(
             }
             (x, first, 1, last - first + 1)
         };
-        output.try_reserve(1).map_err(|_| {
-            crate::gpu::GpuRenderError::AllocationFailed {
+        output
+            .try_reserve(1)
+            .map_err(|_| crate::gpu::GpuRenderError::AllocationFailed {
                 requested_bytes: output
                     .len()
                     .saturating_add(1)
                     .saturating_mul(core::mem::size_of::<crate::gpu::GpuRectInstance>()),
-            }
-        })?;
+            })?;
         output.push(crate::gpu::GpuRectInstance::new(
-            crate::gpu::GpuRect::new(
-                x as f32,
-                y as f32,
-                rect_width as f32,
-                rect_height as f32,
-            ),
+            crate::gpu::GpuRect::new(x as f32, y as f32, rect_width as f32, rect_height as f32),
             crate::gpu::GpuColor::from(color),
         ));
         return Ok(());
@@ -5170,7 +5130,9 @@ fn gpu_axis_aligned_texture_destination(
     let bottom_left = transform.transform_point(crate::Vector::new(left, bottom));
     let bottom_right = transform.transform_point(crate::Vector::new(right, bottom));
     let points = [top_left, top_right, bottom_left, bottom_right];
-    if !points.iter().all(|point| point.x.is_finite() && point.y.is_finite())
+    if !points
+        .iter()
+        .all(|point| point.x.is_finite() && point.y.is_finite())
         || top_left.y != top_right.y
         || top_left.x != bottom_left.x
         || top_right.y != bottom_right.y
@@ -5188,7 +5150,9 @@ fn gpu_axis_aligned_texture_destination(
         (top_right.x - top_left.x).abs(),
         (bottom_left.y - top_left.y).abs(),
     );
-    transformed.is_valid().then_some((transformed, flip_x, flip_y))
+    transformed
+        .is_valid()
+        .then_some((transformed, flip_x, flip_y))
 }
 
 #[cfg(feature = "gpu-wgpu")]
@@ -5274,7 +5238,6 @@ fn gpu_append_texture_draw(
     Ok(())
 }
 
- 
 #[cfg(feature = "gpu-wgpu")]
 fn gpu_crop_text_layer(
     layer: &Framebuffer,
@@ -5283,13 +5246,15 @@ fn gpu_crop_text_layer(
     let height = layer.height();
     let mut bounds = None::<(u32, u32, u32, u32)>;
     for (index, pixel) in layer.pixels().iter().enumerate() {
-        if pixel.a == 0 { continue; }
+        if pixel.a == 0 {
+            continue;
+        }
         let x = (index % width as usize) as u32;
         let y = (index / width as usize) as u32;
         bounds = Some(match bounds {
-            Some((left, top, right, bottom)) => (
-                left.min(x), top.min(y), right.max(x + 1), bottom.max(y + 1),
-            ),
+            Some((left, top, right, bottom)) => {
+                (left.min(x), top.min(y), right.max(x + 1), bottom.max(y + 1))
+            }
             None => (x, y, x + 1, y + 1),
         });
     }
@@ -5300,7 +5265,9 @@ fn gpu_crop_text_layer(
     let cropped_height = bottom - top;
     let pixel_count = (cropped_width as usize)
         .checked_mul(cropped_height as usize)
-        .ok_or(crate::gpu::GpuRenderError::AllocationFailed { requested_bytes: usize::MAX })?;
+        .ok_or(crate::gpu::GpuRenderError::AllocationFailed {
+            requested_bytes: usize::MAX,
+        })?;
     let mut pixels = Vec::new();
     pixels.try_reserve_exact(pixel_count).map_err(|_| {
         crate::gpu::GpuRenderError::AllocationFailed {
@@ -5315,11 +5282,12 @@ fn gpu_crop_text_layer(
     }
     // Transfer the cropped allocation directly into the immutable texture.
     // The previous borrowed-slice constructor copied every glyph pixel again.
-    let cropped = Framebuffer::from_pixels(cropped_width, cropped_height, pixels).map_err(|_| {
-        crate::gpu::GpuRenderError::AllocationFailed {
-            requested_bytes: pixel_count.saturating_mul(core::mem::size_of::<Color>()),
-        }
-    })?;
+    let cropped =
+        Framebuffer::from_pixels(cropped_width, cropped_height, pixels).map_err(|_| {
+            crate::gpu::GpuRenderError::AllocationFailed {
+                requested_bytes: pixel_count.saturating_mul(core::mem::size_of::<Color>()),
+            }
+        })?;
     let texture = Texture::from_framebuffer_owned(cropped);
     Ok(Some((left, top, texture)))
 }
@@ -5340,26 +5308,30 @@ fn gpu_append_cpu_rasterized_text_run(
     }
     if let Some(layer) = reusable_layer.as_mut() {
         if layer.width() != width || layer.height() != height {
-            layer.resize_and_clear(width, height, Color::TRANSPARENT).map_err(|_| {
+            layer
+                .resize_and_clear(width, height, Color::TRANSPARENT)
+                .map_err(|_| crate::gpu::GpuRenderError::AllocationFailed {
+                    requested_bytes: (width as usize)
+                        .saturating_mul(height as usize)
+                        .saturating_mul(core::mem::size_of::<Color>()),
+                })?;
+        } else {
+            layer.clear(Color::TRANSPARENT);
+        }
+    } else {
+        *reusable_layer = Some(Framebuffer::new(width, height, Color::TRANSPARENT).map_err(
+            |_| {
                 crate::gpu::GpuRenderError::AllocationFailed {
                     requested_bytes: (width as usize)
                         .saturating_mul(height as usize)
                         .saturating_mul(core::mem::size_of::<Color>()),
                 }
-            })?;
-        } else {
-            layer.clear(Color::TRANSPARENT);
-        }
-    } else {
-        *reusable_layer = Some(Framebuffer::new(width, height, Color::TRANSPARENT).map_err(|_| {
-            crate::gpu::GpuRenderError::AllocationFailed {
-                requested_bytes: (width as usize)
-                    .saturating_mul(height as usize)
-                    .saturating_mul(core::mem::size_of::<Color>()),
-            }
-        })?);
+            },
+        )?);
     }
-    let layer = reusable_layer.as_mut().expect("text layer initialized above");
+    let layer = reusable_layer
+        .as_mut()
+        .expect("text layer initialized above");
     // Replay borrowed commands into retained frame and raster workspaces. This
     // avoids reallocating a full target and texture/stroke scratch for each run.
     DisplayList::replay_commands_with_workspaces(commands, layer, texture_scratch, stroke_scratch);
@@ -5377,7 +5349,10 @@ fn gpu_append_cpu_rasterized_text_run(
         &texture,
         [0.0, 0.0, cropped_width as f32, cropped_height as f32],
         crate::gpu::GpuRect::new(
-            left as f32, top as f32, cropped_width as f32, cropped_height as f32,
+            left as f32,
+            top as f32,
+            cropped_width as f32,
+            cropped_height as f32,
         ),
         false,
         false,
@@ -5432,7 +5407,8 @@ fn gpu_append_affine_texture_draw(
     // allocation in the affine texture path.
     let mut polygon = [[0.0; 4]; 8];
     let mut polygon_len = 4;
-    for (index, (point, uv)) in corners.into_iter()
+    for (index, (point, uv)) in corners
+        .into_iter()
         .zip([[u0, v0], [u1, v0], [u1, v1], [u0, v1]])
         .enumerate()
     {
@@ -5450,11 +5426,17 @@ fn gpu_append_affine_texture_draw(
         (1, clip_top, true),
         (1, clip_bottom, false),
     ] {
-        if polygon_len == 0 { break; }
+        if polygon_len == 0 {
+            break;
+        }
         let mut clipped = [[0.0; 4]; 8];
         let mut clipped_len = 0;
         let inside = |point: &[f32; 4]| {
-            if keep_greater { point[axis] >= boundary } else { point[axis] <= boundary }
+            if keep_greater {
+                point[axis] >= boundary
+            } else {
+                point[axis] <= boundary
+            }
         };
         let mut previous = polygon[polygon_len - 1];
         let mut previous_inside = inside(&previous);
@@ -5466,8 +5448,8 @@ fn gpu_append_affine_texture_draw(
                     let t = (boundary - previous[axis]) / denominator;
                     let mut intersection = [0.0; 4];
                     for component in 0..4 {
-                        intersection[component] = previous[component]
-                            + (current[component] - previous[component]) * t;
+                        intersection[component] =
+                            previous[component] + (current[component] - previous[component]) * t;
                     }
                     intersection[axis] = boundary;
                     if clipped_len == clipped.len() {
@@ -5490,14 +5472,30 @@ fn gpu_append_affine_texture_draw(
         polygon = clipped;
         polygon_len = clipped_len;
     }
-    if polygon_len < 3 { return Ok(()); }
+    if polygon_len < 3 {
+        return Ok(());
+    }
     let clipped_polygon = &polygon[..polygon_len];
-    let min_x = clipped_polygon.iter().map(|p| p[0]).fold(f32::INFINITY, f32::min);
-    let min_y = clipped_polygon.iter().map(|p| p[1]).fold(f32::INFINITY, f32::min);
-    let max_x = clipped_polygon.iter().map(|p| p[0]).fold(f32::NEG_INFINITY, f32::max);
-    let max_y = clipped_polygon.iter().map(|p| p[1]).fold(f32::NEG_INFINITY, f32::max);
+    let min_x = clipped_polygon
+        .iter()
+        .map(|p| p[0])
+        .fold(f32::INFINITY, f32::min);
+    let min_y = clipped_polygon
+        .iter()
+        .map(|p| p[1])
+        .fold(f32::INFINITY, f32::min);
+    let max_x = clipped_polygon
+        .iter()
+        .map(|p| p[0])
+        .fold(f32::NEG_INFINITY, f32::max);
+    let max_y = clipped_polygon
+        .iter()
+        .map(|p| p[1])
+        .fold(f32::NEG_INFINITY, f32::max);
     let bounds = crate::gpu::GpuRect::new(min_x, min_y, max_x - min_x, max_y - min_y);
-    if !bounds.is_valid() { return Ok(()); }
+    if !bounds.is_valid() {
+        return Ok(());
+    }
     let triangle_vertices = (polygon_len - 2) * 3;
     let mut vertices = [[0.0; 4]; 18];
     let mut cursor = 0;
@@ -5507,10 +5505,14 @@ fn gpu_append_affine_texture_draw(
             cursor += 1;
         }
     }
-    output.try_reserve(1).map_err(|_| crate::gpu::GpuRenderError::AllocationFailed {
-        requested_bytes: output.len().saturating_add(1)
-            .saturating_mul(core::mem::size_of::<crate::gpu::GpuTextureDraw>()),
-    })?;
+    output
+        .try_reserve(1)
+        .map_err(|_| crate::gpu::GpuRenderError::AllocationFailed {
+            requested_bytes: output
+                .len()
+                .saturating_add(1)
+                .saturating_mul(core::mem::size_of::<crate::gpu::GpuTextureDraw>()),
+        })?;
     output.push(crate::gpu::GpuTextureDraw {
         texture: Arc::clone(texture),
         source: [0.0, 0.0, source_right, source_bottom],
@@ -6284,16 +6286,16 @@ fn gpu_append_antialiased_path(
     // Reserve that bound once per workspace instead of asking Vec to reserve
     // for every individual run in the hot scanline loop.
     let max_row_runs = row_width.saturating_add(1) / 2;
-    active_runs
-        .try_reserve(max_row_runs)
-        .map_err(|_| crate::gpu::GpuRenderError::AllocationFailed {
+    active_runs.try_reserve(max_row_runs).map_err(|_| {
+        crate::gpu::GpuRenderError::AllocationFailed {
             requested_bytes: max_row_runs.saturating_mul(core::mem::size_of::<ActiveRun>()),
-        })?;
-    next_runs
-        .try_reserve(max_row_runs)
-        .map_err(|_| crate::gpu::GpuRenderError::AllocationFailed {
+        }
+    })?;
+    next_runs.try_reserve(max_row_runs).map_err(|_| {
+        crate::gpu::GpuRenderError::AllocationFailed {
             requested_bytes: max_row_runs.saturating_mul(core::mem::size_of::<ActiveRun>()),
-        })?;
+        }
+    })?;
 
     for (y, row) in coverage.pixels().chunks_exact(row_width).enumerate() {
         next_runs.clear();
@@ -6324,10 +6326,13 @@ fn gpu_append_antialiased_path(
                 } else {
                     output.try_reserve(1).map_err(|_| {
                         crate::gpu::GpuRenderError::AllocationFailed {
-                            requested_bytes: output
-                                .len()
-                                .saturating_add(1)
-                                .saturating_mul(core::mem::size_of::<crate::gpu::GpuRectInstance>()),
+                            requested_bytes:
+                                output
+                                    .len()
+                                    .saturating_add(1)
+                                    .saturating_mul(
+                                        core::mem::size_of::<crate::gpu::GpuRectInstance>(),
+                                    ),
                         }
                     })?;
                     let output_index = output.len();
@@ -6359,6 +6364,8 @@ fn gpu_append_antialiased_path(
 #[cfg(test)]
 mod tests {
     use super::DisplayList;
+    #[cfg(feature = "gpu-wgpu")]
+    use super::gpu_crop_text_layer;
     #[cfg(feature = "gpu-wgpu")]
     use crate::rasterizer::Gradient;
     #[cfg(feature = "gpu-wgpu")]
@@ -8104,7 +8111,10 @@ mod tests {
             )
             .unwrap();
 
-            assert!(handled, "join style {join:?} should be native for collinear geometry");
+            assert!(
+                handled,
+                "join style {join:?} should be native for collinear geometry"
+            );
             assert_eq!(triangles.len(), 2);
         }
     }
@@ -8131,13 +8141,16 @@ mod tests {
 
         assert!(handled);
         assert_eq!(triangles.len(), super::gpu_round_cap_segments(2.0) * 2 + 2);
-        let points: Vec<_> = triangles.iter().flat_map(|triangle| triangle.points).collect();
-        assert!(points.iter().any(|point| {
-            (point.x - 2.0).abs() < 1.0e-4 && (point.y - 6.0).abs() < 1.0e-4
-        }));
-        assert!(points.iter().any(|point| {
-            (point.x - 14.0).abs() < 1.0e-4 && (point.y - 6.0).abs() < 1.0e-4
-        }));
+        let points: Vec<_> = triangles
+            .iter()
+            .flat_map(|triangle| triangle.points)
+            .collect();
+        assert!(points
+            .iter()
+            .any(|point| { (point.x - 2.0).abs() < 1.0e-4 && (point.y - 6.0).abs() < 1.0e-4 }));
+        assert!(points
+            .iter()
+            .any(|point| { (point.x - 14.0).abs() < 1.0e-4 && (point.y - 6.0).abs() < 1.0e-4 }));
     }
 
     #[cfg(feature = "gpu-wgpu")]
@@ -8164,7 +8177,10 @@ mod tests {
         assert!(handled);
         assert_eq!(triangles.len(), super::gpu_round_cap_segments(1.5) * 2 + 2);
         assert!(triangles.iter().all(|triangle| {
-            triangle.points.iter().all(|point| point.x.is_finite() && point.y.is_finite())
+            triangle
+                .points
+                .iter()
+                .all(|point| point.x.is_finite() && point.y.is_finite())
                 && triangle.color == crate::gpu::GpuColor::from(Color::rgba(80, 120, 200, 160))
         }));
     }
@@ -8192,12 +8208,15 @@ mod tests {
 
         assert!(handled);
         assert!(!triangles.is_empty());
-        assert!(triangles.iter().flat_map(|triangle| triangle.points).all(|point| {
-            point.x >= clip.x as f32
-                && point.x <= (clip.x + clip.width) as f32
-                && point.y >= clip.y as f32
-                && point.y <= (clip.y + clip.height) as f32
-        }));
+        assert!(triangles
+            .iter()
+            .flat_map(|triangle| triangle.points)
+            .all(|point| {
+                point.x >= clip.x as f32
+                    && point.x <= (clip.x + clip.width) as f32
+                    && point.y >= clip.y as f32
+                    && point.y <= (clip.y + clip.height) as f32
+            }));
     }
 
     #[cfg(feature = "gpu-wgpu")]
@@ -8222,11 +8241,22 @@ mod tests {
 
         assert!(handled);
         assert_eq!(triangles.len(), 2);
-        let points: Vec<_> = triangles.iter().flat_map(|triangle| triangle.points).collect();
-        assert!(points.iter().any(|point| *point == crate::Vector::new(1.0, 5.0)));
-        assert!(points.iter().any(|point| *point == crate::Vector::new(1.0, 3.0)));
-        assert!(points.iter().any(|point| *point == crate::Vector::new(11.0, 5.0)));
-        assert!(points.iter().any(|point| *point == crate::Vector::new(11.0, 3.0)));
+        let points: Vec<_> = triangles
+            .iter()
+            .flat_map(|triangle| triangle.points)
+            .collect();
+        assert!(points
+            .iter()
+            .any(|point| *point == crate::Vector::new(1.0, 5.0)));
+        assert!(points
+            .iter()
+            .any(|point| *point == crate::Vector::new(1.0, 3.0)));
+        assert!(points
+            .iter()
+            .any(|point| *point == crate::Vector::new(11.0, 5.0)));
+        assert!(points
+            .iter()
+            .any(|point| *point == crate::Vector::new(11.0, 3.0)));
     }
 
     #[cfg(feature = "gpu-wgpu")]
@@ -8258,10 +8288,13 @@ mod tests {
 
             assert!(handled, "join {join:?} should use the native mesh");
             assert_eq!(triangles.len(), 4 + expected_join_triangles);
-            assert!(triangles.iter().all(|triangle| triangle.points.iter().all(|point| {
-                point.x.is_finite() && point.y.is_finite()
-            })));
-            assert!(triangles.iter().all(|triangle| triangle.color == crate::gpu::GpuColor::from(Color::WHITE)));
+            assert!(triangles.iter().all(|triangle| triangle
+                .points
+                .iter()
+                .all(|point| { point.x.is_finite() && point.y.is_finite() })));
+            assert!(triangles
+                .iter()
+                .all(|triangle| triangle.color == crate::gpu::GpuColor::from(Color::WHITE)));
         }
     }
 
@@ -8332,12 +8365,15 @@ mod tests {
 
         assert!(handled);
         assert!(!triangles.is_empty());
-        assert!(triangles.iter().flat_map(|triangle| triangle.points).all(|point| {
-            point.x >= clip.x as f32
-                && point.x <= (clip.x + clip.width) as f32
-                && point.y >= clip.y as f32
-                && point.y <= (clip.y + clip.height) as f32
-        }));
+        assert!(triangles
+            .iter()
+            .flat_map(|triangle| triangle.points)
+            .all(|point| {
+                point.x >= clip.x as f32
+                    && point.x <= (clip.x + clip.width) as f32
+                    && point.y >= clip.y as f32
+                    && point.y <= (clip.y + clip.height) as f32
+            }));
 
         let mut translucent = Vec::new();
         let handled = super::gpu_append_native_stroke(
@@ -8351,7 +8387,10 @@ mod tests {
             &mut translucent,
         )
         .unwrap();
-        assert!(!handled, "translucent joins must retain the non-overlapping coverage fallback");
+        assert!(
+            !handled,
+            "translucent joins must retain the non-overlapping coverage fallback"
+        );
         assert!(translucent.is_empty());
     }
 
@@ -8382,8 +8421,15 @@ mod tests {
             )
             .unwrap();
 
-            assert!(handled, "multi-bend open polylines should use the native mesh");
-            assert_eq!(triangles.len(), expected_triangles, "cap {cap:?}, join {join:?}");
+            assert!(
+                handled,
+                "multi-bend open polylines should use the native mesh"
+            );
+            assert_eq!(
+                triangles.len(),
+                expected_triangles,
+                "cap {cap:?}, join {join:?}"
+            );
             if cap == super::StrokeCap::Square {
                 assert!(
                     triangles[0].points[0].x < 2.0,
@@ -8410,18 +8456,24 @@ mod tests {
             &mut fallback_triangles,
         )
         .unwrap();
-        assert!(!handled, "direction reversals must retain the coverage fallback");
+        assert!(
+            !handled,
+            "direction reversals must retain the coverage fallback"
+        );
         assert!(fallback_triangles.is_empty());
 
         let mut sharp = Path::new();
-        sharp.move_to(crate::Vector::new(2.0, 4.0))
+        sharp
+            .move_to(crate::Vector::new(2.0, 4.0))
             .line_to(crate::Vector::new(8.0, 4.0))
             .line_to(crate::Vector::new(2.1, 4.1));
         let sharp_geometry = sharp.flatten(0.25).unwrap();
         let mut sharp_triangles = Vec::new();
         let handled = super::gpu_append_native_stroke(
             &sharp_geometry,
-            StrokeStyle::new(2.0).with_join(crate::StrokeJoin::Miter).with_miter_limit(1.0),
+            StrokeStyle::new(2.0)
+                .with_join(crate::StrokeJoin::Miter)
+                .with_miter_limit(1.0),
             Color::WHITE,
             false,
             Rect::new(0, 0, 16, 16),
@@ -8430,7 +8482,10 @@ mod tests {
             &mut sharp_triangles,
         )
         .unwrap();
-        assert!(!handled, "miter joins beyond their configured limit must fall back");
+        assert!(
+            !handled,
+            "miter joins beyond their configured limit must fall back"
+        );
         assert!(sharp_triangles.is_empty());
     }
 
@@ -8455,7 +8510,10 @@ mod tests {
             &mut triangles,
         )
         .unwrap();
-        assert!(!handled, "translucent joins and caps must avoid alpha overdraw");
+        assert!(
+            !handled,
+            "translucent joins and caps must avoid alpha overdraw"
+        );
         assert!(triangles.is_empty());
 
         let mut closed = Path::new();
@@ -8477,7 +8535,10 @@ mod tests {
             &mut triangles,
         )
         .unwrap();
-        assert!(!handled, "translucent closed contours retain coverage rasterization");
+        assert!(
+            !handled,
+            "translucent closed contours retain coverage rasterization"
+        );
         assert!(triangles.is_empty());
     }
 
@@ -8509,21 +8570,23 @@ mod tests {
                 &mut triangles,
             )
             .unwrap();
-            assert!(handled, "simple closed contours should use native GPU geometry");
+            assert!(
+                handled,
+                "simple closed contours should use native GPU geometry"
+            );
             assert_eq!(triangles.len(), expected, "cap {cap:?}, join {join:?}");
-            assert!(triangles.iter().flat_map(|triangle| triangle.points).all(
-                |point| point.x.is_finite() && point.y.is_finite()
-            ));
+            assert!(triangles
+                .iter()
+                .flat_map(|triangle| triangle.points)
+                .all(|point| point.x.is_finite() && point.y.is_finite()));
         }
     }
 
     #[cfg(feature = "gpu-wgpu")]
     #[test]
     fn gpu_closed_stroke_validation_bounds_work_for_large_contours() {
-        let points = vec![
-            crate::Vector::new(1.0, 1.0);
-            super::GPU_NATIVE_CLOSED_STROKE_MAX_SEGMENTS + 1
-        ];
+        let points =
+            vec![crate::Vector::new(1.0, 1.0); super::GPU_NATIVE_CLOSED_STROKE_MAX_SEGMENTS + 1];
         assert!(super::gpu_native_closed_stroke_triangle_count(
             &points,
             1.0,
@@ -8559,9 +8622,10 @@ mod tests {
         .unwrap();
         assert!(handled);
         assert!(!triangles.is_empty());
-        assert!(triangles.iter().flat_map(|triangle| triangle.points).all(
-            |point| point.x.is_finite() && point.y.is_finite()
-        ));
+        assert!(triangles
+            .iter()
+            .flat_map(|triangle| triangle.points)
+            .all(|point| point.x.is_finite() && point.y.is_finite()));
     }
 
     #[cfg(feature = "gpu-wgpu")]
@@ -8589,9 +8653,10 @@ mod tests {
         .unwrap();
         assert!(handled);
         assert!(!clipped.is_empty());
-        assert!(clipped.iter().flat_map(|triangle| triangle.points).all(|point| {
-            point.x >= 0.0 && point.x <= 8.0 && point.y >= 0.0 && point.y <= 8.0
-        }));
+        assert!(clipped
+            .iter()
+            .flat_map(|triangle| triangle.points)
+            .all(|point| { point.x >= 0.0 && point.x <= 8.0 && point.y >= 0.0 && point.y <= 8.0 }));
 
         let mut bow_tie = Path::new();
         bow_tie
@@ -8613,7 +8678,10 @@ mod tests {
             &mut fallback,
         )
         .unwrap();
-        assert!(!handled, "self-intersecting contours retain coverage rasterization");
+        assert!(
+            !handled,
+            "self-intersecting contours retain coverage rasterization"
+        );
         assert!(fallback.is_empty());
     }
 
@@ -8664,9 +8732,10 @@ mod tests {
             triangles.len(),
             2 * 2 + 2 * super::gpu_round_cap_segments(1.0) + 2,
         );
-        assert!(triangles.iter().flat_map(|triangle| triangle.points).all(
-            |point| point.x.is_finite() && point.y.is_finite()
-        ));
+        assert!(triangles
+            .iter()
+            .flat_map(|triangle| triangle.points)
+            .all(|point| point.x.is_finite() && point.y.is_finite()));
     }
 
     #[cfg(feature = "gpu-wgpu")]
@@ -8713,17 +8782,11 @@ mod tests {
                     closed: false,
                 },
                 crate::path::FlattenedSubpath {
-                    points: vec![
-                        crate::Vector::new(5.0, 5.0),
-                        crate::Vector::new(5.0, 5.0),
-                    ],
+                    points: vec![crate::Vector::new(5.0, 5.0), crate::Vector::new(5.0, 5.0)],
                     closed: false,
                 },
                 crate::path::FlattenedSubpath {
-                    points: vec![
-                        crate::Vector::new(2.0, 4.0),
-                        crate::Vector::new(8.0, 4.0),
-                    ],
+                    points: vec![crate::Vector::new(2.0, 4.0), crate::Vector::new(8.0, 4.0)],
                     closed: false,
                 },
             ],
@@ -8755,10 +8818,7 @@ mod tests {
                     closed: false,
                 },
                 crate::path::FlattenedSubpath {
-                    points: vec![
-                        crate::Vector::new(5.0, 5.0),
-                        crate::Vector::new(5.0, 5.0),
-                    ],
+                    points: vec![crate::Vector::new(5.0, 5.0), crate::Vector::new(5.0, 5.0)],
                     closed: false,
                 },
             ],
@@ -9394,10 +9454,9 @@ mod tests {
                     point.x >= 1.0 && point.x <= 7.0 && point.y >= 1.0 && point.y <= 7.0
                 })
         }));
-        assert!(batches.iter().any(|batch| matches!(
-            batch,
-            crate::gpu::GpuDisplayListBatch::Triangles { .. }
-        )));
+        assert!(batches
+            .iter()
+            .any(|batch| matches!(batch, crate::gpu::GpuDisplayListBatch::Triangles { .. })));
         assert!(antialias_scratch.coverage.is_none());
     }
 
@@ -9451,10 +9510,9 @@ mod tests {
                     point.x >= 1.0 && point.x <= 7.0 && point.y >= 1.0 && point.y <= 7.0
                 })
         }));
-        assert!(batches.iter().any(|batch| matches!(
-            batch,
-            crate::gpu::GpuDisplayListBatch::Triangles { .. }
-        )));
+        assert!(batches
+            .iter()
+            .any(|batch| matches!(batch, crate::gpu::GpuDisplayListBatch::Triangles { .. })));
         assert!(antialias_scratch.coverage.is_none());
     }
 
@@ -9919,11 +9977,20 @@ mod tests {
         let extreme = super::gpu_round_cap_segments(1_000_000.0);
 
         assert_eq!(tiny, super::GPU_ROUND_CAP_MIN_SEGMENTS);
-        assert!(medium < 16, "small caps should use fewer segments than the former fixed mesh");
+        assert!(
+            medium < 16,
+            "small caps should use fewer segments than the former fixed mesh"
+        );
         assert!(large > medium);
         assert_eq!(extreme, super::GPU_ROUND_CAP_MAX_SEGMENTS);
-        assert_eq!(super::gpu_round_cap_segments(f32::NAN), super::GPU_ROUND_CAP_MIN_SEGMENTS);
-        assert_eq!(super::gpu_round_cap_segments(0.0), super::GPU_ROUND_CAP_MIN_SEGMENTS);
+        assert_eq!(
+            super::gpu_round_cap_segments(f32::NAN),
+            super::GPU_ROUND_CAP_MIN_SEGMENTS
+        );
+        assert_eq!(
+            super::gpu_round_cap_segments(0.0),
+            super::GPU_ROUND_CAP_MIN_SEGMENTS
+        );
     }
 
     #[cfg(feature = "gpu-wgpu")]
@@ -9952,7 +10019,7 @@ mod tests {
             .gpu_mixed_batches_into(
                 16,
                 16,
-            false,
+                false,
                 &mut rectangles,
                 &mut triangles,
                 &mut textures,
@@ -9960,9 +10027,9 @@ mod tests {
                 &mut batches,
                 &mut tessellation_scratch,
                 &mut antialias_scratch,
-            &mut None,
-            &mut super::TextureDrawScratch::default(),
-            &mut super::StrokeScratch::default(),
+                &mut None,
+                &mut super::TextureDrawScratch::default(),
+                &mut super::StrokeScratch::default(),
             )
             .unwrap();
 
@@ -9984,11 +10051,7 @@ mod tests {
         let mut list = DisplayList::new();
         assert!(list.push_transform(Transform2D::translation(3.0, 2.0)));
         assert!(list.push_transform(Transform2D::scale(2.0, 3.0)));
-        list.draw_shared_texture(
-            texture,
-            Rect::new(1, 1, 2, 1),
-            TextureFilter::Nearest,
-        );
+        list.draw_shared_texture(texture, Rect::new(1, 1, 2, 1), TextureFilter::Nearest);
         assert!(list.pop_transform());
         assert!(list.pop_transform());
 
@@ -10028,8 +10091,7 @@ mod tests {
     #[test]
     fn gpu_texture_axis_aligned_fast_path_accepts_scales_and_rejects_affine_meshes() {
         let destination = Rect::new(2, 3, 5, 7);
-        let scaled = Transform2D::translation(4.0, 6.0)
-            .then(Transform2D::scale(2.0, 3.0));
+        let scaled = Transform2D::translation(4.0, 6.0).then(Transform2D::scale(2.0, 3.0));
         let (rect, flip_x, flip_y) =
             super::gpu_axis_aligned_texture_destination(destination, scaled).unwrap();
         assert_eq!(rect, crate::gpu::GpuRect::new(12.0, 27.0, 10.0, 21.0));
@@ -10169,7 +10231,10 @@ mod tests {
         let (left, top, texture) = gpu_crop_text_layer(&layer).unwrap().unwrap();
         assert_eq!((left, top), (2, 1));
         assert_eq!((texture.width(), texture.height()), (2, 2));
-        assert_eq!(texture.pixels(), &[Color::WHITE, Color::RED, Color::BLUE, Color::TRANSPARENT]);
+        assert_eq!(
+            texture.pixels(),
+            &[Color::WHITE, Color::RED, Color::BLUE, Color::TRANSPARENT]
+        );
     }
 
     #[cfg(feature = "gpu-wgpu")]
@@ -10214,7 +10279,8 @@ mod tests {
             &mut None,
             &mut super::TextureDrawScratch::default(),
             &mut super::StrokeScratch::default(),
-        ).unwrap();
+        )
+        .unwrap();
         assert_eq!(textures.len(), 1);
         assert_eq!(textures[0].vertex_count, 6);
         assert_ne!(textures[0].vertices[0][0], textures[0].vertices[1][0]);
@@ -10230,16 +10296,29 @@ mod tests {
         assert!(sheared.pop_transform());
         textures.clear();
         batches.clear();
-        sheared.gpu_mixed_batches_into(
-            16, 16, false, &mut rectangles, &mut triangles, &mut textures,
-            &mut gradients, &mut batches, &mut tessellation_scratch, &mut antialias_scratch,
-            &mut None,
-            &mut super::TextureDrawScratch::default(),
-            &mut super::StrokeScratch::default(),
-        ).unwrap();
+        sheared
+            .gpu_mixed_batches_into(
+                16,
+                16,
+                false,
+                &mut rectangles,
+                &mut triangles,
+                &mut textures,
+                &mut gradients,
+                &mut batches,
+                &mut tessellation_scratch,
+                &mut antialias_scratch,
+                &mut None,
+                &mut super::TextureDrawScratch::default(),
+                &mut super::StrokeScratch::default(),
+            )
+            .unwrap();
         assert_eq!(textures.len(), 1);
         assert_eq!(textures[0].vertex_count, 6);
-        assert!(textures[0].vertices[..6].iter().flatten().all(|v| v.is_finite()));
+        assert!(textures[0].vertices[..6]
+            .iter()
+            .flatten()
+            .all(|v| v.is_finite()));
     }
 
     #[cfg(feature = "gpu-wgpu")]
@@ -10267,12 +10346,21 @@ mod tests {
         let mut tessellation_scratch = crate::gpu_tessellation::TessellationScratch::default();
         let mut antialias_scratch = super::GpuAntialiasScratch::default();
         list.gpu_mixed_batches_into(
-            20, 20, false, &mut rectangles, &mut triangles, &mut textures,
-            &mut gradients, &mut batches, &mut tessellation_scratch, &mut antialias_scratch,
+            20,
+            20,
+            false,
+            &mut rectangles,
+            &mut triangles,
+            &mut textures,
+            &mut gradients,
+            &mut batches,
+            &mut tessellation_scratch,
+            &mut antialias_scratch,
             &mut None,
             &mut super::TextureDrawScratch::default(),
             &mut super::StrokeScratch::default(),
-        ).unwrap();
+        )
+        .unwrap();
 
         assert_eq!(textures.len(), 1);
         assert!(textures[0].vertex_count >= 3);
@@ -10372,6 +10460,9 @@ mod tests {
 
         assert_eq!((left, top), (2, 1));
         assert_eq!((texture.width(), texture.height()), (2, 2));
-        assert_eq!(texture.pixels(), &[Color::RED, Color::BLUE, Color::GREEN, Color::TRANSPARENT]);
+        assert_eq!(
+            texture.pixels(),
+            &[Color::RED, Color::BLUE, Color::GREEN, Color::TRANSPARENT]
+        );
     }
 }
