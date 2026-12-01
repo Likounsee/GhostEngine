@@ -82,7 +82,7 @@ In particular:
 - [ ] Measure cache hit/miss behavior and upload volume for textures and gradient lookup tables.
 - [ ] Profile draw-call count, pipeline switches, buffer growth and command submission.
 - [x] Batch adjacent CPU-rasterized text commands into one transparent layer and one cropped GPU texture upload; replay borrows commands to avoid copying strings/shaped runs, and mixed command boundaries remain ordered.
-- [x] Expose retained CPU text-workspace byte accounting and explicit release/budget trimming to manage full-target fallback memory.
+- [x] Expose retained CPU text-workspace byte accounting and explicit release/budget trimming to manage full-target fallback memory; add tests for over-budget release and within-budget retention.
 - [ ] Optimize only measured bottlenecks and retain pixel-equivalence tests.
 - [ ] Compare CPU and GPU end-to-end frame time on the same scenes, resolution, device, driver, build profile and synchronization policy.
 
