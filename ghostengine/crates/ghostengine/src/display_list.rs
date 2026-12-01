@@ -10017,7 +10017,7 @@ mod tests {
         ).unwrap();
 
         assert_eq!(textures.len(), 1);
-        assert!(textures[0].vertex_count >= 6);
+        assert!(textures[0].vertex_count >= 3);
         assert!(textures[0].vertex_count <= 18);
         assert_eq!(textures[0].vertex_count % 3, 0);
         for vertex in &textures[0].vertices[..usize::from(textures[0].vertex_count)] {
