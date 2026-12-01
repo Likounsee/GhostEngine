@@ -139,7 +139,7 @@ impl<K: Eq + Hash + Clone> GlyphCache<K> {
         let bytes = glyph.bitmap.len();
         // Keep oversized glyphs usable by the current draw, but do not retain
         // them: one pathological font size must not defeat the cache budget.
-        if bytes > self.budget_bytes {
+        if self.budget_bytes == 0 || bytes > self.budget_bytes {
             return glyph;
         }
 
@@ -192,7 +192,10 @@ impl<K: Eq + Hash + Clone> GlyphCache<K> {
     fn set_budget(&mut self, budget_bytes: usize) -> usize {
         let before = self.used_bytes;
         self.budget_bytes = budget_bytes;
-        while self.used_bytes > self.budget_bytes || self.entries.len() > MAX_CACHED_GLYPHS_PER_FONT {
+        while self.used_bytes > self.budget_bytes
+            || (self.budget_bytes == 0 && !self.entries.is_empty())
+            || self.entries.len() > MAX_CACHED_GLYPHS_PER_FONT
+        {
             let Some(oldest) = self
                 .entries
                 .iter()
@@ -3283,6 +3286,32 @@ mod tests {
         assert_eq!(stats.budget_bytes, 128);
         assert!(stats.used_bytes <= stats.budget_bytes);
         assert!(stats.entries <= 8);
+    }
+
+    #[test]
+    fn zero_glyph_cache_budget_never_retains_empty_bitmaps() {
+        use super::{CachedGlyph, GlyphCache};
+        use std::sync::Arc;
+
+        let empty_glyph = || {
+            Arc::new(CachedGlyph {
+                xmin: 0,
+                ymin: 0,
+                width: 0,
+                height: 0,
+                advance_width: 0.0,
+                bitmap: Arc::from([]),
+            })
+        };
+        let mut cache = GlyphCache::<u8>::with_budget(1);
+        cache.insert(1, empty_glyph());
+        assert_eq!(cache.entries.len(), 1);
+
+        assert_eq!(cache.set_budget(0), 0);
+        assert!(cache.entries.is_empty());
+        cache.insert(2, empty_glyph());
+        assert!(cache.entries.is_empty());
+        assert_eq!(cache.used_bytes, 0);
     }
 
     #[test]
