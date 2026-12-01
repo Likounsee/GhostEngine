@@ -77,7 +77,7 @@ Both the per-font glyph caches and the GPU texture cache now maintain timestamp-
 - [ ] Define and test resource-cache retention/invalidation across target resize and device recreation.
 
 ### P1 — coverage
-- [ ] Complete the inventory of every display-list command and classify it as native GPU, CPU-prepared/GPU-executed, CPU fallback, or unsupported.
+- [x] Complete the source-level inventory of every `Command` variant: the GPU translation match is exhaustive at compile time, and each variant has an explicit native-GPU or CPU-prepared/GPU-executed path. Runtime pixel parity and hardware coverage remain separate, incomplete validation gates.
 - [x] Preserve scalar and shaped text in GPU display lists through ordered CPU-rasterized, glyph-bounds-cropped texture layers; native glyph-atlas rendering remains outstanding.
 - [x] Add source-space clipping regression coverage for reflected axis-aligned texture draws.
 - [x] Add native rotated/sheared texture quads using convex polygon clipping and UV interpolation; GPU-vs-CPU pixel-reference tests remain outstanding.
