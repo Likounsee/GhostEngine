@@ -5558,8 +5558,6 @@ fn gpu_append_affine_texture_draw(
         texture: Arc::clone(texture),
         source: [0.0, 0.0, source_right, source_bottom],
         destination: bounds,
-        flip_x: false,
-        flip_y: false,
         vertices,
         vertex_count: triangle_vertices as u8,
         filter,
