@@ -2406,12 +2406,16 @@ impl DisplayList {
                 Command::DrawText { .. } | Command::DrawShapedText { .. } => {
                     // Adjacent text commands can share one CPU raster layer and
                     // one cropped GPU texture upload without changing draw order.
-                    let previous_is_text = command_index > 0
-                        && matches!(
-                            self.commands[command_index - 1],
-                            Command::DrawText { .. } | Command::DrawShapedText { .. }
-                        );
-                    if !previous_is_text {
+                    let previous_is_visible_text = command_index > 0
+                        && self.commands.get(command_index - 1).is_some_and(|previous| {
+                            matches!(
+                                previous,
+                                Command::DrawText { .. } | Command::DrawShapedText { .. }
+                            ) && previous
+                                .clip()
+                                .is_none_or(|clip| clip.intersection(target_bounds).is_some())
+                        });
+                    if !previous_is_visible_text {
                         let run_end = self.commands[command_index..]
                             .iter()
                             .position(|candidate| {
