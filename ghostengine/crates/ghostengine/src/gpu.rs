@@ -873,6 +873,51 @@ fn readback_buffer_layout(
     Ok((padded_bytes_per_row, buffer_size, output_size))
 }
 
+fn copy_readback_rows(
+    source: &[u8],
+    width: u32,
+    height: u32,
+    padded_bytes_per_row: u32,
+    output: &mut [u8],
+) -> Result<(), GpuRenderError> {
+    let (_, buffer_size, output_size) = readback_buffer_layout(width, height)?;
+    let source_size = usize::try_from(buffer_size).map_err(|_| {
+        GpuRenderError::AllocationFailed {
+            requested_bytes: usize::MAX,
+        }
+    })?;
+    if source.len() < source_size || output.len() != output_size {
+        return Err(GpuRenderError::ReadbackFailed(
+            "mapped buffer or output slice has an unexpected size".to_owned(),
+        ));
+    }
+
+    let row_bytes = usize::try_from(width)
+        .ok()
+        .and_then(|width| width.checked_mul(4))
+        .ok_or(GpuRenderError::AllocationFailed {
+            requested_bytes: usize::MAX,
+        })?;
+    let padded_row_bytes = padded_bytes_per_row as usize;
+    if padded_row_bytes < row_bytes
+        || padded_row_bytes
+            .checked_mul(height as usize)
+            .is_none_or(|required| required > source.len())
+    {
+        return Err(GpuRenderError::ReadbackFailed(
+            "mapped buffer row pitch is invalid".to_owned(),
+        ));
+    }
+
+    for row in 0..height as usize {
+        let source_start = row * padded_row_bytes;
+        let destination_start = row * row_bytes;
+        output[destination_start..destination_start + row_bytes]
+            .copy_from_slice(&source[source_start..source_start + row_bytes]);
+    }
+    Ok(())
+}
+
 fn texture_upload_layout(width: u32, height: u32) -> Result<(u64, u32, usize), GpuRenderError> {
     // Keep this helper safe on its own: a zero-sized texture has no valid
     // row layout, even if a future caller forgets the target-dimension check.
@@ -3425,17 +3470,16 @@ struct VertexOutput {
             .map_err(|error| GpuRenderError::ReadbackFailed(error.to_string()))?;
 
         let mapped = slice.get_mapped_range();
-        let padded_row_bytes = padded_bytes_per_row as usize;
-        for row in 0..self.height as usize {
-            let source_start = row * padded_row_bytes;
-            let source_end = source_start + unpadded_bytes_per_row;
-            let destination_start = row * unpadded_bytes_per_row;
-            let destination_end = destination_start + unpadded_bytes_per_row;
-            pixels[destination_start..destination_end]
-                .copy_from_slice(&mapped[source_start..source_end]);
-        }
+        let copy_result = copy_readback_rows(
+            &mapped,
+            self.width,
+            self.height,
+            padded_bytes_per_row,
+            &mut pixels,
+        );
         drop(mapped);
         buffer.unmap();
+        copy_result?;
         Ok(pixels)
     }
 
@@ -3600,6 +3644,32 @@ mod tests {
         assert_eq!(readback_buffer_layout(1, 1).unwrap(), (256, 256, 4));
         assert_eq!(readback_buffer_layout(64, 2).unwrap(), (256, 512, 512));
         assert_eq!(readback_buffer_layout(65, 2).unwrap(), (512, 1024, 520));
+    }
+
+    #[test]
+    fn readback_row_copy_strips_padding_without_changing_rgba_pixels() {
+        use super::copy_readback_rows;
+
+        let mut source = vec![0xEE; 512];
+        source[..8].copy_from_slice(&[1, 2, 3, 4, 5, 6, 7, 8]);
+        source[256..264].copy_from_slice(&[9, 10, 11, 12, 13, 14, 15, 16]);
+        let mut output = [0; 16];
+
+        copy_readback_rows(&source, 2, 2, 256, &mut output).unwrap();
+
+        assert_eq!(
+            output,
+            [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+        );
+    }
+
+    #[test]
+    fn readback_row_copy_rejects_inconsistent_buffer_layouts() {
+        use super::copy_readback_rows;
+
+        let mut output = [0; 16];
+        assert!(copy_readback_rows(&[0; 16], 2, 2, 256, &mut output).is_err());
+        assert!(copy_readback_rows(&[0; 512], 2, 2, 4, &mut output).is_err());
     }
 
     #[test]
