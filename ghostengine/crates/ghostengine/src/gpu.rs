@@ -3622,11 +3622,72 @@ struct VertexOutput {
 
 #[cfg(test)]
 mod tests {
+    use std::future::Future;
+    use std::sync::Arc;
+    use std::task::{Context, Poll, Wake, Waker};
+
+    use super::{GpuAntialiasingMode, GpuColor, GpuContext, GpuInitError, GpuOffscreenTarget, GpuRect, GpuRequestOptions};
     use super::{
         gpu_device_limits, next_gpu_buffer_capacity, select_msaa_sample_count,
         select_msaa_sample_count_for_mode, validate_display_list_batches, viewport_uniform_bytes,
         GpuAntialiasingMode, GpuColor, GpuDisplayListBatch, GpuFrameStats, GpuRect,
     };
+
+    #[test]
+    fn readback_returns_rendered_rgba_pixels_when_an_adapter_is_available() {
+        struct ThreadWake(std::thread::Thread);
+
+        impl Wake for ThreadWake {
+            fn wake(self: Arc<Self>) {
+                self.0.unpark();
+            }
+
+            fn wake_by_ref(self: &Arc<Self>) {
+                self.0.unpark();
+            }
+        }
+
+        fn block_on<F: Future>(future: F) -> F::Output {
+            let waker = Waker::from(Arc::new(ThreadWake(std::thread::current())));
+            let mut context = Context::from_waker(&waker);
+            let mut future = std::pin::pin!(future);
+            loop {
+                match future.as_mut().poll(&mut context) {
+                    Poll::Ready(output) => return output,
+                    Poll::Pending => std::thread::park(),
+                }
+            }
+        }
+
+        let context = match block_on(GpuContext::request(GpuRequestOptions::default())) {
+            Ok(context) => context,
+            Err(GpuInitError::AdapterUnavailable(_)) => return,
+            Err(error) => panic!("available GPU adapter could not initialize: {error}"),
+        };
+        let mut target = GpuOffscreenTarget::new_with_antialiasing(
+            &context,
+            4,
+            4,
+            GpuAntialiasingMode::CpuCoverage,
+        )
+        .expect("create readback test target");
+        let clear = GpuColor::from_rgba8(7, 11, 13, 255);
+        let draw = GpuColor::from_rgba8(101, 151, 201, 255);
+
+        target
+            .render_rect(GpuRect::new(1.0, 1.0, 2.0, 2.0), draw, clear)
+            .expect("render readback test rectangle");
+        let pixels = target.read_pixels().expect("read rendered target");
+
+        let pixel_at = |x: usize, y: usize| {
+            let offset = (y * 4 + x) * 4;
+            &pixels[offset..offset + 4]
+        };
+        assert_eq!(pixel_at(1, 1), [101, 151, 201, 255]);
+        assert_eq!(pixel_at(2, 2), [101, 151, 201, 255]);
+        assert_eq!(pixel_at(0, 0), [7, 11, 13, 255]);
+        assert_eq!(pixel_at(3, 3), [7, 11, 13, 255]);
+    }
 
     #[test]
     fn readback_layout_pads_rows_and_keeps_output_tightly_packed() {
