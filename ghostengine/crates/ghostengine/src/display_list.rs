@@ -6215,6 +6215,7 @@ pub(crate) struct GpuAntialiasScratch {
     stroke: StrokeScratch,
 }
 
+#[cfg(feature = "gpu-wgpu")]
 impl GpuAntialiasScratch {
     /// Drops retained CPU coverage, geometry and scan-conversion scratch.
     pub(crate) fn release(&mut self) {
