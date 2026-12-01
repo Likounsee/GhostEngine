@@ -4,19 +4,19 @@ This document separates source-code implementation from runtime validation. The 
 
 ## Overall progress estimate
 
-**Current engineering estimate: 40% toward a complete, production-ready GPU acceleration path.** This is a weighted completion estimate based on source inspection, not a measured performance result. It deliberately counts runtime correctness, platform lifecycle and end-to-end validation; merely having GPU code does not complete those gates.
+**Current engineering estimate: 41% toward a complete, production-ready GPU acceleration path.** This is a weighted completion estimate based on source inspection, not a measured performance result. It deliberately counts runtime correctness, platform lifecycle and end-to-end validation; merely having GPU code does not complete those gates.
 
 | Workstream | Weight | Estimated completion | Weighted contribution |
 |---|---:|---:|---:|
 | Backend foundation, adapter/device setup and off-screen target | 15% | 80% | 12.0 points |
-| Native GPU coverage of 2D commands and geometry | 25% | 61% | 15.25 points |
+| Native GPU coverage of 2D commands and geometry | 25% | 65% | 16.25 points |
 | Resource reuse, staging and CPU/GPU transfer efficiency | 15% | 53% | 7.95 points |
 | Presentation, resize lifecycle and device-loss recovery | 15% | 10% | 1.5 points |
 | Correctness tests, pixel parity and CI validation | 15% | 21% | 3.15 points |
 | Physical-device compatibility and repeatable benchmarks | 15% | 0% | 0.0 points |
-| **Total** | **100%** |  | **39.85 points ≈ 40%** |
+| **Total** | **100%** |  | **40.85 points ≈ 41%** |
 
-The workstream scores are engineering judgements from the implementation inventory below. They are not percentages of functions or lines of code. The estimate should move only when code, automated test results or hardware evidence closes one of the listed gaps. In particular, no speedup is implied by the 40% figure.
+The workstream scores are engineering judgements from the implementation inventory below. They are not percentages of functions or lines of code. The estimate should move only when code, automated test results or hardware evidence closes one of the listed gaps. In particular, no speedup is implied by the 41% figure.
 
 ### Runtime instrumentation
 
@@ -33,7 +33,7 @@ Source of truth: `ghostengine/crates/ghostengine/src/gpu.rs` and `display_list.r
 | Rectangle primitives | Yes | Instanced GPU path |
 | Triangle geometry | Yes | GPU vertex path |
 | Ordered display lists | Yes | Rectangles, triangles, textures and gradients retain command order and share a render pass |
-| Textures | Yes | Cached GPU copies, nearest/bilinear sampling, regions, clipping, nine-slice and positive or reflected axis-aligned scale/translation with UV orientation preserved; rotation/shear remain unsupported |
+| Textures | Yes | Cached GPU copies, nearest/bilinear sampling, regions, clipping, nine-slice and positive or reflected axis-aligned scale/translation with UV orientation preserved; rotation and shear use clipped GPU triangle meshes with interpolated UVs |
 | Gradients | Yes | Linear, radial and conic shader evaluation through cached lookup tables; unsupported/hard-stop cases retain CPU fallback |
 | Path fills | Partial | Tessellated GPU geometry; supported AA fills can use MSAA; unsupported cases retain CPU coverage fallback |
 | Strokes | Partial | Native meshes for several collinear, bent and closed contour cases; complex/unsupported cases retain CPU coverage fallback |
@@ -47,7 +47,7 @@ Source of truth: `ghostengine/crates/ghostengine/src/gpu.rs` and `display_list.r
 
 ## What “GPU accelerated” means today
 
-The backend executes a meaningful subset of 2D rendering on the GPU. Textured draws now preserve axis-aligned scale, translation and horizontal/vertical reflections natively, including UV orientation and clipping; rotation and shear remain outside this path. This does **not** mean every GhostEngine operation runs natively on the GPU, nor does it prove that a given workload is faster than the CPU renderer.
+The backend executes a meaningful subset of 2D rendering on the GPU. Textured draws preserve axis-aligned scale, translation and horizontal/vertical reflections natively. Rotated and sheared quads are triangulated on the CPU into GPU texture vertices; convex polygon clipping interpolates UVs at clip intersections. This does **not** mean every GhostEngine operation runs natively on the GPU, nor does it prove that a given workload is faster than the CPU renderer.
 
 In particular:
 - CPU translation still walks display-list commands and prepares vertex/staging data.
@@ -67,7 +67,7 @@ In particular:
 
 ### P1 — coverage
 - [ ] Inventory every display-list command and classify it as native GPU, CPU-prepared/GPU-executed, CPU fallback, or unsupported.
-- [x] Add source-space clipping regression coverage for reflected axis-aligned texture draws and explicitly test rejection of shear/rotation by the current native quad path.\n- [ ] Extend transformed texture support to rotated/sheared quads with UV-preserving polygon clipping and pixel-reference tests.
+- [x] Add source-space clipping regression coverage for reflected axis-aligned texture draws.\n- [x] Add native rotated/sheared texture quads using convex polygon clipping and UV interpolation; GPU-vs-CPU pixel-reference tests remain outstanding.
 - [ ] Expand native stroke/fill geometry only where overlap, winding, clipping and alpha behavior can be proven correct.
 - [ ] Keep unsupported features on the existing CPU fallback; never silently drop commands.
 - [ ] Establish whether native window/surface presentation belongs in this backend or in a separate host integration layer.
