@@ -3799,6 +3799,50 @@ mod tests {
             texture_gpu_pixels, texture_cpu_rgba,
             "GPU nearest texture output must match every CPU framebuffer pixel"
         );
+
+        // Exercise nearest-neighbor scaling and clipping with a non-square
+        // destination. This catches coordinate drift beyond the 1:1 case.
+        let scaled_destination = crate::Rect::new(1, 1, 5, 3);
+        let scaled_clip = crate::Rect::new(2, 1, 3, 3);
+        let mut scaled_gpu_target = GpuOffscreenTarget::new_with_antialiasing(
+            &context,
+            width,
+            height,
+            GpuAntialiasingMode::CpuCoverage,
+        )
+        .expect("create scaled texture parity target");
+        scaled_gpu_target
+            .render_texture_region_clipped(
+                &texture,
+                crate::Rect::new(0, 0, 2, 2),
+                GpuRect::new(1.0, 1.0, 5.0, 3.0),
+                GpuRect::new(2.0, 1.0, 3.0, 3.0),
+                crate::texture::TextureFilter::Nearest,
+                Some(GpuColor::from(clear)),
+            )
+            .expect("render clipped scaled nearest GPU texture");
+        let scaled_gpu_pixels = scaled_gpu_target
+            .read_pixels()
+            .expect("read clipped scaled GPU texture pixels");
+
+        let mut scaled_cpu_target = crate::Framebuffer::new(width, height, clear)
+            .expect("create scaled CPU texture reference framebuffer");
+        crate::texture::draw_texture_clipped(
+            &mut scaled_cpu_target,
+            &texture,
+            scaled_destination,
+            crate::texture::TextureFilter::Nearest,
+            scaled_clip,
+        );
+        let scaled_cpu_rgba: Vec<u8> = scaled_cpu_target
+            .pixels()
+            .iter()
+            .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
+            .collect();
+        assert_eq!(
+            scaled_gpu_pixels, scaled_cpu_rgba,
+            "GPU clipped scaled nearest texture output must match every CPU pixel"
+        );
     }
 
     #[test]
