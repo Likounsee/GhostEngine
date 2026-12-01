@@ -3395,7 +3395,7 @@ mod tests {
         use super::{CachedGlyph, GlyphCache};
         use std::sync::Arc;
 
-        let mut cache = GlyphCache::<u8>::with_budget(8);
+        let mut cache = GlyphCache::<u8>::with_budget(12);
         let glyph = || {
             Arc::new(CachedGlyph {
                 xmin: 0,
@@ -3411,7 +3411,7 @@ mod tests {
         cache.insert(2, glyph());
         cache.insert(3, glyph());
         assert_eq!(cache.lru_order.len(), cache.entries.len());
-        assert_eq!(cache.get(&1).is_some(), true);
+        assert!(cache.get(&1).is_some());
         assert_eq!(cache.lru_order.last_key_value().map(|(_, key)| *key), Some(1));
 
         cache.insert(4, glyph());
