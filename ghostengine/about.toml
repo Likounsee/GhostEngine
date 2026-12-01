@@ -10,6 +10,7 @@ accepted = [
   "BSL-1.0",
   "0BSD",
   "Unlicense",
+  "CC0-1.0",
 ]
 
 targets = [
