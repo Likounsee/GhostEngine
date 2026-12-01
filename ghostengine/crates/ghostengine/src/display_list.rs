@@ -10182,6 +10182,36 @@ mod tests {
             Transform2D::new(1.0, 0.0, 0.0, f32::INFINITY, 0.0, 0.0),
         )
         .is_none());
+
+        // Exercise each reflection independently: destination geometry must
+        // stay normalized while texture orientation is carried by UV flips.
+        let cases = [
+            (
+                Transform2D::new(-2.0, 0.0, 0.0, 3.0, 10.0, 20.0),
+                crate::gpu::GpuRect::new(-4.0, 29.0, 10.0, 21.0),
+                true,
+                false,
+            ),
+            (
+                Transform2D::new(2.0, 0.0, 0.0, -3.0, 10.0, 20.0),
+                crate::gpu::GpuRect::new(14.0, -10.0, 10.0, 21.0),
+                false,
+                true,
+            ),
+            (
+                Transform2D::new(-2.0, 0.0, 0.0, -3.0, 10.0, 20.0),
+                crate::gpu::GpuRect::new(-4.0, -10.0, 10.0, 21.0),
+                true,
+                true,
+            ),
+        ];
+        for (transform, expected_rect, expected_flip_x, expected_flip_y) in cases {
+            let (rect, flip_x, flip_y) =
+                super::gpu_axis_aligned_texture_destination(destination, transform).unwrap();
+            assert_eq!(rect, expected_rect);
+            assert_eq!(flip_x, expected_flip_x);
+            assert_eq!(flip_y, expected_flip_y);
+        }
     }
 
     #[cfg(feature = "gpu-wgpu")]
