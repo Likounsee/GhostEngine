@@ -3250,6 +3250,8 @@ mod tests {
             destination: GpuRect::new(0.0, 0.0, 1.0, 1.0),
             flip_x: false,
             flip_y: false,
+            vertices: [[0.0; 4]; 18],
+            vertex_count: 6,
             filter,
         };
         let textures = [
