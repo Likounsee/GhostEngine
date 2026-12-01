@@ -3415,8 +3415,7 @@ fn gpu_native_closed_stroke_triangle_count(
     color: Color,
 ) -> Option<usize> {
     let count = points.len();
-    if count < 3
-        || count > GPU_NATIVE_CLOSED_STROKE_MAX_SEGMENTS
+    if !(3..=GPU_NATIVE_CLOSED_STROKE_MAX_SEGMENTS).contains(&count)
         || !radius.is_finite()
         || radius <= 0.0
         || color.a != u8::MAX
@@ -3429,11 +3428,7 @@ fn gpu_native_closed_stroke_triangle_count(
         .with_miter_limit(style.miter_limit);
     for index in 0..count {
         let next = (index + 1) % count;
-        if gpu_native_collinear_stroke_quad(&[points[index], points[next]], radius, StrokeCap::Butt)
-            .is_none()
-        {
-            return None;
-        }
+        gpu_native_collinear_stroke_quad(&[points[index], points[next]], radius, StrokeCap::Butt)?;
     }
     if gpu_closed_contour_self_intersects(points) {
         return None;
@@ -3605,11 +3600,7 @@ fn gpu_native_polyline_stroke_triangle_count(
         } else {
             0.0
         };
-        if gpu_native_polyline_segment_quad(segment, radius, start_extension, end_extension)
-            .is_none()
-        {
-            return None;
-        }
+        gpu_native_polyline_segment_quad(segment, radius, start_extension, end_extension)?;
     }
     if style.cap == StrokeCap::Round
         && (!gpu_native_round_cap_bounds_are_finite(points[0], radius)
@@ -5170,6 +5161,7 @@ fn gpu_axis_aligned_texture_destination(
 }
 
 #[cfg(feature = "gpu-wgpu")]
+#[allow(clippy::too_many_arguments)] // Keeps the translated draw's inputs explicit at this internal boundary.
 #[rustfmt::skip]
 fn gpu_append_texture_draw(
     texture: &Arc<Texture>,
@@ -5243,8 +5235,6 @@ fn gpu_append_texture_draw(
         texture: Arc::clone(texture),
         source: clipped_source,
         destination: crate::gpu::GpuRect::new(left, top, right - left, bottom - top),
-        flip_x,
-        flip_y,
         vertices: packed_vertices,
         vertex_count: 6,
         filter,
@@ -5258,7 +5248,6 @@ fn gpu_crop_text_layer(
     cached_texture: Option<&Arc<Texture>>,
 ) -> Result<Option<(u32, u32, Arc<Texture>)>, crate::gpu::GpuRenderError> {
     let width = layer.width();
-    let height = layer.height();
     let mut bounds = None::<(u32, u32, u32, u32)>;
     for (index, pixel) in layer.pixels().iter().enumerate() {
         if pixel.a == 0 {
@@ -5331,6 +5320,7 @@ fn gpu_crop_text_layer(
 }
 
 #[cfg(feature = "gpu-wgpu")]
+#[allow(clippy::too_many_arguments)] // Reuses independent renderer workspaces without bundling unrelated state.
 fn gpu_append_cpu_rasterized_text_run(
     commands: &[Command],
     width: u32,
@@ -5384,7 +5374,7 @@ fn gpu_append_cpu_rasterized_text_run(
     // Keep only the glyph pixels' bounding rectangle. This avoids uploading a
     // full-target transparent texture for ordinary text while preserving the
     // exact CPU shaping, hinting, transform and clipping implementation.
-    let Some((left, top, texture)) = gpu_crop_text_layer(&layer, retained_text_texture.as_ref())?
+    let Some((left, top, texture)) = gpu_crop_text_layer(layer, retained_text_texture.as_ref())?
     else {
         *reusable_layer_dirty_bounds = None;
         return Ok(());
@@ -10336,8 +10326,6 @@ mod tests {
         assert!(textures[0].vertices[0][2] > textures[0].vertices[1][2]);
         assert!(textures[0].vertices[0][1] < textures[0].vertices[2][1]);
         assert!(textures[0].vertices[0][3] > textures[0].vertices[2][3]);
-        assert!(textures[0].flip_x);
-        assert!(textures[0].flip_y);
     }
 
     #[cfg(feature = "gpu-wgpu")]
@@ -10392,8 +10380,6 @@ mod tests {
         // the lower two-thirds vertically in target space. Because both axes
         // are reflected, source-space cropping starts at the opposite edge.
         assert_eq!(textures[0].source, [0.5, 0.0, 1.0, 2.0 / 3.0]);
-        assert!(textures[0].flip_x);
-        assert!(textures[0].flip_y);
         assert!(textures[0].vertex_count >= 6);
         assert_eq!(textures[0].vertex_count as usize % 3, 0);
         assert!(textures[0].vertices[..textures[0].vertex_count as usize]
