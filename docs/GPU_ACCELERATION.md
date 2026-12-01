@@ -34,7 +34,7 @@ Source of truth: `ghostengine/crates/ghostengine/src/gpu.rs` and `display_list.r
 | Triangle geometry | Yes | GPU vertex path |
 | Ordered display lists | Yes | Rectangles, triangles, textures and gradients retain command order and share a render pass |
 | Textures | Yes | Cached GPU copies, nearest/bilinear sampling, regions, clipping, nine-slice and affine transforms (including rotation, shear and reflections) via clipped GPU triangle meshes with interpolated UVs |
-| Text | Partial | Existing CPU shaping, hinting and glyph rasterization is retained; consecutive text commands are replayed together into one transparent CPU layer, cropped once to glyph bounds and uploaded as one ordered GPU texture draw. Non-text commands still delimit runs. A native GPU glyph atlas is not implemented |
+| Text | Partial | Existing CPU shaping, hinting and glyph rasterization is retained; consecutive text commands are replayed together from a borrowed command slice into one transparent CPU layer, without cloning their strings or shaped runs; the layer is cropped once to glyph bounds and uploaded as one ordered GPU texture draw. Non-text commands still delimit runs. A native GPU glyph atlas is not implemented |
 | Gradients | Yes | Linear, radial and conic shader evaluation through cached lookup tables; unsupported/hard-stop cases retain CPU fallback |
 | Path fills | Partial | Tessellated GPU geometry; supported AA fills can use MSAA; unsupported cases retain CPU coverage fallback |
 | Strokes | Partial | Native meshes for several collinear, bent and closed contour cases; complex/unsupported cases retain CPU coverage fallback |
@@ -48,7 +48,7 @@ Source of truth: `ghostengine/crates/ghostengine/src/gpu.rs` and `display_list.r
 
 ## What “GPU accelerated” means today
 
-The backend executes a meaningful subset of 2D rendering on the GPU. Textured draws preserve axis-aligned scale, translation, reflections, rotation and shear using GPU texture meshes; convex polygon clipping interpolates UVs at clip intersections. Text commands retain the existing CPU text renderer and are composited as cropped transparent texture layers in display-list order. Consecutive text commands share one CPU framebuffer and one cropped upload; intervening non-text commands preserve their ordering boundary. This is a compatibility fallback, not native GPU glyph rasterization. This does **not** mean every GhostEngine operation runs natively on the GPU, nor does it prove that a given workload is faster than the CPU renderer.
+The backend executes a meaningful subset of 2D rendering on the GPU. Textured draws preserve axis-aligned scale, translation, reflections, rotation and shear using GPU texture meshes; convex polygon clipping interpolates UVs at clip intersections. Text commands retain the existing CPU text renderer and are composited as cropped transparent texture layers in display-list order. Consecutive text commands share one CPU framebuffer and one cropped upload, and the CPU replay borrows the original commands rather than cloning text payloads; intervening non-text commands preserve their ordering boundary. This is a compatibility fallback, not native GPU glyph rasterization. This does **not** mean every GhostEngine operation runs natively on the GPU, nor does it prove that a given workload is faster than the CPU renderer.
 
 In particular:
 - CPU translation still walks display-list commands and prepares vertex/staging data.
@@ -81,7 +81,7 @@ In particular:
 - [ ] Measure CPU translation and staging serialization separately from queue uploads and GPU execution.
 - [ ] Measure cache hit/miss behavior and upload volume for textures and gradient lookup tables.
 - [ ] Profile draw-call count, pipeline switches, buffer growth and command submission.
-- [x] Batch adjacent CPU-rasterized text commands into one transparent layer and one cropped GPU texture upload; mixed command boundaries remain ordered.
+- [x] Batch adjacent CPU-rasterized text commands into one transparent layer and one cropped GPU texture upload; replay borrows commands to avoid copying strings/shaped runs, and mixed command boundaries remain ordered.
 - [ ] Optimize only measured bottlenecks and retain pixel-equivalence tests.
 - [ ] Compare CPU and GPU end-to-end frame time on the same scenes, resolution, device, driver, build profile and synchronization policy.
 
