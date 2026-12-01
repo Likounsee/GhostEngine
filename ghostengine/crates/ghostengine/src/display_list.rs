@@ -9321,8 +9321,8 @@ mod tests {
             &mut tessellation_scratch,
             &mut antialias_scratch,
             &mut None,
-            &mut TextureDrawScratch::default(),
-            &mut StrokeScratch::default(),
+            &mut super::TextureDrawScratch::default(),
+            &mut super::StrokeScratch::default(),
         )
         .unwrap();
         assert!(triangles.is_empty());
@@ -9381,8 +9381,8 @@ mod tests {
             &mut tessellation_scratch,
             &mut antialias_scratch,
             &mut None,
-            &mut TextureDrawScratch::default(),
-            &mut StrokeScratch::default(),
+            &mut super::TextureDrawScratch::default(),
+            &mut super::StrokeScratch::default(),
         )
         .unwrap();
 
@@ -9438,8 +9438,8 @@ mod tests {
             &mut tessellation_scratch,
             &mut antialias_scratch,
             &mut None,
-            &mut TextureDrawScratch::default(),
-            &mut StrokeScratch::default(),
+            &mut super::TextureDrawScratch::default(),
+            &mut super::StrokeScratch::default(),
         )
         .unwrap();
 
@@ -9495,8 +9495,8 @@ mod tests {
             &mut tessellation_scratch,
             &mut antialias_scratch,
             &mut None,
-            &mut TextureDrawScratch::default(),
-            &mut StrokeScratch::default(),
+            &mut super::TextureDrawScratch::default(),
+            &mut super::StrokeScratch::default(),
         )
         .unwrap();
 
@@ -9654,8 +9654,8 @@ mod tests {
             &mut tessellation_scratch,
             &mut antialias_scratch,
             &mut None,
-            &mut TextureDrawScratch::default(),
-            &mut StrokeScratch::default(),
+            &mut super::TextureDrawScratch::default(),
+            &mut super::StrokeScratch::default(),
         )
         .unwrap();
         assert!(triangles.is_empty());
@@ -9742,8 +9742,8 @@ mod tests {
             &mut tessellation_scratch,
             &mut antialias_scratch,
             &mut None,
-            &mut TextureDrawScratch::default(),
-            &mut StrokeScratch::default(),
+            &mut super::TextureDrawScratch::default(),
+            &mut super::StrokeScratch::default(),
         )
         .unwrap();
 
@@ -9795,8 +9795,8 @@ mod tests {
             &mut tessellation_scratch,
             &mut antialias_scratch,
             &mut None,
-            &mut TextureDrawScratch::default(),
-            &mut StrokeScratch::default(),
+            &mut super::TextureDrawScratch::default(),
+            &mut super::StrokeScratch::default(),
         )
         .unwrap();
 
@@ -9855,8 +9855,8 @@ mod tests {
             &mut tessellation_scratch,
             &mut antialias_scratch,
             &mut None,
-            &mut TextureDrawScratch::default(),
-            &mut StrokeScratch::default(),
+            &mut super::TextureDrawScratch::default(),
+            &mut super::StrokeScratch::default(),
         )
         .unwrap();
 
@@ -9894,8 +9894,8 @@ mod tests {
             &mut tessellation_scratch,
             &mut antialias_scratch,
             &mut None,
-            &mut TextureDrawScratch::default(),
-            &mut StrokeScratch::default(),
+            &mut super::TextureDrawScratch::default(),
+            &mut super::StrokeScratch::default(),
         )
         .unwrap();
         assert_eq!(
@@ -9961,8 +9961,8 @@ mod tests {
                 &mut tessellation_scratch,
                 &mut antialias_scratch,
             &mut None,
-            &mut TextureDrawScratch::default(),
-            &mut StrokeScratch::default(),
+            &mut super::TextureDrawScratch::default(),
+            &mut super::StrokeScratch::default(),
             )
             .unwrap();
 
@@ -10011,8 +10011,8 @@ mod tests {
             &mut tessellation_scratch,
             &mut antialias_scratch,
             &mut None,
-            &mut TextureDrawScratch::default(),
-            &mut StrokeScratch::default(),
+            &mut super::TextureDrawScratch::default(),
+            &mut super::StrokeScratch::default(),
         )
         .unwrap();
 
@@ -10090,8 +10090,8 @@ mod tests {
             &mut tessellation_scratch,
             &mut antialias_scratch,
             &mut None,
-            &mut TextureDrawScratch::default(),
-            &mut StrokeScratch::default(),
+            &mut super::TextureDrawScratch::default(),
+            &mut super::StrokeScratch::default(),
         )
         .unwrap();
 
@@ -10140,8 +10140,8 @@ mod tests {
             &mut tessellation_scratch,
             &mut antialias_scratch,
             &mut None,
-            &mut TextureDrawScratch::default(),
-            &mut StrokeScratch::default(),
+            &mut super::TextureDrawScratch::default(),
+            &mut super::StrokeScratch::default(),
         )
         .unwrap();
 
@@ -10212,8 +10212,8 @@ mod tests {
             &mut tessellation_scratch,
             &mut antialias_scratch,
             &mut None,
-            &mut TextureDrawScratch::default(),
-            &mut StrokeScratch::default(),
+            &mut super::TextureDrawScratch::default(),
+            &mut super::StrokeScratch::default(),
         ).unwrap();
         assert_eq!(textures.len(), 1);
         assert_eq!(textures[0].vertex_count, 6);
@@ -10234,8 +10234,8 @@ mod tests {
             16, 16, false, &mut rectangles, &mut triangles, &mut textures,
             &mut gradients, &mut batches, &mut tessellation_scratch, &mut antialias_scratch,
             &mut None,
-            &mut TextureDrawScratch::default(),
-            &mut StrokeScratch::default(),
+            &mut super::TextureDrawScratch::default(),
+            &mut super::StrokeScratch::default(),
         ).unwrap();
         assert_eq!(textures.len(), 1);
         assert_eq!(textures[0].vertex_count, 6);
@@ -10270,8 +10270,8 @@ mod tests {
             20, 20, false, &mut rectangles, &mut triangles, &mut textures,
             &mut gradients, &mut batches, &mut tessellation_scratch, &mut antialias_scratch,
             &mut None,
-            &mut TextureDrawScratch::default(),
-            &mut StrokeScratch::default(),
+            &mut super::TextureDrawScratch::default(),
+            &mut super::StrokeScratch::default(),
         ).unwrap();
 
         assert_eq!(textures.len(), 1);
@@ -10335,8 +10335,8 @@ mod tests {
             &mut tessellation_scratch,
             &mut antialias_scratch,
             &mut None,
-            &mut TextureDrawScratch::default(),
-            &mut StrokeScratch::default(),
+            &mut super::TextureDrawScratch::default(),
+            &mut super::StrokeScratch::default(),
         )
         .unwrap();
 
