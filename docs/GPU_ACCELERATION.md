@@ -67,7 +67,7 @@ In particular:
 
 ### P1 — coverage
 - [ ] Inventory every display-list command and classify it as native GPU, CPU-prepared/GPU-executed, CPU fallback, or unsupported.
-- [ ] Extend transformed texture support to rotated/sheared quads with UV-preserving polygon clipping and pixel-reference tests.
+- [x] Add source-space clipping regression coverage for reflected axis-aligned texture draws and explicitly test rejection of shear/rotation by the current native quad path.\n- [ ] Extend transformed texture support to rotated/sheared quads with UV-preserving polygon clipping and pixel-reference tests.
 - [ ] Expand native stroke/fill geometry only where overlap, winding, clipping and alpha behavior can be proven correct.
 - [ ] Keep unsupported features on the existing CPU fallback; never silently drop commands.
 - [ ] Establish whether native window/surface presentation belongs in this backend or in a separate host integration layer.
