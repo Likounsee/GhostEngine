@@ -1648,14 +1648,23 @@ impl DisplayList {
         scratch: &mut TextureDrawScratch,
         stroke_scratch: &mut StrokeScratch,
     ) -> RenderStats {
+        Self::replay_commands_with_workspaces(&self.commands, target, scratch, stroke_scratch)
+    }
+
+    fn replay_commands_with_workspaces(
+        commands: &[Command],
+        target: &mut Framebuffer,
+        scratch: &mut TextureDrawScratch,
+        stroke_scratch: &mut StrokeScratch,
+    ) -> RenderStats {
         let mut stats = RenderStats {
-            commands_submitted: self.commands.len(),
+            commands_submitted: commands.len(),
             ..RenderStats::default()
         };
 
         let target_bounds = Rect::new(0, 0, target.width(), target.height());
 
-        for command in &self.commands {
+        for command in commands {
             // Commands retain the clip that was active when they were recorded.
             // Reject clips outside the destination before dispatching to paths,
             // strokes, text, gradients or texture samplers.
@@ -5323,14 +5332,16 @@ fn gpu_append_cpu_rasterized_text_run(
                 .saturating_mul(core::mem::size_of::<Color>()),
         }
     })?;
-    let mut isolated = DisplayList::new();
-    isolated.commands.try_reserve(commands.len()).map_err(|_| {
-        crate::gpu::GpuRenderError::AllocationFailed {
-            requested_bytes: commands.len().saturating_mul(core::mem::size_of::<Command>()),
-        }
-    })?;
-    isolated.commands.extend_from_slice(commands);
-    isolated.replay(&mut layer);
+    // Replay the borrowed command slice directly: cloning text strings and
+    // shaped glyph runs just to construct a temporary DisplayList is avoidable.
+    let mut texture_scratch = TextureDrawScratch::default();
+    let mut stroke_scratch = StrokeScratch::default();
+    DisplayList::replay_commands_with_workspaces(
+        commands,
+        &mut layer,
+        &mut texture_scratch,
+        &mut stroke_scratch,
+    );
 
     // Keep only the glyph pixels' bounding rectangle. This avoids uploading a
     // full-target transparent texture for ordinary text while preserving the
