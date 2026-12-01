@@ -5255,7 +5255,8 @@ fn gpu_append_texture_draw(
 #[cfg(feature = "gpu-wgpu")]
 fn gpu_crop_text_layer(
     layer: &Framebuffer,
-) -> Result<Option<(u32, u32, Texture)>, crate::gpu::GpuRenderError> {
+    cached_texture: Option<&Arc<Texture>>,
+) -> Result<Option<(u32, u32, Arc<Texture>)>, crate::gpu::GpuRenderError> {
     let width = layer.width();
     let height = layer.height();
     let mut bounds = None::<(u32, u32, u32, u32)>;
@@ -5277,6 +5278,30 @@ fn gpu_crop_text_layer(
     };
     let cropped_width = right - left;
     let cropped_height = bottom - top;
+    let source_width = width as usize;
+
+    // Compare rows directly against the retained immutable texture before
+    // allocating a new crop. Static text therefore avoids both CPU pixel-copy
+    // allocation and a redundant GPU upload on subsequent frames.
+    if let Some(cached) = cached_texture.filter(|texture| {
+        texture.width() == cropped_width && texture.height() == cropped_height
+    }) {
+        let mut matches = true;
+        for y in 0..cropped_height {
+            let start = ((top + y) as usize) * source_width + left as usize;
+            let end = start + cropped_width as usize;
+            let cached_start = (y as usize) * cropped_width as usize;
+            let cached_end = cached_start + cropped_width as usize;
+            if layer.pixels()[start..end] != cached.pixels()[cached_start..cached_end] {
+                matches = false;
+                break;
+            }
+        }
+        if matches {
+            return Ok(Some((left, top, Arc::clone(cached))));
+        }
+    }
+
     let pixel_count = (cropped_width as usize)
         .checked_mul(cropped_height as usize)
         .ok_or(crate::gpu::GpuRenderError::AllocationFailed {
@@ -5288,7 +5313,6 @@ fn gpu_crop_text_layer(
             requested_bytes: pixel_count.saturating_mul(core::mem::size_of::<Color>()),
         }
     })?;
-    let source_width = width as usize;
     for y in top..bottom {
         let start = (y as usize) * source_width + left as usize;
         let end = start + cropped_width as usize;
@@ -5302,7 +5326,7 @@ fn gpu_crop_text_layer(
                 requested_bytes: pixel_count.saturating_mul(core::mem::size_of::<Color>()),
             }
         })?;
-    let texture = Texture::from_framebuffer_owned(cropped);
+    let texture = Arc::new(Texture::from_framebuffer_owned(cropped));
     Ok(Some((left, top, texture)))
 }
 
@@ -5360,28 +5384,17 @@ fn gpu_append_cpu_rasterized_text_run(
     // Keep only the glyph pixels' bounding rectangle. This avoids uploading a
     // full-target transparent texture for ordinary text while preserving the
     // exact CPU shaping, hinting, transform and clipping implementation.
-    let Some((left, top, texture)) = gpu_crop_text_layer(&layer)? else {
+    let Some((left, top, texture)) =
+        gpu_crop_text_layer(&layer, retained_text_texture.as_ref())?
+    else {
         *reusable_layer_dirty_bounds = None;
         return Ok(());
     };
     let cropped_width = texture.width();
     let cropped_height = texture.height();
-    // Static text should hit the GPU texture cache across frames. Preserve the
-    // immutable texture identity when the cropped glyph pixels are unchanged.
-    let texture = match retained_text_texture.as_ref() {
-        Some(cached)
-            if cached.width() == cropped_width
-                && cached.height() == cropped_height
-                && cached.pixels() == texture.pixels() =>
-        {
-            Arc::clone(cached)
-        }
-        _ => {
-            let texture = Arc::new(texture);
-            *retained_text_texture = Some(Arc::clone(&texture));
-            texture
-        }
-    };
+    // Keep the latest immutable text texture alive across frames. The crop
+    // helper already reused it when the dimensions and pixels were unchanged.
+    *retained_text_texture = Some(Arc::clone(&texture));
     gpu_append_texture_draw(
         &texture,
         [0.0, 0.0, cropped_width as f32, cropped_height as f32],
@@ -10388,7 +10401,7 @@ mod tests {
         layer.set_pixel(3, 1, Color::RED);
         layer.set_pixel(2, 2, Color::BLUE);
 
-        let (left, top, texture) = gpu_crop_text_layer(&layer).unwrap().unwrap();
+        let (left, top, texture) = gpu_crop_text_layer(&layer, None).unwrap().unwrap();
         assert_eq!((left, top), (2, 1));
         assert_eq!((texture.width(), texture.height()), (2, 2));
         assert_eq!(
@@ -10401,7 +10414,7 @@ mod tests {
     #[test]
     fn gpu_text_layer_crop_skips_empty_glyph_output() {
         let layer = Framebuffer::new(3, 2, Color::TRANSPARENT).unwrap();
-        assert!(gpu_crop_text_layer(&layer).unwrap().is_none());
+        assert!(gpu_crop_text_layer(&layer, None).unwrap().is_none());
     }
 
     #[cfg(feature = "gpu-wgpu")]
