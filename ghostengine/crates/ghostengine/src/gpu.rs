@@ -880,15 +880,19 @@ fn copy_readback_rows(
     padded_bytes_per_row: u32,
     output: &mut [u8],
 ) -> Result<(), GpuRenderError> {
-    let (_, buffer_size, output_size) = readback_buffer_layout(width, height)?;
+    let (expected_padded_bytes_per_row, buffer_size, output_size) =
+        readback_buffer_layout(width, height)?;
     let source_size = usize::try_from(buffer_size).map_err(|_| {
         GpuRenderError::AllocationFailed {
             requested_bytes: usize::MAX,
         }
     })?;
-    if source.len() < source_size || output.len() != output_size {
+    if padded_bytes_per_row != expected_padded_bytes_per_row
+        || source.len() < source_size
+        || output.len() != output_size
+    {
         return Err(GpuRenderError::ReadbackFailed(
-            "mapped buffer or output slice has an unexpected size".to_owned(),
+            "mapped buffer layout or output slice has an unexpected size".to_owned(),
         ));
     }
 
@@ -899,17 +903,13 @@ fn copy_readback_rows(
             requested_bytes: usize::MAX,
         })?;
     let padded_row_bytes = padded_bytes_per_row as usize;
-    if padded_row_bytes < row_bytes
-        || padded_row_bytes
-            .checked_mul(height as usize)
-            .is_none_or(|required| required > source.len())
-    {
-        return Err(GpuRenderError::ReadbackFailed(
-            "mapped buffer row pitch is invalid".to_owned(),
-        ));
-    }
+    let row_count = usize::try_from(height).map_err(|_| {
+        GpuRenderError::AllocationFailed {
+            requested_bytes: usize::MAX,
+        }
+    })?;
 
-    for row in 0..height as usize {
+    for row in 0..row_count {
         let source_start = row * padded_row_bytes;
         let destination_start = row * row_bytes;
         output[destination_start..destination_start + row_bytes]
