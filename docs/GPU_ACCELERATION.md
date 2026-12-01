@@ -38,7 +38,7 @@ Source of truth: `ghostengine/crates/ghostengine/src/gpu.rs` and `display_list.r
 | Gradients | Yes | Linear, radial and conic shader evaluation through cached lookup tables; unsupported/hard-stop cases retain CPU fallback |
 | Path fills | Partial | Tessellated GPU geometry; supported AA fills can use MSAA; unsupported cases retain CPU coverage fallback |
 | Strokes | Partial | Native meshes for several collinear, bent and closed contour cases; collinear retracing is accepted for butt caps only, while square/round cap reversals retain CPU coverage fallback to preserve the true path endpoints |
-| Antialiasing | Partial | Capability-gated MSAA (4x, 2x or 1x) and native mesh paths; semantics of explicit non-AA commands on a globally multisampled target still need review |
+| Antialiasing | Partial | Capability-gated target-wide MSAA (4x, 2x or 1x) remains the default; `GpuOffscreenTarget::new_with_antialiasing(..., GpuAntialiasingMode::CpuCoverage)` disables MSAA and routes antialiased path/stroke commands through CPU coverage, preserving hard edges for non-AA commands at the cost of CPU work. Per-command mixed-sample rendering is still not implemented |
 | Resource reuse | Yes | Persistent vertex/staging storage, texture cache, gradient LUT cache and bounded growth; `release_display_list_staging()` explicitly drops retained CPU staging, translated display-list vectors, path tessellation scratch and antialias coverage scratch between frames and text sampling/stroke scratch without clearing GPU resources |
 | CPU fallback | Yes | CPU renderer remains available; selected GPU translation fallbacks still prepare CPU coverage/rectangles before upload |
 | Native GPU presentation | Not established | Current target is off-screen; a complete swapchain/surface lifecycle is not evidenced by this backend |
@@ -68,7 +68,7 @@ Both the per-font glyph caches and the GPU texture cache now maintain timestamp-
 ## Remaining work, in priority order
 
 ### P0 — correctness and lifecycle
-- [ ] Define the antialiasing contract for per-command AA versus target-wide MSAA; preserve explicit non-AA behavior. Current MSAA is target-wide, so mixed explicit AA/non-AA display lists still need a per-command-compatible rendering design.
+- [x] Expose an explicit CPU-coverage target mode so applications can preserve hard edges for commands that did not request antialiasing; add policy-selection regression coverage. The default target-wide MSAA mode still affects all GPU primitives, so a true mixed per-command AA/MSAA rendering design remains outstanding.
 - [ ] Add pixel-reference tests comparing GPU output with CPU output for each supported primitive, texture mode, gradient, fill rule, clip and supported stroke topology.
 - [ ] Exercise alpha compositing and overlapping geometry, especially native stroke meshes where overdraw can change translucent results.
 - [ ] Implement device-loss detection/recovery or explicitly return a stable terminal backend error and document recreation requirements.
