@@ -342,10 +342,8 @@ pub(crate) fn build_nine_slice_regions(
         || source.height == 0
         || source.x.checked_add(source.width).is_none()
         || source.y.checked_add(source.height).is_none()
-        || u64::from(margins.left) + u64::from(margins.right)
-            > u64::from(source.width)
-        || u64::from(margins.top) + u64::from(margins.bottom)
-            > u64::from(source.height)
+        || u64::from(margins.left) + u64::from(margins.right) > u64::from(source.width)
+        || u64::from(margins.top) + u64::from(margins.bottom) > u64::from(source.height)
         || !destination.is_valid()
     {
         return ([empty; 9], 0);
@@ -3825,8 +3823,14 @@ mod nine_slice_geometry_tests {
         let margins = NineSliceMargins::new(1, 1, 1, 1);
         for (source, destination) in [
             (Rect::new(0, 0, 0, 10), GpuRect::new(0.0, 0.0, 10.0, 10.0)),
-            (Rect::new(u32::MAX - 2, 0, 4, 10), GpuRect::new(0.0, 0.0, 10.0, 10.0)),
-            (Rect::new(0, 0, 10, 10), GpuRect::new(0.0, 0.0, f32::NAN, 10.0)),
+            (
+                Rect::new(u32::MAX - 2, 0, 4, 10),
+                GpuRect::new(0.0, 0.0, 10.0, 10.0),
+            ),
+            (
+                Rect::new(0, 0, 10, 10),
+                GpuRect::new(0.0, 0.0, f32::NAN, 10.0),
+            ),
             (Rect::new(0, 0, 10, 10), GpuRect::new(0.0, 0.0, -1.0, 10.0)),
         ] {
             let (_, count) = build_nine_slice_regions(source, destination, margins);
