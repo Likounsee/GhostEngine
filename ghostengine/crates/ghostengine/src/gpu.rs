@@ -2592,10 +2592,7 @@ struct VertexOutput {
     ) -> Result<(), GpuRenderError> {
         self.render_texture_region_f32_with_mapping(
             texture,
-            source.x as f32,
-            source.y as f32,
-            source.width as f32,
-            source.height as f32,
+            source,
             destination,
             destination,
             filter,
@@ -2633,10 +2630,7 @@ struct VertexOutput {
         // changes nearest-neighbor sample boundaries (and bilinear phase).
         self.render_texture_region_f32_with_mapping(
             texture,
-            source.x as f32,
-            source.y as f32,
-            source.width as f32,
-            source.height as f32,
+            source,
             GpuRect::new(left, top, right - left, bottom - top),
             destination,
             filter,
@@ -2795,42 +2789,19 @@ struct VertexOutput {
 
     #[rustfmt::skip]
     #[allow(clippy::too_many_arguments)]
-    fn render_texture_region_f32(
-        &mut self,
-        texture: &crate::Texture,
-        source_x: f32,
-        source_y: f32,
-        source_width: f32,
-        source_height: f32,
-        destination: GpuRect,
-        filter: crate::texture::TextureFilter,
-        clear_color: Option<GpuColor>,
-    ) -> Result<(), GpuRenderError> {
-        self.render_texture_region_f32_with_mapping(
-            texture,
-            source_x,
-            source_y,
-            source_width,
-            source_height,
-            destination,
-            destination,
-            filter,
-            clear_color,
-        )
-    }
-
     fn render_texture_region_f32_with_mapping(
         &mut self,
         texture: &crate::Texture,
-        source_x: f32,
-        source_y: f32,
-        source_width: f32,
-        source_height: f32,
+        source: crate::Rect,
         destination: GpuRect,
         mapping_destination: GpuRect,
         filter: crate::texture::TextureFilter,
         clear_color: Option<GpuColor>,
     ) -> Result<(), GpuRenderError> {
+        let source_x = source.x as f32;
+        let source_y = source.y as f32;
+        let source_width = source.width as f32;
+        let source_height = source.height as f32;
         if !destination.is_valid() || !mapping_destination.is_valid() {
             return Err(GpuRenderError::InvalidRectangle);
         }
