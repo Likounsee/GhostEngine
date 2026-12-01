@@ -177,7 +177,7 @@ fn texture_sampling_edges(
         crate::texture::TextureFilter::Nearest => [
             source_start,
             source_start + source_extent,
-        ]
+        ],
         crate::texture::TextureFilter::Bilinear => {
             let source_end = source_start + source_extent;
             [
