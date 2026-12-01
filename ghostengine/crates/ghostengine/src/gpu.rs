@@ -860,6 +860,8 @@ pub struct GpuOffscreenTarget<'a> {
     display_list_text_layer: Option<crate::Framebuffer>,
     display_list_text_texture_scratch: crate::texture::TextureDrawScratch,
     display_list_text_stroke_scratch: crate::stroke::StrokeScratch,
+    // Optional opt-in cap applied after each successful display-list submission.
+    display_list_cpu_workspace_budget_bytes: Option<usize>,
     // Reuse direct-path tessellation and triangle staging across calls.
     path_triangles: Vec<GpuTriangle>,
     path_tessellation_scratch: crate::gpu_tessellation::TessellationScratch,
@@ -1497,6 +1499,7 @@ struct VertexOutput {
             display_list_text_layer: None,
             display_list_text_texture_scratch: crate::texture::TextureDrawScratch::default(),
             display_list_text_stroke_scratch: crate::stroke::StrokeScratch::default(),
+            display_list_cpu_workspace_budget_bytes: None,
             path_triangles: Vec::new(),
             path_tessellation_scratch: crate::gpu_tessellation::TessellationScratch::default(),
             tessellation_scratch: crate::gpu_tessellation::TessellationScratch::default(),
@@ -1531,6 +1534,26 @@ struct VertexOutput {
             &self.display_list_text_texture_scratch,
             &self.display_list_text_stroke_scratch,
         )
+    }
+
+    /// Sets an optional retained-memory budget for the CPU text fallback.
+    ///
+    /// When enabled, the target trims its retained text workspace after every
+    /// successful display-list submission. A budget smaller than the full-target
+    /// framebuffer can cause that framebuffer to be recreated on subsequent
+    /// text frames; leave the budget disabled for maximum allocation reuse.
+    /// Setting `None` disables automatic trimming without releasing storage.
+    pub fn set_display_list_cpu_workspace_budget(&mut self, budget_bytes: Option<usize>) {
+        self.display_list_cpu_workspace_budget_bytes = budget_bytes;
+        if let Some(budget) = budget_bytes {
+            self.trim_display_list_cpu_workspace_to_budget(budget);
+        }
+    }
+
+    /// Returns the configured automatic CPU text-workspace budget, if any.
+    #[must_use]
+    pub fn display_list_cpu_workspace_budget(&self) -> Option<usize> {
+        self.display_list_cpu_workspace_budget_bytes
     }
 
     /// Releases all CPU-side text fallback storage retained by this target.
@@ -2232,6 +2255,9 @@ struct VertexOutput {
             }
         }
         self.context._queue.submit(Some(encoder.finish()));
+        if let Some(budget) = self.display_list_cpu_workspace_budget_bytes {
+            self.trim_display_list_cpu_workspace_to_budget(budget);
+        }
         let draw_calls = display_list_draw_call_count(textures, batches);
         // Restore the caller's cache budget after the pass has consumed all
         // referenced textures, then include any resulting evictions in telemetry.
