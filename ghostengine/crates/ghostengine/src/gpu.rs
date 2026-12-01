@@ -3458,9 +3458,8 @@ struct VertexOutput {
 mod tests {
     use super::{
         gpu_device_limits, next_gpu_buffer_capacity, select_msaa_sample_count,
-        select_msaa_sample_count_for_mode, validate_display_list_batches,
-        viewport_uniform_bytes, GpuAntialiasingMode, GpuColor, GpuDisplayListBatch,
-        GpuFrameStats, GpuRect,
+        select_msaa_sample_count_for_mode, validate_display_list_batches, viewport_uniform_bytes,
+        GpuAntialiasingMode, GpuColor, GpuDisplayListBatch, GpuFrameStats, GpuRect,
     };
 
     #[test]
@@ -3562,10 +3561,7 @@ mod tests {
             1
         );
         assert_eq!(
-            select_msaa_sample_count_for_mode(
-                Flags::empty(),
-                GpuAntialiasingMode::CpuCoverage
-            ),
+            select_msaa_sample_count_for_mode(Flags::empty(), GpuAntialiasingMode::CpuCoverage),
             1
         );
     }
