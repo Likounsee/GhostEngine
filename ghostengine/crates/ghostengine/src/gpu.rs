@@ -757,6 +757,48 @@ fn viewport_uniform_bytes(width: u32, height: u32) -> [u8; 16] {
     bytes
 }
 
+fn display_list_cpu_workspace_bytes(
+    layer: Option<&crate::Framebuffer>,
+    texture_scratch: &crate::texture::TextureDrawScratch,
+    stroke_scratch: &crate::stroke::StrokeScratch,
+) -> usize {
+    layer
+        .map_or(0, crate::Framebuffer::allocated_bytes)
+        .saturating_add(texture_scratch.allocated_bytes())
+        .saturating_add(stroke_scratch.allocated_bytes())
+}
+
+fn trim_display_list_cpu_workspace(
+    layer: &mut Option<crate::Framebuffer>,
+    texture_scratch: &mut crate::texture::TextureDrawScratch,
+    stroke_scratch: &mut crate::stroke::StrokeScratch,
+    budget_bytes: usize,
+) -> usize {
+    let before = display_list_cpu_workspace_bytes(
+        layer.as_ref(),
+        texture_scratch,
+        stroke_scratch,
+    );
+    if layer
+        .as_ref()
+        .is_some_and(|framebuffer| framebuffer.allocated_bytes() > budget_bytes)
+    {
+        *layer = None;
+    }
+    let layer_bytes = layer
+        .as_ref()
+        .map_or(0, crate::Framebuffer::allocated_bytes);
+    let texture_budget = budget_bytes.saturating_sub(layer_bytes);
+    texture_scratch.trim_to_budget(texture_budget);
+    let remaining_budget = texture_budget.saturating_sub(texture_scratch.allocated_bytes());
+    stroke_scratch.trim_to_budget(remaining_budget);
+    before.saturating_sub(display_list_cpu_workspace_bytes(
+        layer.as_ref(),
+        texture_scratch,
+        stroke_scratch,
+    ))
+}
+
 /// An off-screen RGBA8 render target with a first hardware-accelerated 2D
 /// primitive pipeline. The target stays on the GPU; no CPU readback is done.
 pub struct GpuOffscreenTarget<'a> {
@@ -1481,11 +1523,11 @@ struct VertexOutput {
     /// GPU allocations. The framebuffer can be sizable at high resolutions.
     #[must_use]
     pub fn display_list_cpu_workspace_bytes(&self) -> usize {
-        self.display_list_text_layer
-            .as_ref()
-            .map_or(0, crate::Framebuffer::allocated_bytes)
-            .saturating_add(self.display_list_text_texture_scratch.allocated_bytes())
-            .saturating_add(self.display_list_text_stroke_scratch.allocated_bytes())
+        display_list_cpu_workspace_bytes(
+            self.display_list_text_layer.as_ref(),
+            &self.display_list_text_texture_scratch,
+            &self.display_list_text_stroke_scratch,
+        )
     }
 
     /// Releases all CPU-side text fallback storage retained by this target.
@@ -1507,26 +1549,12 @@ struct VertexOutput {
     /// This is an explicit memory-pressure operation; normal rendering keeps
     /// allocations reusable to avoid repeated allocation churn.
     pub fn trim_display_list_cpu_workspace_to_budget(&mut self, budget_bytes: usize) -> usize {
-        let before = self.display_list_cpu_workspace_bytes();
-        if self
-            .display_list_text_layer
-            .as_ref()
-            .is_some_and(|layer| layer.allocated_bytes() > budget_bytes)
-        {
-            self.display_list_text_layer = None;
-        }
-        let layer_bytes = self
-            .display_list_text_layer
-            .as_ref()
-            .map_or(0, crate::Framebuffer::allocated_bytes);
-        let texture_budget = budget_bytes.saturating_sub(layer_bytes);
-        self.display_list_text_texture_scratch
-            .trim_to_budget(texture_budget);
-        let remaining_budget = texture_budget
-            .saturating_sub(self.display_list_text_texture_scratch.allocated_bytes());
-        self.display_list_text_stroke_scratch
-            .trim_to_budget(remaining_budget);
-        before.saturating_sub(self.display_list_cpu_workspace_bytes())
+        trim_display_list_cpu_workspace(
+            &mut self.display_list_text_layer,
+            &mut self.display_list_text_texture_scratch,
+            &mut self.display_list_text_stroke_scratch,
+            budget_bytes,
+        )
     }
 
     /// Renders supported display-list primitives in their original order.
@@ -3620,5 +3648,72 @@ mod nine_slice_geometry_tests {
         );
         assert_eq!(count, 1);
         assert_eq!(patches[0].4, GpuRect::new(0.0, 0.0, 10.0, 10.0));
+    }
+}
+
+#[cfg(test)]
+mod display_list_workspace_tests {
+    use super::{display_list_cpu_workspace_bytes, trim_display_list_cpu_workspace};
+    use crate::{texture::TextureDrawScratch, stroke::StrokeScratch, Color, Framebuffer};
+
+    #[test]
+    fn text_workspace_budget_drops_oversized_framebuffer_and_reports_released_bytes() {
+        let mut layer = Some(Framebuffer::new(4, 4, Color::TRANSPARENT).unwrap());
+        let mut texture_scratch = TextureDrawScratch::default();
+        let mut stroke_scratch = StrokeScratch::default();
+        let before = display_list_cpu_workspace_bytes(
+            layer.as_ref(),
+            &texture_scratch,
+            &stroke_scratch,
+        );
+        assert_eq!(before, 4 * 4 * core::mem::size_of::<Color>());
+
+        let released = trim_display_list_cpu_workspace(
+            &mut layer,
+            &mut texture_scratch,
+            &mut stroke_scratch,
+            before - 1,
+        );
+
+        assert!(layer.is_none());
+        assert_eq!(released, before);
+        assert_eq!(
+            display_list_cpu_workspace_bytes(
+                layer.as_ref(),
+                &texture_scratch,
+                &stroke_scratch,
+            ),
+            0,
+        );
+    }
+
+    #[test]
+    fn text_workspace_budget_preserves_framebuffer_that_fits() {
+        let mut layer = Some(Framebuffer::new(2, 2, Color::TRANSPARENT).unwrap());
+        let mut texture_scratch = TextureDrawScratch::default();
+        let mut stroke_scratch = StrokeScratch::default();
+        let before = display_list_cpu_workspace_bytes(
+            layer.as_ref(),
+            &texture_scratch,
+            &stroke_scratch,
+        );
+
+        let released = trim_display_list_cpu_workspace(
+            &mut layer,
+            &mut texture_scratch,
+            &mut stroke_scratch,
+            before,
+        );
+
+        assert!(layer.is_some());
+        assert_eq!(released, 0);
+        assert_eq!(
+            display_list_cpu_workspace_bytes(
+                layer.as_ref(),
+                &texture_scratch,
+                &stroke_scratch,
+            ),
+            before,
+        );
     }
 }
