@@ -135,7 +135,11 @@ impl TessellationScratch {
                     .capacity()
                     .saturating_mul(core::mem::size_of::<(usize, usize)>()),
             )
-            .saturating_add(self.x_order.capacity().saturating_mul(core::mem::size_of::<usize>()))
+            .saturating_add(
+                self.x_order
+                    .capacity()
+                    .saturating_mul(core::mem::size_of::<usize>()),
+            )
             .saturating_add(
                 self.mesh
                     .capacity()
