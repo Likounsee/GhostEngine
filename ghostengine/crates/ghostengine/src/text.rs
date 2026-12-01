@@ -126,7 +126,10 @@ impl<K: Eq + Hash + Clone> GlyphCache<K> {
         let previous = self.entries.get(key).map(|entry| entry.last_used);
         if let Some(previous) = previous {
             self.lru_order.remove(&previous);
-            let entry = self.entries.get_mut(key).expect("cache index is consistent");
+            let entry = self
+                .entries
+                .get_mut(key)
+                .expect("cache index is consistent");
             entry.last_used = now;
             self.lru_order.insert(now, key.clone());
             self.hits = self.hits.saturating_add(1);
@@ -141,7 +144,10 @@ impl<K: Eq + Hash + Clone> GlyphCache<K> {
         let now = self.tick();
         if let Some(previous) = self.entries.get(&key).map(|entry| entry.last_used) {
             self.lru_order.remove(&previous);
-            let entry = self.entries.get_mut(&key).expect("cache index is consistent");
+            let entry = self
+                .entries
+                .get_mut(&key)
+                .expect("cache index is consistent");
             entry.last_used = now;
             self.lru_order.insert(now, key);
             return Arc::clone(&entry.glyph);
@@ -170,7 +176,10 @@ impl<K: Eq + Hash + Clone> GlyphCache<K> {
             let Some((oldest_timestamp, oldest)) = self.lru_order.pop_first() else {
                 break;
             };
-            debug_assert!(self.entries.get(&oldest).is_some_and(|entry| entry.last_used == oldest_timestamp));
+            debug_assert!(self
+                .entries
+                .get(&oldest)
+                .is_some_and(|entry| entry.last_used == oldest_timestamp));
             if let Some(removed) = self.entries.remove(&oldest) {
                 self.used_bytes -= removed.bytes;
                 self.evictions = self.evictions.saturating_add(1);
@@ -207,7 +216,10 @@ impl<K: Eq + Hash + Clone> GlyphCache<K> {
             let Some((oldest_timestamp, oldest)) = self.lru_order.pop_first() else {
                 break;
             };
-            debug_assert!(self.entries.get(&oldest).is_some_and(|entry| entry.last_used == oldest_timestamp));
+            debug_assert!(self
+                .entries
+                .get(&oldest)
+                .is_some_and(|entry| entry.last_used == oldest_timestamp));
             if let Some(removed) = self.entries.remove(&oldest) {
                 self.used_bytes = self.used_bytes.saturating_sub(removed.bytes);
                 self.evictions = self.evictions.saturating_add(1);
@@ -3412,13 +3424,19 @@ mod tests {
         cache.insert(3, glyph());
         assert_eq!(cache.lru_order.len(), cache.entries.len());
         assert!(cache.get(&1).is_some());
-        assert_eq!(cache.lru_order.last_key_value().map(|(_, key)| *key), Some(1));
+        assert_eq!(
+            cache.lru_order.last_key_value().map(|(_, key)| *key),
+            Some(1)
+        );
 
         cache.insert(4, glyph());
         assert!(!cache.entries.contains_key(&2));
         assert_eq!(cache.lru_order.len(), cache.entries.len());
         for (timestamp, key) in &cache.lru_order {
-            assert_eq!(cache.entries.get(key).map(|entry| entry.last_used), Some(*timestamp));
+            assert_eq!(
+                cache.entries.get(key).map(|entry| entry.last_used),
+                Some(*timestamp)
+            );
         }
 
         cache.set_budget(0);
