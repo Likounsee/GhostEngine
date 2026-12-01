@@ -33,7 +33,7 @@ Source of truth: `ghostengine/crates/ghostengine/src/gpu.rs` and `display_list.r
 | Rectangle primitives | Yes | Instanced GPU path |
 | Triangle geometry | Yes | GPU vertex path |
 | Ordered display lists | Yes | Rectangles, triangles, textures and gradients retain command order and share a render pass |
-| Textures | Yes | Cached GPU copies, nearest/bilinear sampling, regions, clipping, nine-slice and positive axis-aligned scale/translation; rotation/shear remain unsupported |
+| Textures | Yes | Cached GPU copies, nearest/bilinear sampling, regions, clipping, nine-slice and positive or reflected axis-aligned scale/translation with UV orientation preserved; rotation/shear remain unsupported |
 | Gradients | Yes | Linear, radial and conic shader evaluation through cached lookup tables; unsupported/hard-stop cases retain CPU fallback |
 | Path fills | Partial | Tessellated GPU geometry; supported AA fills can use MSAA; unsupported cases retain CPU coverage fallback |
 | Strokes | Partial | Native meshes for several collinear, bent and closed contour cases; complex/unsupported cases retain CPU coverage fallback |
@@ -47,7 +47,7 @@ Source of truth: `ghostengine/crates/ghostengine/src/gpu.rs` and `display_list.r
 
 ## What “GPU accelerated” means today
 
-The backend executes a meaningful subset of 2D rendering on the GPU. Textured draws now preserve positive axis-aligned scale and translation natively; rotation, shear and flipped axes remain outside this path. This does **not** mean every GhostEngine operation runs natively on the GPU, nor does it prove that a given workload is faster than the CPU renderer.
+The backend executes a meaningful subset of 2D rendering on the GPU. Textured draws now preserve axis-aligned scale, translation and horizontal/vertical reflections natively, including UV orientation and clipping; rotation and shear remain outside this path. This does **not** mean every GhostEngine operation runs natively on the GPU, nor does it prove that a given workload is faster than the CPU renderer.
 
 In particular:
 - CPU translation still walks display-list commands and prepares vertex/staging data.
@@ -67,7 +67,7 @@ In particular:
 
 ### P1 — coverage
 - [ ] Inventory every display-list command and classify it as native GPU, CPU-prepared/GPU-executed, CPU fallback, or unsupported.
-- [ ] Extend transformed texture support to rotated/sheared quads with UV-preserving clipping and pixel-reference tests.
+- [ ] Extend transformed texture support to rotated/sheared quads with UV-preserving polygon clipping and pixel-reference tests.
 - [ ] Expand native stroke/fill geometry only where overlap, winding, clipping and alpha behavior can be proven correct.
 - [ ] Keep unsupported features on the existing CPU fallback; never silently drop commands.
 - [ ] Establish whether native window/surface presentation belongs in this backend or in a separate host integration layer.
