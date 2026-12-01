@@ -3623,11 +3623,11 @@ mod tests {
         gpu_device_limits, next_gpu_buffer_capacity, select_msaa_sample_count,
         select_msaa_sample_count_for_mode, validate_display_list_batches, viewport_uniform_bytes,
         GpuAntialiasingMode, GpuColor, GpuContext, GpuDisplayListBatch, GpuFrameStats,
-        GpuInitError, GpuOffscreenTarget, GpuRect, GpuRequestOptions,
+        GpuInitError, GpuOffscreenTarget, GpuRect, GpuRectInstance, GpuRequestOptions,
     };
 
     #[test]
-    fn readback_returns_rendered_rgba_pixels_when_an_adapter_is_available() {
+    fn readback_returns_batched_and_clipped_rectangles_matching_cpu_pixels() {
         struct ThreadWake(std::thread::Thread);
 
         impl Wake for ThreadWake {
@@ -3657,28 +3657,55 @@ mod tests {
             Err(GpuInitError::AdapterUnavailable(_)) => return,
             Err(error) => panic!("available GPU adapter could not initialize: {error}"),
         };
+        let width = 7;
+        let height = 5;
+        let clear = crate::Color::rgb(7, 11, 13);
+        let rectangles = [
+            (
+                crate::Rect::new(0, 0, 4, 4),
+                crate::Color::rgb(101, 31, 51),
+            ),
+            (
+                crate::Rect::new(2, 1, 4, 3),
+                crate::Color::rgb(21, 151, 61),
+            ),
+            (
+                crate::Rect::new(6, 4, 3, 2),
+                crate::Color::rgb(11, 41, 201),
+            ),
+        ];
+        let gpu_rectangles: Vec<_> = rectangles
+            .iter()
+            .map(|(rect, color)| {
+                GpuRectInstance::new(
+                    GpuRect::new(
+                        rect.x as f32,
+                        rect.y as f32,
+                        rect.width as f32,
+                        rect.height as f32,
+                    ),
+                    GpuColor::from(*color),
+                )
+            })
+            .collect();
         let mut target = GpuOffscreenTarget::new_with_antialiasing(
             &context,
-            4,
-            4,
+            width,
+            height,
             GpuAntialiasingMode::CpuCoverage,
         )
         .expect("create readback test target");
-        let clear = crate::Color::rgb(7, 11, 13);
-        let draw = crate::Color::rgb(101, 151, 201);
 
         target
-            .render_rect(
-                GpuRect::new(1.0, 1.0, 2.0, 2.0),
-                GpuColor::from(draw),
-                GpuColor::from(clear),
-            )
-            .expect("render readback test rectangle");
+            .render_rects(&gpu_rectangles, GpuColor::from(clear))
+            .expect("render batched readback test rectangles");
         let gpu_pixels = target.read_pixels().expect("read rendered target");
 
-        let mut cpu_target =
-            crate::Framebuffer::new(4, 4, clear).expect("create CPU reference framebuffer");
-        cpu_target.fill_rect(crate::Rect::new(1, 1, 2, 2), draw);
+        let mut cpu_target = crate::Framebuffer::new(width, height, clear)
+            .expect("create CPU reference framebuffer");
+        for (rect, color) in rectangles {
+            cpu_target.fill_rect(rect, color);
+        }
         let cpu_pixels = cpu_target.pixels();
         let cpu_rgba: Vec<u8> = cpu_pixels
             .iter()
