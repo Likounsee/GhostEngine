@@ -429,6 +429,9 @@ pub struct GpuFrameStats {
     /// Raw RGBA8 pixel bytes uploaded for texture-cache misses this frame.
     /// This excludes row padding and GPU resource allocation overhead.
     pub texture_cache_upload_bytes: u64,
+    /// Logical CPU bytes retained by the reusable text fallback workspace after this frame.
+    /// This is a retained-memory snapshot, not bytes allocated during this frame.
+    pub cpu_text_workspace_bytes: u64,
     /// Number of texture draw requests that reused an already cached resource.
     pub texture_cache_hits: u64,
     /// Number of new GPU texture resources populated from CPU pixels this frame.
@@ -2245,6 +2248,7 @@ struct VertexOutput {
                 .saturating_add(gradient_vertex_bytes),
             gradient_lookup_upload_bytes: self.gradient_lookup_staging.len() as u64,
             texture_cache_upload_bytes: self.pending_texture_upload_bytes,
+            cpu_text_workspace_bytes: self.display_list_cpu_workspace_bytes() as u64,
             texture_cache_hits: self.pending_texture_cache_hits,
             texture_cache_misses: self.pending_texture_cache_misses,
             texture_cache_evictions: self.pending_texture_cache_evictions,
