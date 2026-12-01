@@ -39,7 +39,7 @@ Source of truth: `ghostengine/crates/ghostengine/src/gpu.rs` and `display_list.r
 | Path fills | Partial | Tessellated GPU geometry; supported AA fills can use MSAA; unsupported cases retain CPU coverage fallback |
 | Strokes | Partial | Native meshes for several collinear, bent and closed contour cases; collinear retracing is accepted for butt caps only, while square/round cap reversals retain CPU coverage fallback to preserve the true path endpoints |
 | Antialiasing | Partial | Capability-gated MSAA (4x, 2x or 1x) and native mesh paths; semantics of explicit non-AA commands on a globally multisampled target still need review |
-| Resource reuse | Yes | Persistent vertex/staging storage, texture cache, gradient LUT cache and bounded growth |
+| Resource reuse | Yes | Persistent vertex/staging storage, texture cache, gradient LUT cache and bounded growth; `release_display_list_staging()` explicitly drops retained CPU staging and translated display-list vector capacity between frames without clearing GPU resources |
 | CPU fallback | Yes | CPU renderer remains available; selected GPU translation fallbacks still prepare CPU coverage/rectangles before upload |
 | Native GPU presentation | Not established | Current target is off-screen; a complete swapchain/surface lifecycle is not evidenced by this backend |
 | Device-loss recovery | Not established | Resource recreation and recovery behavior need implementation/validation |
@@ -92,6 +92,7 @@ Both the per-font glyph caches and the GPU texture cache now maintain timestamp-
 - [ ] Profile draw-call count, pipeline switches, buffer growth and command submission.
 - [x] Batch adjacent CPU-rasterized text commands into one transparent layer and one cropped GPU texture upload; replay borrows commands to avoid copying strings/shaped runs, and mixed command boundaries remain ordered.
 - [x] Expose retained CPU text-workspace byte accounting and explicit release/budget trimming to manage full-target fallback memory; add tests for over-budget release and within-budget retention. An opt-in automatic budget can enforce the cap after each successful display-list submission.
+- [x] Expose `GpuOffscreenTarget::release_display_list_staging()` to release peak-frame CPU capacities for geometry/vertex/texture/gradient staging and translated display-list vectors on demand; GPU buffers and caches remain resident, and the next frame may allocate again. Focused tests cover capacity accounting and idempotent empty release.
 - [x] Allow runtime per-FontFace glyph-cache budget changes, immediate least-recently-used eviction and retained-byte reporting; test budget reduction, zero retention, LRU preservation and budget increases.
 - [ ] Optimize only measured bottlenecks and retain pixel-equivalence tests.
 - [ ] Compare CPU and GPU end-to-end frame time on the same scenes, resolution, device, driver, build profile and synchronization policy.
