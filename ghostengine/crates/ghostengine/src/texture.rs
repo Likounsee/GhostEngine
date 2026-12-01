@@ -706,8 +706,15 @@ pub fn try_draw_texture_region_clipped_with_scratch(
         return Ok(());
     };
 
+    let visible_width = clip.width as usize;
+    if filter == TextureFilter::Nearest && scratch.nearest_columns.capacity() < visible_width {
+        scratch
+            .nearest_columns
+            .try_reserve_exact(visible_width.saturating_sub(scratch.nearest_columns.len()))
+            .map_err(|_| TextureDrawError::AllocationFailed)?;
+    }
+
     if filter == TextureFilter::Bilinear {
-        let visible_width = clip.width as usize;
         if scratch.horizontal_samples.capacity() < visible_width {
             scratch
                 .horizontal_samples
@@ -4040,6 +4047,27 @@ mod render_options_tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn fallible_nearest_texture_draw_reserves_column_scratch_before_drawing() {
+        let texture = Texture::new(4, 1, vec![Color::WHITE; 4]).unwrap();
+        let mut target = Framebuffer::new(16, 1, Color::BLACK).unwrap();
+        let mut scratch = TextureDrawScratch::default();
+
+        super::try_draw_texture_region_clipped_with_scratch(
+            &mut target,
+            &texture,
+            Rect::new(0, 0, 4, 1),
+            Rect::new(0, 0, 16, 1),
+            TextureFilter::Nearest,
+            Rect::new(0, 0, 16, 1),
+            &mut scratch,
+        )
+        .unwrap();
+
+        assert!(scratch.nearest_columns.capacity() >= 16);
+        assert!(target.pixels().iter().all(|pixel| *pixel == Color::WHITE));
     }
 
     #[test]
