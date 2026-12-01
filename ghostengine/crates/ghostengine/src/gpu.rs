@@ -882,11 +882,10 @@ fn copy_readback_rows(
 ) -> Result<(), GpuRenderError> {
     let (expected_padded_bytes_per_row, buffer_size, output_size) =
         readback_buffer_layout(width, height)?;
-    let source_size = usize::try_from(buffer_size).map_err(|_| {
-        GpuRenderError::AllocationFailed {
+    let source_size =
+        usize::try_from(buffer_size).map_err(|_| GpuRenderError::AllocationFailed {
             requested_bytes: usize::MAX,
-        }
-    })?;
+        })?;
     if padded_bytes_per_row != expected_padded_bytes_per_row
         || source.len() < source_size
         || output.len() != output_size
@@ -903,10 +902,8 @@ fn copy_readback_rows(
             requested_bytes: usize::MAX,
         })?;
     let padded_row_bytes = padded_bytes_per_row as usize;
-    let row_count = usize::try_from(height).map_err(|_| {
-        GpuRenderError::AllocationFailed {
-            requested_bytes: usize::MAX,
-        }
+    let row_count = usize::try_from(height).map_err(|_| GpuRenderError::AllocationFailed {
+        requested_bytes: usize::MAX,
     })?;
 
     for row in 0..row_count {
