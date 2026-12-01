@@ -3755,8 +3755,8 @@ mod tests {
         gpu_device_limits, next_gpu_buffer_capacity, select_msaa_sample_count,
         select_msaa_sample_count_for_mode, texture_sampling_bounds, texture_sampling_edges,
         validate_display_list_batches, viewport_uniform_bytes, GpuAntialiasingMode, GpuColor,
-        GpuContext, GpuDisplayListBatch, GpuFrameStats, GpuInitError, GpuOffscreenTarget,
-        GpuRect, GpuRectInstance, GpuRequestOptions, GpuTriangle,
+        GpuContext, GpuDisplayListBatch, GpuFrameStats, GpuInitError, GpuOffscreenTarget, GpuRect,
+        GpuRectInstance, GpuRequestOptions, GpuTriangle,
     };
 
     #[test]
