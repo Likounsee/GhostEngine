@@ -187,6 +187,28 @@ impl<K: Eq + Hash + Clone> GlyphCache<K> {
         self.entries.len()
     }
 
+    /// Changes the retained bitmap budget and evicts least-recently-used entries
+    /// until both the byte and entry-count limits are satisfied.
+    fn set_budget(&mut self, budget_bytes: usize) -> usize {
+        let before = self.used_bytes;
+        self.budget_bytes = budget_bytes;
+        while self.used_bytes > self.budget_bytes || self.entries.len() > MAX_CACHED_GLYPHS_PER_FONT {
+            let Some(oldest) = self
+                .entries
+                .iter()
+                .max_by_key(|(_, entry)| self.clock.wrapping_sub(entry.last_used))
+                .map(|(key, _)| key.clone())
+            else {
+                break;
+            };
+            if let Some(removed) = self.entries.remove(&oldest) {
+                self.used_bytes = self.used_bytes.saturating_sub(removed.bytes);
+                self.evictions = self.evictions.saturating_add(1);
+            }
+        }
+        before.saturating_sub(self.used_bytes)
+    }
+
     fn stats(&self) -> GlyphCacheStats {
         GlyphCacheStats {
             entries: self.entries.len(),
@@ -360,6 +382,28 @@ impl FontFace {
             misses: character.misses.saturating_add(indexed.misses),
             evictions: character.evictions.saturating_add(indexed.evictions),
         }
+    }
+
+    /// Changes the retained bitmap budget for each glyph cache at runtime.
+    ///
+    /// Character and shaped-glyph caches each receive the supplied budget, so
+    /// the combined retained bitmap limit is at most twice that value. Existing
+    /// least-recently-used entries are evicted immediately when the budget is
+    /// reduced. Active draw calls may temporarily retain evicted glyph Arcs.
+    ///
+    /// Returns the number of cached bitmap bytes released by this operation.
+    pub fn set_glyph_cache_budget(&self, budget_bytes: usize) -> usize {
+        let character_released = self
+            .glyph_cache
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .set_budget(budget_bytes);
+        let indexed_released = self
+            .indexed_glyph_cache
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .set_budget(budget_bytes);
+        character_released.saturating_add(indexed_released)
     }
 
     /// Number of distinct character- and glyph-ID/size pairs retained by this font.
@@ -3239,6 +3283,48 @@ mod tests {
         assert_eq!(stats.budget_bytes, 128);
         assert!(stats.used_bytes <= stats.budget_bytes);
         assert!(stats.entries <= 8);
+    }
+
+    #[test]
+    fn runtime_glyph_cache_budget_evicts_lru_entries_from_both_caches() {
+        let bytes = include_bytes!("../tests/fixtures/NotoSansHebrew[wdth,wght].ttf");
+        let font = FontFace::from_bytes_with_glyph_cache_budget(bytes, 4096)
+            .expect("Hebrew font should load with a custom cache budget");
+        let glyph_index = font.font.lookup_glyph_index('ש');
+        assert_ne!(glyph_index, 0);
+
+        for character in ['ש', 'ל', 'ו', 'ם'] {
+            let _ = font.glyph(character, 48.0);
+        }
+        for size in [24.0, 32.0, 40.0, 48.0] {
+            let _ = font.glyph_index(glyph_index, size);
+        }
+        let before = font.glyph_cache_stats();
+        assert!(before.used_bytes > 0);
+        assert!(before.entries >= 2);
+
+        let released = font.set_glyph_cache_budget(0);
+        let after = font.glyph_cache_stats();
+        assert_eq!(released, before.used_bytes);
+        assert_eq!(after.entries, 0);
+        assert_eq!(after.used_bytes, 0);
+        assert_eq!(after.budget_bytes, 0);
+        assert!(after.evictions >= before.evictions);
+    }
+
+    #[test]
+    fn runtime_glyph_cache_budget_increase_keeps_existing_entries() {
+        let bytes = include_bytes!("../tests/fixtures/NotoSansHebrew[wdth,wght].ttf");
+        let font = FontFace::from_bytes_with_glyph_cache_budget(bytes, 4096)
+            .expect("Hebrew font should load with a custom cache budget");
+        let _ = font.glyph('ש', 24.0);
+        let before = font.glyph_cache_stats();
+
+        assert_eq!(font.set_glyph_cache_budget(8192), 0);
+        let after = font.glyph_cache_stats();
+        assert_eq!(after.entries, before.entries);
+        assert_eq!(after.used_bytes, before.used_bytes);
+        assert_eq!(after.budget_bytes, 16_384);
     }
 
     #[test]
