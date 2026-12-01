@@ -811,6 +811,10 @@ pub struct GpuOffscreenTarget<'a> {
     display_list_batches: Vec<GpuDisplayListBatch>,
     last_display_list_stats: GpuFrameStats,
     display_list_antialias_scratch: crate::display_list::GpuAntialiasScratch,
+    // Retain CPU text compatibility resources across ordered text runs/frames.
+    display_list_text_layer: Option<crate::Framebuffer>,
+    display_list_text_texture_scratch: crate::texture::TextureDrawScratch,
+    display_list_text_stroke_scratch: crate::stroke::StrokeScratch,
     // Reuse direct-path tessellation and triangle staging across calls.
     path_triangles: Vec<GpuTriangle>,
     path_tessellation_scratch: crate::gpu_tessellation::TessellationScratch,
@@ -1445,6 +1449,9 @@ struct VertexOutput {
             display_list_batches: Vec::new(),
             last_display_list_stats: GpuFrameStats::default(),
             display_list_antialias_scratch: crate::display_list::GpuAntialiasScratch::default(),
+            display_list_text_layer: None,
+            display_list_text_texture_scratch: crate::texture::TextureDrawScratch::default(),
+            display_list_text_stroke_scratch: crate::stroke::StrokeScratch::default(),
             path_triangles: Vec::new(),
             path_tessellation_scratch: crate::gpu_tessellation::TessellationScratch::default(),
             tessellation_scratch: crate::gpu_tessellation::TessellationScratch::default(),
@@ -1492,6 +1499,9 @@ struct VertexOutput {
             &mut batches,
             &mut self.tessellation_scratch,
             &mut self.display_list_antialias_scratch,
+            &mut self.display_list_text_layer,
+            &mut self.display_list_text_texture_scratch,
+            &mut self.display_list_text_stroke_scratch,
         );
         let result = translation.and_then(|clear_color| {
             self.render_mixed_batches(
