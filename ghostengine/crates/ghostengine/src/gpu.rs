@@ -4137,7 +4137,7 @@ mod tests {
         let atlas_list_gpu_pixels = atlas_list_gpu
             .read_pixels()
             .expect("read bilinear display-list GPU pixels");
-        let mut atlas_list_cpu = crate::Framebuffer::new(width, height, clear)
+        let mut atlas_list_cpu = crate::Framebuffer::new(width, height, crate::Color::TRANSPARENT)
             .expect("create bilinear display-list CPU reference");
         crate::texture::draw_texture_region_clipped(
             &mut atlas_list_cpu,
@@ -4206,7 +4206,7 @@ mod tests {
         let nine_slice_gpu_pixels = nine_slice_gpu
             .read_pixels()
             .expect("read bilinear nine-slice GPU pixels");
-        let mut nine_slice_cpu = crate::Framebuffer::new(width, height, clear)
+        let mut nine_slice_cpu = crate::Framebuffer::new(width, height, crate::Color::TRANSPARENT)
             .expect("create bilinear nine-slice CPU reference");
         crate::draw_texture_nine_slice_clipped(
             &mut nine_slice_cpu,
