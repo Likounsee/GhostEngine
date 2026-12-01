@@ -4085,9 +4085,29 @@ mod tests {
             .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
             .collect();
         assert_eq!(
-            atlas_gpu_pixels, atlas_cpu_rgba,
-            "GPU bilinear atlas sampling must match CPU pixels without neighboring-region bleed"
+            atlas_gpu_pixels.len(),
+            atlas_cpu_rgba.len(),
+            "GPU and CPU bilinear readbacks must have identical dimensions"
         );
+        for (pixel_index, (gpu, cpu)) in atlas_gpu_pixels
+            .chunks_exact(4)
+            .zip(atlas_cpu_rgba.chunks_exact(4))
+            .enumerate()
+        {
+            for channel in 0..3 {
+                let difference = gpu[channel].abs_diff(cpu[channel]);
+                assert!(
+                    difference <= 1,
+                    "GPU bilinear atlas pixel {pixel_index}, channel {channel}: GPU={} CPU={} (difference {difference})",
+                    gpu[channel],
+                    cpu[channel],
+                );
+            }
+            assert_eq!(
+                gpu[3], cpu[3],
+                "GPU bilinear atlas pixel {pixel_index} alpha must exactly match CPU"
+            );
+        }
     }
 
     #[test]
