@@ -2409,20 +2409,31 @@ impl DisplayList {
                     filter,
                     clip,
                 } => {
-                    let (transformed_destination, flip_x, flip_y) =
+                    if let Some((transformed_destination, flip_x, flip_y)) =
                         gpu_axis_aligned_texture_destination(*destination, *transform)
-                            .ok_or(crate::gpu::GpuRenderError::UnsupportedDisplayListCommand)?;
-                    gpu_append_texture_draw(
-                        texture,
-                        [0.0, 0.0, texture.width() as f32, texture.height() as f32],
-                        transformed_destination,
-                        flip_x,
-                        flip_y,
-                        *filter,
-                        *clip,
-                        target_bounds,
-                        textures,
-                    )?;
+                    {
+                        gpu_append_texture_draw(
+                            texture,
+                            [0.0, 0.0, texture.width() as f32, texture.height() as f32],
+                            transformed_destination,
+                            flip_x,
+                            flip_y,
+                            *filter,
+                            *clip,
+                            target_bounds,
+                            textures,
+                        )?;
+                    } else {
+                        gpu_append_affine_texture_draw(
+                            texture,
+                            *destination,
+                            *transform,
+                            *filter,
+                            *clip,
+                            target_bounds,
+                            textures,
+                        )?;
+                    }
                 }
                 Command::DrawTextureRegion {
                     texture,
@@ -5188,12 +5199,155 @@ fn gpu_append_texture_draw(
         requested_bytes: output.len().saturating_add(1)
             .saturating_mul(core::mem::size_of::<crate::gpu::GpuTextureDraw>()),
     })?;
+    let [clipped_x, clipped_y, clipped_width, clipped_height] = clipped_source;
+    let mut u0 = (clipped_x + 0.5).min(clipped_x + clipped_width - 0.5) / texture.width() as f32;
+    let mut v0 = (clipped_y + 0.5).min(clipped_y + clipped_height - 0.5) / texture.height() as f32;
+    let mut u1 = (clipped_x + clipped_width - 0.5).max(clipped_x + 0.5) / texture.width() as f32;
+    let mut v1 = (clipped_y + clipped_height - 0.5).max(clipped_y + 0.5) / texture.height() as f32;
+    if flip_x { core::mem::swap(&mut u0, &mut u1); }
+    if flip_y { core::mem::swap(&mut v0, &mut v1); }
+    let x1 = right;
+    let y1 = bottom;
+    let vertices = [
+        [left, top, u0, v0], [x1, top, u1, v0], [left, y1, u0, v1],
+        [left, y1, u0, v1], [x1, top, u1, v0], [x1, y1, u1, v1],
+    ];
+    let mut packed_vertices = [[0.0; 4]; 18];
+    packed_vertices[..6].copy_from_slice(&vertices);
     output.push(crate::gpu::GpuTextureDraw {
         texture: Arc::clone(texture),
         source: clipped_source,
         destination: crate::gpu::GpuRect::new(left, top, right - left, bottom - top),
         flip_x,
         flip_y,
+        vertices: packed_vertices,
+        vertex_count: 6,
+        filter,
+    });
+    Ok(())
+}
+
+ 
+#[cfg(feature = "gpu-wgpu")]
+fn gpu_append_affine_texture_draw(
+    texture: &Arc<Texture>,
+    destination: Rect,
+    transform: Transform2D,
+    filter: TextureFilter,
+    clip: Rect,
+    target_bounds: Rect,
+    output: &mut Vec<crate::gpu::GpuTextureDraw>,
+) -> Result<(), crate::gpu::GpuRenderError> {
+    if destination.width == 0 || destination.height == 0 || !transform.is_finite() {
+        return Err(crate::gpu::GpuRenderError::InvalidRectangle);
+    }
+    let Some(effective_clip) = clip.intersection(target_bounds) else {
+        return Ok(());
+    };
+    let clip_left = effective_clip.x as f32;
+    let clip_top = effective_clip.y as f32;
+    let clip_right = effective_clip.x.saturating_add(effective_clip.width) as f32;
+    let clip_bottom = effective_clip.y.saturating_add(effective_clip.height) as f32;
+    let x0 = destination.x as f32;
+    let y0 = destination.y as f32;
+    let x1 = x0 + destination.width as f32;
+    let y1 = y0 + destination.height as f32;
+    let source_right = texture.width() as f32;
+    let source_bottom = texture.height() as f32;
+    if source_right < 1.0 || source_bottom < 1.0 {
+        return Err(crate::gpu::GpuRenderError::InvalidRectangle);
+    }
+    let u0 = 0.5 / source_right;
+    let v0 = 0.5 / source_bottom;
+    let u1 = (source_right - 0.5) / source_right;
+    let v1 = (source_bottom - 0.5) / source_bottom;
+    let corners = [
+        crate::Vector::new(x0, y0),
+        crate::Vector::new(x1, y0),
+        crate::Vector::new(x1, y1),
+        crate::Vector::new(x0, y1),
+    ];
+    let mut polygon = Vec::new();
+    polygon.try_reserve(8).map_err(|_| crate::gpu::GpuRenderError::AllocationFailed {
+        requested_bytes: 8 * core::mem::size_of::<[f32; 4]>(),
+    })?;
+    for (point, uv) in corners.into_iter().zip([[u0, v0], [u1, v0], [u1, v1], [u0, v1]]) {
+        let transformed = transform.transform_point(point);
+        if !transformed.x.is_finite() || !transformed.y.is_finite() {
+            return Err(crate::gpu::GpuRenderError::InvalidRectangle);
+        }
+        polygon.push([transformed.x, transformed.y, uv[0], uv[1]]);
+    }
+    // Sutherland–Hodgman clipping keeps the affine UV mapping continuous at
+    // every clip intersection. A convex quad clipped by a rectangle has <= 8 vertices.
+    for (axis, boundary, keep_greater) in [
+        (0_usize, clip_left, true),
+        (0, clip_right, false),
+        (1, clip_top, true),
+        (1, clip_bottom, false),
+    ] {
+        let mut clipped = Vec::new();
+        clipped.try_reserve(8).map_err(|_| crate::gpu::GpuRenderError::AllocationFailed {
+            requested_bytes: 8 * core::mem::size_of::<[f32; 4]>(),
+        })?;
+        if polygon.is_empty() { break; }
+        let inside = |point: &[f32; 4]| {
+            if keep_greater { point[axis] >= boundary } else { point[axis] <= boundary }
+        };
+        let mut previous = *polygon.last().expect("non-empty polygon checked");
+        let mut previous_inside = inside(&previous);
+        for current in polygon.iter().copied() {
+            let current_inside = inside(&current);
+            if current_inside != previous_inside {
+                let denominator = current[axis] - previous[axis];
+                if denominator != 0.0 {
+                    let t = (boundary - previous[axis]) / denominator;
+                    let mut intersection = [0.0; 4];
+                    for component in 0..4 {
+                        intersection[component] = previous[component]
+                            + (current[component] - previous[component]) * t;
+                    }
+                    intersection[axis] = boundary;
+                    clipped.push(intersection);
+                }
+            }
+            if current_inside { clipped.push(current); }
+            previous = current;
+            previous_inside = current_inside;
+        }
+        polygon = clipped;
+    }
+    if polygon.len() < 3 { return Ok(()); }
+    if polygon.len() > 8 {
+        return Err(crate::gpu::GpuRenderError::UnsupportedDisplayListCommand);
+    }
+    let min_x = polygon.iter().map(|p| p[0]).fold(f32::INFINITY, f32::min);
+    let min_y = polygon.iter().map(|p| p[1]).fold(f32::INFINITY, f32::min);
+    let max_x = polygon.iter().map(|p| p[0]).fold(f32::NEG_INFINITY, f32::max);
+    let max_y = polygon.iter().map(|p| p[1]).fold(f32::NEG_INFINITY, f32::max);
+    let bounds = crate::gpu::GpuRect::new(min_x, min_y, max_x - min_x, max_y - min_y);
+    if !bounds.is_valid() { return Ok(()); }
+    let triangle_vertices = (polygon.len() - 2) * 3;
+    let mut vertices = [[0.0; 4]; 18];
+    let mut cursor = 0;
+    for index in 1..polygon.len() - 1 {
+        for point in [polygon[0], polygon[index], polygon[index + 1]] {
+            vertices[cursor] = point;
+            cursor += 1;
+        }
+    }
+    output.try_reserve(1).map_err(|_| crate::gpu::GpuRenderError::AllocationFailed {
+        requested_bytes: output.len().saturating_add(1)
+            .saturating_mul(core::mem::size_of::<crate::gpu::GpuTextureDraw>()),
+    })?;
+    output.push(crate::gpu::GpuTextureDraw {
+        texture: Arc::clone(texture),
+        source: [0.0, 0.0, source_right, source_bottom],
+        destination: bounds,
+        flip_x: false,
+        flip_y: false,
+        vertices,
+        vertex_count: triangle_vertices as u8,
         filter,
     });
     Ok(())
@@ -9767,7 +9921,7 @@ mod tests {
 
     #[cfg(feature = "gpu-wgpu")]
     #[test]
-    fn gpu_translation_reports_rotated_texture_draws_as_unsupported() {
+    fn gpu_translation_tessellates_rotated_and_sheared_texture_quads() {
         use crate::{Texture, TextureFilter};
 
         let mut list = DisplayList::new();
@@ -9786,7 +9940,7 @@ mod tests {
         let mut batches = Vec::new();
         let mut tessellation_scratch = crate::gpu_tessellation::TessellationScratch::default();
         let mut antialias_scratch = super::GpuAntialiasScratch::default();
-        let result = list.gpu_mixed_batches_into(
+        list.gpu_mixed_batches_into(
             16,
             16,
             false,
@@ -9797,8 +9951,29 @@ mod tests {
             &mut batches,
             &mut tessellation_scratch,
             &mut antialias_scratch,
+        ).unwrap();
+        assert_eq!(textures.len(), 1);
+        assert_eq!(textures[0].vertex_count, 6);
+        assert_ne!(textures[0].vertices[0][0], textures[0].vertices[1][0]);
+        assert_ne!(textures[0].vertices[0][1], textures[1].vertices[1][1]);
+
+        let mut sheared = DisplayList::new();
+        assert!(sheared.push_transform(Transform2D::new(1.0, 0.25, 0.4, 1.0, 3.0, 2.0)));
+        sheared.draw_texture(
+            Texture::new(2, 2, vec![Color::RED; 4]).unwrap(),
+            Rect::new(1, 1, 3, 2),
+            TextureFilter::Bilinear,
         );
-        assert_eq!(result, Err(crate::gpu::GpuRenderError::UnsupportedDisplayListCommand));
+        assert!(sheared.pop_transform());
+        textures.clear();
+        batches.clear();
+        sheared.gpu_mixed_batches_into(
+            16, 16, false, &mut rectangles, &mut triangles, &mut textures,
+            &mut gradients, &mut batches, &mut tessellation_scratch, &mut antialias_scratch,
+        ).unwrap();
+        assert_eq!(textures.len(), 1);
+        assert_eq!(textures[0].vertex_count, 6);
+        assert!(textures[0].vertices[..6].iter().flatten().all(|v| v.is_finite()));
     }
 
     #[cfg(feature = "gpu-wgpu")]
