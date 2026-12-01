@@ -10357,4 +10357,21 @@ mod tests {
             ],
         );
     }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
+    fn cropped_text_layer_preserves_glyph_bounds_and_pixels() {
+        let mut layer = Framebuffer::new(6, 4, Color::TRANSPARENT).unwrap();
+        layer.set_pixel(2, 1, Color::RED);
+        layer.set_pixel(3, 1, Color::BLUE);
+        layer.set_pixel(2, 2, Color::GREEN);
+
+        let (left, top, texture) = super::gpu_crop_text_layer(&layer)
+            .unwrap()
+            .expect("non-empty glyph layer should produce a cropped texture");
+
+        assert_eq!((left, top), (2, 1));
+        assert_eq!((texture.width(), texture.height()), (2, 2));
+        assert_eq!(texture.pixels(), &[Color::RED, Color::BLUE, Color::GREEN, Color::TRANSPARENT]);
+    }
 }
