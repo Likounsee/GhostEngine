@@ -328,6 +328,9 @@ pub(crate) struct GpuTextureDraw {
     pub(crate) source: [f32; 4],
     /// Original source region whose texel centers bound bilinear atlas sampling.
     pub(crate) sampling_bounds: [f32; 4],
+    /// Inverse affine mapping: matrix, translation/local origin, destination extent,
+    /// source width, and an active flag. Repeated per vertex to preserve draw batching.
+    pub(crate) affine_params: [f32; 12],
     pub(crate) destination: GpuRect,
     /// Triangle-list vertices as x, y, u, v. Six vertices cover a quad;
     /// clipped affine quads can require up to eighteen.
@@ -1488,11 +1491,17 @@ struct VertexInput {
     @location(0) position: vec2<f32>,
     @location(1) uv: vec2<f32>,
     @location(2) uv_bounds: vec4<f32>,
+    @location(3) affine_matrix: vec4<f32>,
+    @location(4) affine_origin: vec4<f32>,
+    @location(5) affine_extent: vec4<f32>,
 };
 struct VertexOutput {
     @builtin(position) position: vec4<f32>,
     @location(0) uv: vec2<f32>,
     @location(1) uv_bounds: vec4<f32>,
+    @location(2) affine_matrix: vec4<f32>,
+    @location(3) affine_origin: vec4<f32>,
+    @location(4) affine_extent: vec4<f32>,
 };
 @vertex fn vs_main(input: VertexInput) -> VertexOutput {
     let clip = vec2<f32>(
@@ -1503,12 +1512,46 @@ struct VertexOutput {
     output.position = vec4<f32>(clip, 0.0, 1.0);
     output.uv = input.uv;
     output.uv_bounds = input.uv_bounds;
+    output.affine_matrix = input.affine_matrix;
+    output.affine_origin = input.affine_origin;
+    output.affine_extent = input.affine_extent;
     return output;
 }
 @fragment fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
-    // Nearest sampling is expressed explicitly in texel coordinates instead
-    // of relying on backend sampler tie-breaking at texel boundaries. This
-    // matches the CPU renderer's floor(source_coordinate) rule on every GPU.
+    // Affine draws reconstruct the exact local pixel coordinate using the
+    // inverse matrix, matching the CPU renderer instead of interpolating UVs.
+    if input.affine_extent.w > 0.5 {
+        let pixel = input.position.xy;
+        let horizontal_x = input.affine_matrix.x * pixel.x;
+        let vertical_x = input.affine_matrix.y * pixel.y;
+        let horizontal_y = input.affine_matrix.z * pixel.x;
+        let vertical_y = input.affine_matrix.w * pixel.y;
+        let local_x = (horizontal_x + vertical_x) + input.affine_origin.x;
+        let local_y = (horizontal_y + vertical_y) + input.affine_origin.y;
+        let local_right = input.affine_origin.z + input.affine_extent.x;
+        let local_bottom = input.affine_origin.w + input.affine_extent.y;
+        if local_x < input.affine_origin.z || local_x >= local_right ||
+           local_y < input.affine_origin.w || local_y >= local_bottom {
+            return vec4<f32>(0.0);
+        }
+        let dimensions = textureDimensions(source_texture);
+        let source_x = (local_x - input.affine_origin.z) *
+            input.affine_extent.z / input.affine_extent.x;
+        let source_y = (local_y - input.affine_origin.w) *
+            f32(dimensions.y) / input.affine_extent.y;
+        if input.uv_bounds.x < 0.0 {
+            let texel = vec2<i32>(floor(vec2<f32>(source_x, source_y)));
+            let maximum = vec2<i32>(dimensions) - vec2<i32>(1, 1);
+            return textureLoad(source_texture, clamp(texel, vec2<i32>(0, 0), maximum), 0);
+        }
+        let affine_uv = vec2<f32>(source_x, source_y) / vec2<f32>(dimensions);
+        return textureSample(
+            source_texture,
+            source_sampler,
+            clamp(affine_uv, input.uv_bounds.xy, input.uv_bounds.zw)
+        );
+    }
+    // Non-affine draws retain the existing interpolated UV path.
     if input.uv_bounds.x < 0.0 {
         let dimensions = textureDimensions(source_texture);
         let texel = vec2<i32>(floor(input.uv * vec2<f32>(dimensions)));
@@ -1527,7 +1570,10 @@ struct VertexOutput {
                 push_constant_ranges: &[],
             },
         );
-        let texture_attributes = wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Float32x4];
+        let texture_attributes = wgpu::vertex_attr_array![
+            0 => Float32x2, 1 => Float32x2, 2 => Float32x4,
+            3 => Float32x4, 4 => Float32x4, 5 => Float32x4
+        ];
         let texture_pipeline = context._device.create_render_pipeline(
             &wgpu::RenderPipelineDescriptor {
                 label: Some("GhostEngine textured quad pipeline"),
@@ -1537,7 +1583,7 @@ struct VertexOutput {
                     entry_point: Some("vs_main"),
                     compilation_options: wgpu::PipelineCompilationOptions::default(),
                     buffers: &[wgpu::VertexBufferLayout {
-                        array_stride: 32,
+                        array_stride: 80,
                         step_mode: wgpu::VertexStepMode::Vertex,
                         attributes: &texture_attributes,
                     }],
@@ -1788,8 +1834,8 @@ struct VertexOutput {
             gradient_lookup_used_bytes: 0,
             texture_bind_group_layout,
             texture_vertex_buffer,
-            texture_vertex_capacity: 9 * 192,
-            texture_vertex_staging: Vec::with_capacity(9 * 192),
+            texture_vertex_capacity: 9 * 480,
+            texture_vertex_staging: Vec::with_capacity(9 * 480),
             texture_cache: HashMap::new(),
             texture_upload_staging: Vec::new(),
             texture_budget_ids: HashSet::new(),
@@ -2021,7 +2067,7 @@ struct VertexOutput {
 
         const RECT_STRIDE: u64 = 32;
         const TRIANGLE_VERTEX_STRIDE: u64 = 24;
-        const TEXTURE_VERTEX_STRIDE: u64 = 32;
+        const TEXTURE_VERTEX_STRIDE: u64 = 80;
         let max_buffer_size = self.context._device.limits().max_buffer_size;
         let rectangle_bytes = u64::try_from(rectangles.len())
             .ok()
@@ -2498,7 +2544,7 @@ struct VertexOutput {
                     draw.filter,
                 );
                 for vertex in &draw.vertices[..usize::from(draw.vertex_count)] {
-                    for value in vertex.iter().chain(uv_bounds.iter()) {
+                    for value in vertex.iter().chain(uv_bounds.iter()).chain(draw.affine_params.iter()) {
                         self.texture_vertex_staging.extend_from_slice(&value.to_ne_bytes());
                     }
                 }
@@ -2997,7 +3043,7 @@ struct VertexOutput {
         );
         self.texture_vertex_staging.clear();
         for vertex in vertices {
-            for value in vertex.iter().chain(uv_bounds.iter()) {
+            for value in vertex.iter().chain(uv_bounds.iter()).chain([0.0_f32; 12].iter()) {
                 self.texture_vertex_staging
                     .extend_from_slice(&value.to_ne_bytes());
             }
@@ -3106,7 +3152,7 @@ struct VertexOutput {
                 [x0, y1, u0, v1], [x1, y0, u1, v0], [x1, y1, u1, v1],
             ];
             for vertex in vertices {
-                for value in vertex.iter().chain(uv_bounds.iter()) {
+                for value in vertex.iter().chain(uv_bounds.iter()).chain([0.0_f32; 12].iter()) {
                     self.texture_vertex_staging.extend_from_slice(&value.to_ne_bytes());
                 }
             }
@@ -4801,6 +4847,7 @@ mod tests {
             texture: Arc::clone(&texture),
             source: [0.0, 0.0, 1.0, 1.0],
             sampling_bounds: [0.0, 0.0, 1.0, 1.0],
+            affine_params: [0.0; 12],
             destination: GpuRect::new(0.0, 0.0, 1.0, 1.0),
             vertices: [[0.0; 4]; 18],
             vertex_count,
@@ -4826,6 +4873,7 @@ mod tests {
             texture,
             source: [0.0, 0.0, 1.0, 1.0],
             sampling_bounds: [0.0, 0.0, 1.0, 1.0],
+            affine_params: [0.0; 12],
             destination: GpuRect::new(0.0, 0.0, 1.0, 1.0),
             vertices: [[0.0; 4]; 18],
             vertex_count: 6,
@@ -4857,6 +4905,7 @@ mod tests {
             texture,
             source: [0.0, 0.0, 1.0, 1.0],
             sampling_bounds: [0.0, 0.0, 1.0, 1.0],
+            affine_params: [0.0; 12],
             destination: GpuRect::new(0.0, 0.0, 1.0, 1.0),
             vertices: [[0.0; 4]; 18],
             vertex_count: 6,
