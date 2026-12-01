@@ -3221,6 +3221,8 @@ mod tests {
             texture,
             source: [0.0, 0.0, 1.0, 1.0],
             destination: GpuRect::new(0.0, 0.0, 1.0, 1.0),
+            flip_x: false,
+            flip_y: false,
             filter,
         };
         let draws = [
@@ -3247,6 +3249,8 @@ mod tests {
             texture,
             source: [0.0, 0.0, 1.0, 1.0],
             destination: GpuRect::new(0.0, 0.0, 1.0, 1.0),
+            flip_x: false,
+            flip_y: false,
             filter,
         };
         let textures = [
