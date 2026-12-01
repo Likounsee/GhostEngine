@@ -281,8 +281,6 @@ pub(crate) struct GpuTextureDraw {
     pub(crate) texture: Arc<crate::Texture>,
     pub(crate) source: [f32; 4],
     pub(crate) destination: GpuRect,
-    pub(crate) flip_x: bool,
-    pub(crate) flip_y: bool,
     /// Triangle-list vertices as x, y, u, v. Six vertices cover a quad;
     /// clipped affine quads can require up to eighteen.
     pub(crate) vertices: [[f32; 4]; 18],
