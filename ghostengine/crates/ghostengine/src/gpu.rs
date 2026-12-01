@@ -538,6 +538,16 @@ fn texture_run_end(textures: &[GpuTextureDraw], start: usize, end: usize) -> usi
     run_end
 }
 
+fn texture_vertex_count(
+    textures: &[GpuTextureDraw],
+    start: usize,
+    end: usize,
+) -> Option<u32> {
+    textures.get(start..end)?.iter().try_fold(0_u32, |total, draw| {
+        total.checked_add(u32::from(draw.vertex_count))
+    })
+}
+
 fn display_list_draw_call_count(
     textures: &[GpuTextureDraw],
     batches: &[GpuDisplayListBatch],
@@ -2082,8 +2092,8 @@ struct VertexOutput {
                         pass.set_vertex_buffer(0, self.texture_vertex_buffer.slice(..));
                         let end = start + count;
                         let mut index = start;
-                        let mut vertex_cursor = textures[..start].iter()
-                            .map(|draw| u32::from(draw.vertex_count)).sum::<u32>();
+                        let mut vertex_cursor = texture_vertex_count(textures, 0, start)
+                            .expect("validated texture vertices fit in u32");
                         while index < end {
                             // Consecutive draws sampling the same resource and
                             // filter share one bind and one GPU draw call.
@@ -2096,8 +2106,8 @@ struct VertexOutput {
                                 crate::texture::TextureFilter::Bilinear => &cached.linear_bind_group,
                             };
                             pass.set_bind_group(1, bind_group, &[]);
-                            let run_vertices = textures[index..run_end].iter()
-                                .map(|draw| u32::from(draw.vertex_count)).sum::<u32>();
+                            let run_vertices = texture_vertex_count(textures, index, run_end)
+                                .expect("validated texture run fits in u32");
                             let vertex_end = vertex_cursor + run_vertices;
                             debug_assert!(vertex_end <= texture_vertex_count_u32);
                             pass.draw(vertex_cursor..vertex_end, 0..1);
@@ -3204,6 +3214,31 @@ mod tests {
         assert_eq!(lru, VecDeque::from([20, 30, 10]));
         touch_texture_lru(&mut lru, 10);
         assert_eq!(lru, VecDeque::from([20, 30, 10]));
+    }
+
+    #[test]
+    fn texture_vertex_ranges_account_for_variable_affine_mesh_sizes() {
+        use super::{texture_vertex_count, GpuRect, GpuTextureDraw};
+        use crate::{Color, Texture, TextureFilter};
+        use std::sync::Arc;
+
+        let texture = Arc::new(Texture::try_from_pixels(1, 1, &[Color::WHITE]).unwrap());
+        let make_draw = |vertex_count| GpuTextureDraw {
+            texture: Arc::clone(&texture),
+            source: [0.0, 0.0, 1.0, 1.0],
+            destination: GpuRect::new(0.0, 0.0, 1.0, 1.0),
+            flip_x: false,
+            flip_y: false,
+            vertices: [[0.0; 4]; 18],
+            vertex_count,
+            filter: TextureFilter::Nearest,
+        };
+        let draws = [make_draw(6), make_draw(9), make_draw(18)];
+        assert_eq!(texture_vertex_count(&draws, 0, 0), Some(0));
+        assert_eq!(texture_vertex_count(&draws, 0, 2), Some(15));
+        assert_eq!(texture_vertex_count(&draws, 1, 3), Some(27));
+        assert_eq!(texture_vertex_count(&draws, 0, 4), None);
+        assert_eq!(texture_vertex_count(&draws, 2, 1), None);
     }
 
     #[test]
