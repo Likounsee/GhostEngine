@@ -805,6 +805,11 @@ fn pack_texture_upload_pixels(
 }
 
 fn texture_upload_layout(width: u32, height: u32) -> Result<(u64, u32, usize), GpuRenderError> {
+    // Keep this helper safe on its own: a zero-sized texture has no valid
+    // row layout, even if a future caller forgets the target-dimension check.
+    if width == 0 || height == 0 {
+        return Err(GpuRenderError::InvalidDimensions { width, height });
+    }
     let bytes_per_row = width
         .checked_mul(4)
         .ok_or(GpuRenderError::AllocationFailed {
@@ -3452,6 +3457,14 @@ mod tests {
         use super::texture_upload_layout;
 
         assert_eq!(texture_upload_layout(16, 8).unwrap(), (512, 64, 512));
+        assert_eq!(
+            texture_upload_layout(0, 8),
+            Err(super::GpuRenderError::InvalidDimensions { width: 0, height: 8 })
+        );
+        assert_eq!(
+            texture_upload_layout(16, 0),
+            Err(super::GpuRenderError::InvalidDimensions { width: 16, height: 0 })
+        );
         assert!(texture_upload_layout(u32::MAX, 1).is_err());
     }
 
