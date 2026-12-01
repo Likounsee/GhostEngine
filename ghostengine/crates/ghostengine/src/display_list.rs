@@ -9643,8 +9643,8 @@ mod tests {
         use crate::{Texture, TextureFilter};
 
         let mut list = DisplayList::new();
-        assert!(list.push_transform(Transform2D::scale(-2.0, 3.0)));
-        assert!(list.push_transform(Transform2D::translation(10.0, 2.0)));
+        assert!(list.push_transform(Transform2D::scale(-2.0, -3.0)));
+        assert!(list.push_transform(Transform2D::translation(10.0, 10.0)));
         list.draw_texture(
             Texture::new(2, 1, vec![Color::RED, Color::BLUE]).unwrap(),
             Rect::new(1, 1, 2, 1),
@@ -9676,11 +9676,11 @@ mod tests {
 
         assert_eq!(textures.len(), 1);
         assert_eq!(textures[0].destination.x, 4.0);
-        assert_eq!(textures[0].destination.y, 5.0);
+        assert_eq!(textures[0].destination.y, 4.0);
         assert_eq!(textures[0].destination.width, 4.0);
         assert_eq!(textures[0].destination.height, 3.0);
         assert!(textures[0].flip_x);
-        assert!(!textures[0].flip_y);
+        assert!(textures[0].flip_y);
     }
 
     #[cfg(feature = "gpu-wgpu")]
