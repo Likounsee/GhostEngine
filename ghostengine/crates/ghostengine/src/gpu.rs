@@ -162,8 +162,8 @@ pub struct GpuRect {
 
 /// Returns source-space UV coordinates at the destination rectangle's edges.
 ///
-/// Nearest sampling follows the CPU renderer's pixel-center mapping:
-/// floor((destination_offset + 0.5) * source_extent / destination_extent).
+/// Nearest sampling follows the CPU renderer's integer mapping:
+/// floor(destination_offset * source_extent / destination_extent).
 /// Bilinear sampling uses texel-center coordinates and clamps to the selected
 /// source region to prevent atlas bleeding.
 #[inline]
@@ -2944,10 +2944,22 @@ struct VertexOutput {
             } else {
                 (0.0, 0.0, 0.0, 0.0)
             };
-        let u0 = source_u0 + (source_u1 - source_u0) * left_t + nearest_offset_x / texture_width + nearest_bias_x;
-        let u1 = source_u0 + (source_u1 - source_u0) * right_t + nearest_offset_x / texture_width + nearest_bias_x;
-        let v0 = source_v0 + (source_v1 - source_v0) * top_t + nearest_offset_y / texture_height + nearest_bias_y;
-        let v1 = source_v0 + (source_v1 - source_v0) * bottom_t + nearest_offset_y / texture_height + nearest_bias_y;
+        let u0 = source_u0
+            + (source_u1 - source_u0) * left_t
+            + nearest_offset_x / texture_width
+            + nearest_bias_x;
+        let u1 = source_u0
+            + (source_u1 - source_u0) * right_t
+            + nearest_offset_x / texture_width
+            + nearest_bias_x;
+        let v0 = source_v0
+            + (source_v1 - source_v0) * top_t
+            + nearest_offset_y / texture_height
+            + nearest_bias_y;
+        let v1 = source_v0
+            + (source_v1 - source_v0) * bottom_t
+            + nearest_offset_y / texture_height
+            + nearest_bias_y;
         let x0 = destination.x;
         let y0 = destination.y;
         let x1 = destination.x + destination.width;
