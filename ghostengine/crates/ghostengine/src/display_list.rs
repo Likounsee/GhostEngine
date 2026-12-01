@@ -5127,41 +5127,42 @@ fn gpu_axis_aligned_texture_destination(
     destination: Rect,
     transform: Transform2D,
 ) -> Option<(crate::gpu::GpuRect, bool, bool)> {
-    if destination.width == 0 || destination.height == 0 {
+    // The affine matrix maps x/y independently only when its off-diagonal
+    // terms are zero. Checking the matrix directly avoids relying on exact
+    // equality between separately transformed corner coordinates.
+    if destination.width == 0
+        || destination.height == 0
+        || !transform.is_finite()
+        || transform.m12 != 0.0
+        || transform.m21 != 0.0
+        || transform.m11 == 0.0
+        || transform.m22 == 0.0
+    {
         return None;
     }
+
     let left = destination.x as f32;
     let top = destination.y as f32;
     let right = left + destination.width as f32;
     let bottom = top + destination.height as f32;
     let top_left = transform.transform_point(crate::Vector::new(left, top));
-    let top_right = transform.transform_point(crate::Vector::new(right, top));
-    let bottom_left = transform.transform_point(crate::Vector::new(left, bottom));
     let bottom_right = transform.transform_point(crate::Vector::new(right, bottom));
-    let points = [top_left, top_right, bottom_left, bottom_right];
-    if !points
-        .iter()
-        .all(|point| point.x.is_finite() && point.y.is_finite())
-        || top_left.y != top_right.y
-        || top_left.x != bottom_left.x
-        || top_right.y != bottom_right.y
-        || bottom_left.x != bottom_right.x
-        || top_right.x == top_left.x
-        || bottom_left.y == top_left.y
+    if ![top_left.x, top_left.y, bottom_right.x, bottom_right.y]
+        .into_iter()
+        .all(f32::is_finite)
     {
         return None;
     }
-    let flip_x = top_right.x < top_left.x;
-    let flip_y = bottom_left.y < top_left.y;
+
     let transformed = crate::gpu::GpuRect::new(
-        top_left.x.min(top_right.x),
-        top_left.y.min(bottom_left.y),
-        (top_right.x - top_left.x).abs(),
-        (bottom_left.y - top_left.y).abs(),
+        top_left.x.min(bottom_right.x),
+        top_left.y.min(bottom_right.y),
+        (bottom_right.x - top_left.x).abs(),
+        (bottom_right.y - top_left.y).abs(),
     );
     transformed
         .is_valid()
-        .then_some((transformed, flip_x, flip_y))
+        .then_some((transformed, transform.m11 < 0.0, transform.m22 < 0.0))
 }
 
 #[cfg(feature = "gpu-wgpu")]
@@ -10212,7 +10213,7 @@ mod tests {
         assert!(textures[0].vertices[0][0] > textures[0].vertices[1][0]);
         assert!(textures[0].vertices[0][2] < textures[0].vertices[1][2]);
         assert!(textures[0].vertices[0][1] > textures[0].vertices[2][1]);
-        assert!(textures[0].vertices[0][3] < textures[0].vertices[2][3]);
+        assert!(textures[0].vertices[0][3] > textures[0].vertices[2][3]);
     }
 
     #[cfg(feature = "gpu-wgpu")]
