@@ -28,8 +28,8 @@ Source of truth: `ghostengine/crates/ghostengine/src/gpu.rs` and `display_list.r
 
 | Area | Present in source | Important boundary |
 |---|---|---|
-| Adapter/device initialization | Yes | Adapter metadata and power preference; no demonstrated device-loss recovery lifecycle |
-| Off-screen render target | Yes | Not a complete native window/surface presentation path |
+| Adapter/device initialization | Yes | Adapter metadata and power preference; device-loss recovery is not implemented |
+| Off-screen render target | Yes | Resize recreates the color and MSAA attachments while retaining pipelines; zero extents are rejected. Not a complete native window/surface presentation path |
 | Rectangle primitives | Yes | Instanced GPU path |
 | Triangle geometry | Yes | GPU vertex path |
 | Ordered display lists | Yes | Rectangles, triangles, textures and gradients retain command order and share a render pass |
@@ -53,7 +53,7 @@ In particular:
 - CPU translation still walks display-list commands and prepares vertex/staging data.
 - Some antialiasing and complex stroke cases still use CPU coverage generation, then submit generated rectangles or geometry to the GPU.
 - Texture and gradient resources can require uploads; cache misses and cache rebuilds have a CPU and transfer cost.
-- The current renderer targets off-screen textures. Application-level native presentation and end-to-end frame pacing are separate work.
+- The current renderer targets off-screen textures. Target resize is implemented and recreates the color/MSAA attachments without rebuilding pipelines; zero-sized targets are rejected. Application-level native presentation and end-to-end frame pacing are separate work.
 - MSAA capability selection is implemented, but the interaction between a globally multisampled target and commands that explicitly request no antialiasing needs a defined contract and regression coverage.
 
 ## Remaining work, in priority order
@@ -63,7 +63,7 @@ In particular:
 - [ ] Add pixel-reference tests comparing GPU output with CPU output for each supported primitive, texture mode, gradient, fill rule, clip and supported stroke topology.
 - [ ] Exercise alpha compositing and overlapping geometry, especially native stroke meshes where overdraw can change translucent results.
 - [ ] Implement device-loss detection/recovery or explicitly return a stable terminal backend error and document recreation requirements.
-- [ ] Validate resize, zero-sized/minimized targets, target recreation and resource cache invalidation.
+- [x] Validate non-zero target dimensions against the device limit before target creation or resize.\n- [ ] Add adapter-backed resize/readback tests, minimized-window policy and target recreation coverage.\n- [ ] Define and test resource-cache retention/invalidation across target resize and device recreation.
 
 ### P1 — coverage
 - [ ] Inventory every display-list command and classify it as native GPU, CPU-prepared/GPU-executed, CPU fallback, or unsupported.
