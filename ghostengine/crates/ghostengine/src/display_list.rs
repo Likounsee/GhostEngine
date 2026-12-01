@@ -10230,10 +10230,14 @@ mod tests {
         assert_eq!(textures[0].destination.width, 4.0);
         assert_eq!(textures[0].destination.height, 3.0);
         assert_eq!(textures[0].vertex_count, 6);
-        assert!(textures[0].vertices[0][0] > textures[0].vertices[1][0]);
-        assert!(textures[0].vertices[0][2] < textures[0].vertices[1][2]);
-        assert!(textures[0].vertices[0][1] > textures[0].vertices[2][1]);
+        // Vertex positions stay in target-space winding order; reflections
+        // are represented by reversing the corresponding texture coordinates.
+        assert!(textures[0].vertices[0][0] < textures[0].vertices[1][0]);
+        assert!(textures[0].vertices[0][2] > textures[0].vertices[1][2]);
+        assert!(textures[0].vertices[0][1] < textures[0].vertices[2][1]);
         assert!(textures[0].vertices[0][3] > textures[0].vertices[2][3]);
+        assert!(textures[0].flip_x);
+        assert!(textures[0].flip_y);
     }
 
     #[cfg(feature = "gpu-wgpu")]
@@ -10282,7 +10286,12 @@ mod tests {
         assert_eq!(textures[0].destination.y, 5.0);
         assert_eq!(textures[0].destination.width, 2.0);
         assert_eq!(textures[0].destination.height, 2.0);
-        assert_eq!(textures[0].source, [0.0, 0.0, 2.0, 1.0]);
+        // The clipped destination covers the middle half horizontally and
+        // the lower two-thirds vertically in target space. Because both axes
+        // are reflected, source-space cropping starts at the opposite edge.
+        assert_eq!(textures[0].source, [0.5, 0.0, 1.0, 2.0 / 3.0]);
+        assert!(textures[0].flip_x);
+        assert!(textures[0].flip_y);
         assert!(textures[0].vertex_count >= 6);
         assert_eq!(textures[0].vertex_count as usize % 3, 0);
         assert!(textures[0].vertices[..textures[0].vertex_count as usize]
