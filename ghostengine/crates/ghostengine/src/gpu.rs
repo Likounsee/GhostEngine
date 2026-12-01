@@ -842,11 +842,12 @@ fn readback_buffer_layout(
     }
 
     let bytes_per_pixel = 4_u32;
-    let unpadded_bytes_per_row = width
-        .checked_mul(bytes_per_pixel)
-        .ok_or(GpuRenderError::AllocationFailed {
-            requested_bytes: usize::MAX,
-        })?;
+    let unpadded_bytes_per_row =
+        width
+            .checked_mul(bytes_per_pixel)
+            .ok_or(GpuRenderError::AllocationFailed {
+                requested_bytes: usize::MAX,
+            })?;
     let alignment = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
     let padded_bytes_per_row = unpadded_bytes_per_row
         .checked_add(alignment - 1)
