@@ -3397,13 +3397,6 @@ struct VertexOutput {
     pub fn read_pixels(&self) -> Result<Vec<u8>, GpuRenderError> {
         let (padded_bytes_per_row, buffer_size, output_size) =
             readback_buffer_layout(self.width, self.height)?;
-        let unpadded_bytes_per_row = usize::try_from(self.width)
-            .ok()
-            .and_then(|width| width.checked_mul(4))
-            .ok_or(GpuRenderError::AllocationFailed {
-                requested_bytes: usize::MAX,
-            })?;
-
         let mut pixels = Vec::new();
         pixels
             .try_reserve_exact(output_size)
@@ -3677,8 +3670,8 @@ mod tests {
         target
             .render_rect(
                 GpuRect::new(1.0, 1.0, 2.0, 2.0),
-                GpuColor::from(clear),
                 GpuColor::from(draw),
+                GpuColor::from(clear),
             )
             .expect("render readback test rectangle");
         let gpu_pixels = target.read_pixels().expect("read rendered target");
