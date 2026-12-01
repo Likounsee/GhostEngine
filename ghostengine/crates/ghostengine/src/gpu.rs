@@ -180,7 +180,7 @@ fn texture_sampling_edges(
                 (source_start + 0.5).min(source_end - 0.5),
                 (source_end - 0.5).max(source_start + 0.5),
             ]
-        },
+        }
     }
 }
 
