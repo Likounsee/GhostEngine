@@ -913,6 +913,8 @@ pub struct GpuOffscreenTarget<'a> {
     display_list_antialias_scratch: crate::display_list::GpuAntialiasScratch,
     // Retain CPU text compatibility resources across ordered text runs/frames.
     display_list_text_layer: Option<crate::Framebuffer>,
+    // Bounds of non-transparent pixels left by the previous text run.
+    display_list_text_layer_dirty_bounds: Option<crate::Rect>,
     display_list_text_texture_scratch: crate::texture::TextureDrawScratch,
     display_list_text_stroke_scratch: crate::stroke::StrokeScratch,
     // Optional opt-in cap applied after each successful display-list submission.
@@ -1552,6 +1554,7 @@ struct VertexOutput {
             last_display_list_stats: GpuFrameStats::default(),
             display_list_antialias_scratch: crate::display_list::GpuAntialiasScratch::default(),
             display_list_text_layer: None,
+            display_list_text_layer_dirty_bounds: None,
             display_list_text_texture_scratch: crate::texture::TextureDrawScratch::default(),
             display_list_text_stroke_scratch: crate::stroke::StrokeScratch::default(),
             display_list_cpu_workspace_budget_bytes: None,
@@ -1619,6 +1622,7 @@ struct VertexOutput {
     pub fn release_display_list_cpu_workspace(&mut self) -> usize {
         let before = self.display_list_cpu_workspace_bytes();
         self.display_list_text_layer = None;
+        self.display_list_text_layer_dirty_bounds = None;
         self.display_list_text_texture_scratch.release();
         self.display_list_text_stroke_scratch.release();
         before.saturating_sub(self.display_list_cpu_workspace_bytes())
@@ -1631,12 +1635,17 @@ struct VertexOutput {
     /// This is an explicit memory-pressure operation; normal rendering keeps
     /// allocations reusable to avoid repeated allocation churn.
     pub fn trim_display_list_cpu_workspace_to_budget(&mut self, budget_bytes: usize) -> usize {
-        trim_display_list_cpu_workspace(
+        let released = trim_display_list_cpu_workspace(
             &mut self.display_list_text_layer,
+            &mut self.display_list_text_layer_dirty_bounds,
             &mut self.display_list_text_texture_scratch,
             &mut self.display_list_text_stroke_scratch,
             budget_bytes,
-        )
+        );
+        if self.display_list_text_layer.is_none() {
+            self.display_list_text_layer_dirty_bounds = None;
+        }
+        released
     }
 
     /// Renders supported display-list primitives in their original order.
