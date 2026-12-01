@@ -1474,6 +1474,61 @@ struct VertexOutput {
         self.last_display_list_stats
     }
 
+    /// Returns logical CPU bytes retained by the display-list text fallback.
+    ///
+    /// This includes the reusable full-target text framebuffer and the texture
+    /// and stroke rasterization workspaces. It excludes allocator metadata and
+    /// GPU allocations. The framebuffer can be sizable at high resolutions.
+    #[must_use]
+    pub fn display_list_cpu_workspace_bytes(&self) -> usize {
+        self.display_list_text_layer
+            .as_ref()
+            .map_or(0, crate::Framebuffer::allocated_bytes)
+            .saturating_add(self.display_list_text_texture_scratch.allocated_bytes())
+            .saturating_add(self.display_list_text_stroke_scratch.allocated_bytes())
+    }
+
+    /// Releases all CPU-side text fallback storage retained by this target.
+    ///
+    /// Text rendering remains available; the next text frame recreates the
+    /// framebuffer and scratch allocations on demand.
+    pub fn release_display_list_cpu_workspace(&mut self) -> usize {
+        let before = self.display_list_cpu_workspace_bytes();
+        self.display_list_text_layer = None;
+        self.display_list_text_texture_scratch.release();
+        self.display_list_text_stroke_scratch.release();
+        before.saturating_sub(self.display_list_cpu_workspace_bytes())
+    }
+
+    /// Reduces retained CPU text workspace to the supplied logical byte budget.
+    ///
+    /// The full-target framebuffer is dropped when it alone exceeds the budget.
+    /// Remaining budget is then shared by texture and stroke scratch storage.
+    /// This is an explicit memory-pressure operation; normal rendering keeps
+    /// allocations reusable to avoid repeated allocation churn.
+    pub fn trim_display_list_cpu_workspace_to_budget(&mut self, budget_bytes: usize) -> usize {
+        let before = self.display_list_cpu_workspace_bytes();
+        if self
+            .display_list_text_layer
+            .as_ref()
+            .is_some_and(|layer| layer.allocated_bytes() > budget_bytes)
+        {
+            self.display_list_text_layer = None;
+        }
+        let layer_bytes = self
+            .display_list_text_layer
+            .as_ref()
+            .map_or(0, crate::Framebuffer::allocated_bytes);
+        let texture_budget = budget_bytes.saturating_sub(layer_bytes);
+        self.display_list_text_texture_scratch
+            .trim_to_budget(texture_budget);
+        let remaining_budget = texture_budget
+            .saturating_sub(self.display_list_text_texture_scratch.allocated_bytes());
+        self.display_list_text_stroke_scratch
+            .trim_to_budget(remaining_budget);
+        before.saturating_sub(self.display_list_cpu_workspace_bytes())
+    }
+
     /// Renders supported display-list primitives in their original order.
     ///
     /// Rectangle-compatible runs stay instanced; complex paths use triangle
