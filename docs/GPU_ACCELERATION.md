@@ -20,7 +20,7 @@ The workstream scores are engineering judgements from the implementation invento
 
 ### Off-screen pixel readback
 
-`GpuOffscreenTarget::read_pixels()` returns the resolved target as tightly packed, row-major RGBA8 bytes. The implementation copies the target into a MAP_READ staging buffer, pads each GPU copy row to `COPY_BYTES_PER_ROW_ALIGNMENT`, waits for the submitted copy, then strips row padding into the returned byte vector. This is a synchronous diagnostic/readback API: it stalls until the copy is complete and should not be used in a latency-sensitive frame loop. Pure layout tests cover narrow rows, aligned rows, padding, zero dimensions and arithmetic overflow; adapter-backed pixel verification is still outstanding.
+`GpuOffscreenTarget::read_pixels()` returns the resolved target as tightly packed, row-major RGBA8 bytes. The implementation copies the target into a MAP_READ staging buffer, pads each GPU copy row to `COPY_BYTES_PER_ROW_ALIGNMENT`, waits for the submitted copy, then strips row padding into the returned byte vector. This is a synchronous diagnostic/readback API: it stalls until the copy is complete and should not be used in a latency-sensitive frame loop. Pure layout tests cover narrow rows, aligned rows, padding, zero dimensions and arithmetic overflow. An adapter-backed smoke test now renders a solid rectangle, reads the target back and checks foreground/background RGBA pixels; it skips when no compatible adapter is available. CPU-vs-GPU reference comparisons across the supported primitive and compositing matrix remain outstanding.
 
 ### Runtime instrumentation
 
