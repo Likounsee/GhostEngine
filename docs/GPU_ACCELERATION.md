@@ -10,17 +10,17 @@ This document separates source-code implementation from runtime validation. The 
 |---|---:|---:|---:|
 | Backend foundation, adapter/device setup and off-screen target | 15% | 80% | 12.0 points |
 | Native GPU coverage of 2D commands and geometry | 25% | 67% | 16.75 points |
-| Resource reuse, staging and CPU/GPU transfer efficiency | 15% | 55% | 8.25 points |
+| Resource reuse, staging and CPU/GPU transfer efficiency | 15% | 56% | 8.40 points |
 | Presentation, resize lifecycle and device-loss recovery | 15% | 10% | 1.5 points |
 | Correctness tests, pixel parity and CI validation | 15% | 21% | 3.15 points |
 | Physical-device compatibility and repeatable benchmarks | 15% | 0% | 0.0 points |
-| **Total** | **100%** |  | **41.65 points ≈ 42%** |
+| **Total** | **100%** |  | **41.80 points ≈ 42%** |
 
 The workstream scores are engineering judgements from the implementation inventory below. They are not percentages of functions or lines of code. The estimate should move only when code, automated test results or hardware evidence closes one of the listed gaps. In particular, no speedup is implied by the 42% figure.
 
 ### Runtime instrumentation
 
-The WGPU off-screen target now exposes `last_display_list_stats()` and `GpuFrameStats`. After a successful display-list submission, callers can inspect primitive counts, encoded draw-call count, geometry-buffer upload bytes, gradient-lookup upload bytes, texture pixel bytes uploaded on cache misses, texture-cache hits/misses/evictions and GPU buffer growth events. Texture-cache upload bytes are tracked separately from vertex-buffer uploads. The values are submission accounting rather than GPU timing. This instrumentation provides a baseline for later profiling without changing rendering behavior.
+The WGPU off-screen target now exposes `last_display_list_stats()` and `GpuFrameStats`. After a successful display-list submission, callers can inspect primitive counts, encoded draw-call count, geometry-buffer upload bytes, gradient-lookup upload bytes, texture pixel bytes uploaded on cache misses, texture-cache hits/misses/evictions and GPU buffer growth events. It also reports the logical CPU bytes retained by the reusable text fallback workspace after submission (a retained-memory snapshot, not per-frame allocation volume). Texture-cache upload bytes are tracked separately from vertex-buffer uploads. The values are submission accounting rather than GPU timing. This instrumentation provides a baseline for later profiling without changing rendering behavior.
 
 ## Current implementation
 
