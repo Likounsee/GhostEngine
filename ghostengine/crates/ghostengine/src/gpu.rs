@@ -3629,8 +3629,8 @@ mod tests {
     use super::{
         gpu_device_limits, next_gpu_buffer_capacity, select_msaa_sample_count,
         select_msaa_sample_count_for_mode, validate_display_list_batches, viewport_uniform_bytes,
-        GpuAntialiasingMode, GpuColor, GpuContext, GpuDisplayListBatch, GpuFrameStats,
-        GpuInitError, GpuOffscreenTarget, GpuRect, GpuRequestOptions,
+        GpuAntialiasingMode, GpuColor, GpuContext, GpuDisplayListBatch, GpuFrameStats, GpuInitError,
+        GpuOffscreenTarget, GpuRect, GpuRequestOptions,
     };
 
     #[test]
