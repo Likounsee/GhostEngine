@@ -5445,10 +5445,19 @@ fn gpu_append_affine_texture_draw(
     if source_right < 1.0 || source_bottom < 1.0 {
         return Err(crate::gpu::GpuRenderError::InvalidRectangle);
     }
-    let u0 = 0.5 / source_right;
-    let v0 = 0.5 / source_bottom;
-    let u1 = (source_right - 0.5) / source_right;
-    let v1 = (source_bottom - 0.5) / source_bottom;
+    // Nearest sampling follows the CPU affine path's floor(local_offset)
+    // rule, so its UVs span the full texel edges. Bilinear sampling instead
+    // maps the quad edges to the outer texel centers to avoid sampling outside
+    // the source image.
+    let (u0, v0, u1, v1) = match filter {
+        TextureFilter::Nearest => (0.0, 0.0, 1.0, 1.0),
+        TextureFilter::Bilinear => (
+            0.5 / source_right,
+            0.5 / source_bottom,
+            (source_right - 0.5) / source_right,
+            (source_bottom - 0.5) / source_bottom,
+        ),
+    };
     let corners = [
         crate::Vector::new(x0, y0),
         crate::Vector::new(x1, y0),
