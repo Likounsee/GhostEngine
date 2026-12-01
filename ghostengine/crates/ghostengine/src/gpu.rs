@@ -1484,7 +1484,7 @@ struct VertexOutput {
         let translation = display_list.gpu_mixed_batches_into(
             self.width,
             self.height,
-            self.sample_count > 1 && display_list.gpu_multisampling_is_semantically_safe(),
+            self.sample_count > 1,
             &mut rectangles,
             &mut triangles,
             &mut textures,
