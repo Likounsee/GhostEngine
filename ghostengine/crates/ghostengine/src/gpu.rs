@@ -160,6 +160,36 @@ pub struct GpuRect {
     pub height: f32,
 }
 
+/// Returns source-space UV coordinates at the destination rectangle's edges.
+///
+/// Nearest sampling follows the CPU renderer's floor(offset * source /
+/// destination) rule. Bilinear sampling uses texel-center coordinates and
+/// clamps to the selected source region to prevent atlas bleeding.
+#[inline]
+fn texture_sampling_edges(
+    source_start: f32,
+    source_extent: f32,
+    destination_extent: f32,
+    filter: crate::texture::TextureFilter,
+) -> [f32; 2] {
+    match filter {
+        crate::texture::TextureFilter::Nearest => {
+            let step = source_extent / destination_extent;
+            [
+                source_start - 0.5 * step,
+                source_start + source_extent - 0.5 * step,
+            ]
+        }
+        crate::texture::TextureFilter::Bilinear => {
+            let source_end = source_start + source_extent;
+            [
+                (source_start + 0.5).min(source_end - 0.5),
+                (source_end - 0.5).max(source_start + 0.5),
+            ]
+        }
+    }
+}
+
 impl GpuRect {
     #[must_use]
     pub const fn new(x: f32, y: f32, width: f32, height: f32) -> Self {
@@ -2837,13 +2867,28 @@ struct VertexOutput {
             crate::texture::TextureFilter::Bilinear => &cached.linear_bind_group,
         };
 
-        // Sample texel centers so bilinear filtering cannot bleed adjacent atlas entries.
+        // Keep the CPU and GPU sampling conventions aligned. Nearest UVs
+        // describe source coordinates at destination edges, offset by half a
+        // source step so each fragment center maps to floor(offset * scale).
+        // Bilinear UVs remain clamped to source texel centers to isolate atlases.
         let texture_width = texture.width() as f32;
         let texture_height = texture.height() as f32;
-        let source_u0 = (source_x + 0.5).min(source_right - 0.5) / texture_width;
-        let source_v0 = (source_y + 0.5).min(source_bottom - 0.5) / texture_height;
-        let source_u1 = (source_right - 0.5).max(source_x + 0.5) / texture_width;
-        let source_v1 = (source_bottom - 0.5).max(source_y + 0.5) / texture_height;
+        let [source_u0, source_u1] = texture_sampling_edges(
+            source_x,
+            source_width,
+            mapping_destination.width,
+            filter,
+        );
+        let [source_v0, source_v1] = texture_sampling_edges(
+            source_y,
+            source_height,
+            mapping_destination.height,
+            filter,
+        );
+        let source_u0 = source_u0 / texture_width;
+        let source_u1 = source_u1 / texture_width;
+        let source_v0 = source_v0 / texture_height;
+        let source_v1 = source_v1 / texture_height;
         let left_t =
             ((destination.x - mapping_destination.x) / mapping_destination.width).clamp(0.0, 1.0);
         let right_t = ((destination.x + destination.width - mapping_destination.x)
@@ -3667,10 +3712,54 @@ mod tests {
 
     use super::{
         gpu_device_limits, next_gpu_buffer_capacity, select_msaa_sample_count,
-        select_msaa_sample_count_for_mode, validate_display_list_batches, viewport_uniform_bytes,
+        select_msaa_sample_count_for_mode, texture_sampling_edges, validate_display_list_batches,
+        viewport_uniform_bytes,
         GpuAntialiasingMode, GpuColor, GpuContext, GpuDisplayListBatch, GpuFrameStats,
         GpuInitError, GpuOffscreenTarget, GpuRect, GpuRectInstance, GpuRequestOptions, GpuTriangle,
     };
+
+    #[test]
+    fn nearest_texture_uv_edges_match_cpu_floor_mapping_for_upscale_and_downscale() {
+        for (source_start, source_extent, destination_extent) in
+            [(3.0, 2.0, 5.0), (2.0, 7.0, 3.0), (1.0, 1.0, 4.0)]
+        {
+            let [left, right] = texture_sampling_edges(
+                source_start,
+                source_extent,
+                destination_extent,
+                crate::texture::TextureFilter::Nearest,
+            );
+            let step = source_extent / destination_extent;
+            for destination_offset in 0..destination_extent as u32 {
+                let t = (destination_offset as f32 + 0.5) / destination_extent;
+                let interpolated = left + (right - left) * t + 1.0e-6;
+                let gpu_texel = interpolated.floor() as u32;
+                let cpu_texel = source_start as u32
+                    + (destination_offset as f32 * step).floor() as u32;
+                assert_eq!(
+                    gpu_texel, cpu_texel,
+                    "source={source_start}+{source_extent}, destination={destination_extent}, offset={destination_offset}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn bilinear_texture_uv_edges_remain_clamped_to_source_texel_centers() {
+        for (source_start, source_extent) in [(0.0, 1.0), (2.0, 5.0), (7.0, 2.0)] {
+            let [left, right] = texture_sampling_edges(
+                source_start,
+                source_extent,
+                9.0,
+                crate::texture::TextureFilter::Bilinear,
+            );
+            let expected_left = (source_start + 0.5).min(source_start + source_extent - 0.5);
+            let expected_right =
+                (source_start + source_extent - 0.5).max(source_start + 0.5);
+            assert_eq!(left, expected_left);
+            assert_eq!(right, expected_right);
+        }
+    }
 
     #[test]
     fn readback_returns_batched_and_clipped_rectangles_matching_cpu_pixels() {
