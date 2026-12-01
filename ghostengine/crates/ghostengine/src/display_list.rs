@@ -2095,7 +2095,7 @@ impl DisplayList {
         let target_bounds = Rect::new(0, 0, width, height);
         let mut clear_color = Color::TRANSPARENT;
 
-        for command in &self.commands {
+        for (command_index, command) in self.commands.iter().enumerate() {
             let rectangle_start = rectangles.len();
             let triangle_start = triangles.len();
             let texture_start = textures.len();
@@ -2404,13 +2404,31 @@ impl DisplayList {
                     }
                 }
                 Command::DrawText { .. } | Command::DrawShapedText { .. } => {
-                    gpu_append_cpu_rasterized_text(
-                        command,
-                        width,
-                        height,
-                        target_bounds,
-                        textures,
-                    )?;
+                    // Adjacent text commands can share one CPU raster layer and
+                    // one cropped GPU texture upload without changing draw order.
+                    let previous_is_text = command_index > 0
+                        && matches!(
+                            self.commands[command_index - 1],
+                            Command::DrawText { .. } | Command::DrawShapedText { .. }
+                        );
+                    if !previous_is_text {
+                        let run_end = self.commands[command_index..]
+                            .iter()
+                            .position(|candidate| {
+                                !matches!(
+                                    candidate,
+                                    Command::DrawText { .. } | Command::DrawShapedText { .. }
+                                )
+                            })
+                            .map_or(self.commands.len(), |offset| command_index + offset);
+                        gpu_append_cpu_rasterized_text_run(
+                            &self.commands[command_index..run_end],
+                            width,
+                            height,
+                            target_bounds,
+                            textures,
+                        )?;
+                    }
                 }
                 Command::DrawTexture {
                     texture,
@@ -5284,13 +5302,16 @@ fn gpu_crop_text_layer(
 }
 
 #[cfg(feature = "gpu-wgpu")]
-fn gpu_append_cpu_rasterized_text(
-    command: &Command,
+fn gpu_append_cpu_rasterized_text_run(
+    commands: &[Command],
     width: u32,
     height: u32,
     target_bounds: Rect,
     output: &mut Vec<crate::gpu::GpuTextureDraw>,
 ) -> Result<(), crate::gpu::GpuRenderError> {
+    if commands.is_empty() {
+        return Ok(());
+    }
     let mut layer = Framebuffer::new(width, height, Color::TRANSPARENT).map_err(|_| {
         crate::gpu::GpuRenderError::AllocationFailed {
             requested_bytes: (width as usize)
@@ -5299,12 +5320,12 @@ fn gpu_append_cpu_rasterized_text(
         }
     })?;
     let mut isolated = DisplayList::new();
-    isolated.commands.try_reserve(1).map_err(|_| {
+    isolated.commands.try_reserve(commands.len()).map_err(|_| {
         crate::gpu::GpuRenderError::AllocationFailed {
-            requested_bytes: core::mem::size_of::<Command>(),
+            requested_bytes: commands.len().saturating_mul(core::mem::size_of::<Command>()),
         }
     })?;
-    isolated.commands.push(command.clone());
+    isolated.commands.extend_from_slice(commands);
     isolated.replay(&mut layer);
 
     // Keep only the glyph pixels' bounding rectangle. This avoids uploading a
