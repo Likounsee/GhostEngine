@@ -2409,15 +2409,15 @@ impl DisplayList {
                     filter,
                     clip,
                 } => {
-                    let transformed_destination = gpu_axis_aligned_texture_destination(
-                        *destination,
-                        *transform,
-                    )
-                    .ok_or(crate::gpu::GpuRenderError::UnsupportedDisplayListCommand)?;
+                    let (transformed_destination, flip_x, flip_y) =
+                        gpu_axis_aligned_texture_destination(*destination, *transform)
+                            .ok_or(crate::gpu::GpuRenderError::UnsupportedDisplayListCommand)?;
                     gpu_append_texture_draw(
                         texture,
                         [0.0, 0.0, texture.width() as f32, texture.height() as f32],
                         transformed_destination,
+                        flip_x,
+                        flip_y,
                         *filter,
                         *clip,
                         target_bounds,
@@ -2440,6 +2440,8 @@ impl DisplayList {
                             destination.width as f32,
                             destination.height as f32,
                         ),
+                        false,
+                        false,
                         *filter,
                         *clip,
                         target_bounds,
@@ -2482,6 +2484,8 @@ impl DisplayList {
                             texture,
                             [source_x, source_y, source_width, source_height],
                             patch_destination,
+                            false,
+                            false,
                             *filter,
                             *clip,
                             target_bounds,
@@ -5095,7 +5099,7 @@ fn gpu_append_line_pixels(
 fn gpu_axis_aligned_texture_destination(
     destination: Rect,
     transform: Transform2D,
-) -> Option<crate::gpu::GpuRect> {
+) -> Option<(crate::gpu::GpuRect, bool, bool)> {
     if destination.width == 0 || destination.height == 0 {
         return None;
     }
@@ -5113,18 +5117,20 @@ fn gpu_axis_aligned_texture_destination(
         || top_left.x != bottom_left.x
         || top_right.y != bottom_right.y
         || bottom_left.x != bottom_right.x
-        || top_right.x <= top_left.x
-        || bottom_left.y <= top_left.y
+        || top_right.x == top_left.x
+        || bottom_left.y == top_left.y
     {
         return None;
     }
+    let flip_x = top_right.x < top_left.x;
+    let flip_y = bottom_left.y < top_left.y;
     let transformed = crate::gpu::GpuRect::new(
-        top_left.x,
-        top_left.y,
-        top_right.x - top_left.x,
-        bottom_left.y - top_left.y,
+        top_left.x.min(top_right.x),
+        top_left.y.min(bottom_left.y),
+        (top_right.x - top_left.x).abs(),
+        (bottom_left.y - top_left.y).abs(),
     );
-    transformed.is_valid().then_some(transformed)
+    transformed.is_valid().then_some((transformed, flip_x, flip_y))
 }
 
 #[cfg(feature = "gpu-wgpu")]
@@ -5133,6 +5139,8 @@ fn gpu_append_texture_draw(
     texture: &Arc<Texture>,
     source: [f32; 4],
     destination: crate::gpu::GpuRect,
+    flip_x: bool,
+    flip_y: bool,
     filter: TextureFilter,
     clip: Rect,
     target_bounds: Rect,
@@ -5171,8 +5179,8 @@ fn gpu_append_texture_draw(
     let scale_x = source_width / destination.width;
     let scale_y = source_height / destination.height;
     let clipped_source = [
-        source_x + (left - destination.x) * scale_x,
-        source_y + (top - destination.y) * scale_y,
+        source_x + (if flip_x { destination.x + destination.width - right } else { left - destination.x }) * scale_x,
+        source_y + (if flip_y { destination.y + destination.height - bottom } else { top - destination.y }) * scale_y,
         (right - left) * scale_x,
         (bottom - top) * scale_y,
     ];
@@ -5184,6 +5192,8 @@ fn gpu_append_texture_draw(
         texture: Arc::clone(texture),
         source: clipped_source,
         destination: crate::gpu::GpuRect::new(left, top, right - left, bottom - top),
+        flip_x,
+        flip_y,
         filter,
     });
     Ok(())
