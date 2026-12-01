@@ -5245,6 +5245,7 @@ fn gpu_append_texture_draw(
     output.push(crate::gpu::GpuTextureDraw {
         texture: Arc::clone(texture),
         source: clipped_source,
+        sampling_bounds: source,
         destination: crate::gpu::GpuRect::new(left, top, right - left, bottom - top),
         vertices: packed_vertices,
         vertex_count: 6,
@@ -5568,6 +5569,7 @@ fn gpu_append_affine_texture_draw(
     output.push(crate::gpu::GpuTextureDraw {
         texture: Arc::clone(texture),
         source: [0.0, 0.0, source_right, source_bottom],
+        sampling_bounds: [0.0, 0.0, source_right, source_bottom],
         destination: bounds,
         vertices,
         vertex_count: triangle_vertices as u8,

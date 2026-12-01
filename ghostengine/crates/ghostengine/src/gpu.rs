@@ -322,7 +322,10 @@ struct GpuTextureResource {
 /// One texture quad retained while translating a display list.
 pub(crate) struct GpuTextureDraw {
     pub(crate) texture: Arc<crate::Texture>,
+    /// Clipped source rectangle used to validate the generated geometry.
     pub(crate) source: [f32; 4],
+    /// Original source region whose texel centers bound bilinear atlas sampling.
+    pub(crate) sampling_bounds: [f32; 4],
     pub(crate) destination: GpuRect,
     /// Triangle-list vertices as x, y, u, v. Six vertices cover a quad;
     /// clipped affine quads can require up to eighteen.
@@ -2473,11 +2476,12 @@ struct VertexOutput {
                     return Err(GpuRenderError::InvalidRectangle);
                 }
                 self.ensure_texture_cached(&draw.texture)?;
+                let [bounds_x, bounds_y, bounds_width, bounds_height] = draw.sampling_bounds;
                 let uv_bounds = texture_sampling_bounds(
-                    source_x,
-                    source_y,
-                    source_width,
-                    source_height,
+                    bounds_x,
+                    bounds_y,
+                    bounds_width,
+                    bounds_height,
                     draw.texture.width() as f32,
                     draw.texture.height() as f32,
                     draw.filter,
@@ -4496,6 +4500,7 @@ mod tests {
         let make_draw = |vertex_count| GpuTextureDraw {
             texture: Arc::clone(&texture),
             source: [0.0, 0.0, 1.0, 1.0],
+            sampling_bounds: [0.0, 0.0, 1.0, 1.0],
             destination: GpuRect::new(0.0, 0.0, 1.0, 1.0),
             vertices: [[0.0; 4]; 18],
             vertex_count,
@@ -4520,6 +4525,7 @@ mod tests {
         let make_draw = |texture: Arc<Texture>, filter| GpuTextureDraw {
             texture,
             source: [0.0, 0.0, 1.0, 1.0],
+            sampling_bounds: [0.0, 0.0, 1.0, 1.0],
             destination: GpuRect::new(0.0, 0.0, 1.0, 1.0),
             vertices: [[0.0; 4]; 18],
             vertex_count: 6,
@@ -4550,6 +4556,7 @@ mod tests {
         let make_draw = |texture: Arc<Texture>, filter| GpuTextureDraw {
             texture,
             source: [0.0, 0.0, 1.0, 1.0],
+            sampling_bounds: [0.0, 0.0, 1.0, 1.0],
             destination: GpuRect::new(0.0, 0.0, 1.0, 1.0),
             vertices: [[0.0; 4]; 18],
             vertex_count: 6,
