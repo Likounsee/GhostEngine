@@ -833,10 +833,7 @@ fn pack_texture_upload_pixels(
     }
 }
 
-fn readback_buffer_layout(
-    width: u32,
-    height: u32,
-) -> Result<(u32, u64, usize), GpuRenderError> {
+fn readback_buffer_layout(width: u32, height: u32) -> Result<(u32, u64, usize), GpuRenderError> {
     if width == 0 || height == 0 {
         return Err(GpuRenderError::InvalidDimensions { width, height });
     }
