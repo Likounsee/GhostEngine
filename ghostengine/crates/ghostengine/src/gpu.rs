@@ -861,16 +861,16 @@ fn readback_buffer_layout(
         })?;
     let output_size = usize::try_from(unpadded_bytes_per_row)
         .ok()
-        .and_then(|row| row.checked_mul(height as usize))
+        .and_then(|row| {
+            usize::try_from(height)
+                .ok()
+                .and_then(|height| row.checked_mul(height))
+        })
         .ok_or(GpuRenderError::AllocationFailed {
             requested_bytes: usize::MAX,
         })?;
 
-    Ok((
-        padded_bytes_per_row,
-        buffer_size,
-        output_size,
-    ))
+    Ok((padded_bytes_per_row, buffer_size, output_size))
 }
 
 fn texture_upload_layout(width: u32, height: u32) -> Result<(u64, u32, usize), GpuRenderError> {
@@ -3364,6 +3364,14 @@ struct VertexOutput {
                 requested_bytes: usize::MAX,
             })?;
 
+        let mut pixels = Vec::new();
+        pixels
+            .try_reserve_exact(output_size)
+            .map_err(|_| GpuRenderError::AllocationFailed {
+                requested_bytes: output_size,
+            })?;
+        pixels.resize(output_size, 0);
+
         let buffer = self.context._device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("GhostEngine off-screen pixel readback"),
             size: buffer_size,
@@ -3418,13 +3426,6 @@ struct VertexOutput {
 
         let mapped = slice.get_mapped_range();
         let padded_row_bytes = padded_bytes_per_row as usize;
-        let mut pixels = Vec::new();
-        pixels
-            .try_reserve_exact(output_size)
-            .map_err(|_| GpuRenderError::AllocationFailed {
-                requested_bytes: output_size,
-            })?;
-        pixels.resize(output_size, 0);
         for row in 0..self.height as usize {
             let source_start = row * padded_row_bytes;
             let source_end = source_start + unpadded_bytes_per_row;
