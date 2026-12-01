@@ -3671,22 +3671,31 @@ mod tests {
             GpuAntialiasingMode::CpuCoverage,
         )
         .expect("create readback test target");
-        let clear = GpuColor::from_rgba8(7, 11, 13, 255);
-        let draw = GpuColor::from_rgba8(101, 151, 201, 255);
+        let clear = crate::Color::rgb(7, 11, 13);
+        let draw = crate::Color::rgb(101, 151, 201);
 
         target
-            .render_rect(GpuRect::new(1.0, 1.0, 2.0, 2.0), draw, clear)
+            .render_rect(
+                GpuRect::new(1.0, 1.0, 2.0, 2.0),
+                GpuColor::from(clear),
+                GpuColor::from(draw),
+            )
             .expect("render readback test rectangle");
-        let pixels = target.read_pixels().expect("read rendered target");
+        let gpu_pixels = target.read_pixels().expect("read rendered target");
 
-        let pixel_at = |x: usize, y: usize| {
-            let offset = (y * 4 + x) * 4;
-            &pixels[offset..offset + 4]
-        };
-        assert_eq!(pixel_at(1, 1), [101, 151, 201, 255]);
-        assert_eq!(pixel_at(2, 2), [101, 151, 201, 255]);
-        assert_eq!(pixel_at(0, 0), [7, 11, 13, 255]);
-        assert_eq!(pixel_at(3, 3), [7, 11, 13, 255]);
+        let mut cpu_target =
+            crate::Framebuffer::new(4, 4, clear).expect("create CPU reference framebuffer");
+        cpu_target.fill_rect(crate::Rect::new(1, 1, 2, 2), draw);
+        let cpu_pixels = cpu_target.pixels();
+        let cpu_rgba: Vec<u8> = cpu_pixels
+            .iter()
+            .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
+            .collect();
+
+        assert_eq!(
+            gpu_pixels, cpu_rgba,
+            "GPU rectangle output must match every CPU framebuffer pixel"
+        );
     }
 
     #[test]
