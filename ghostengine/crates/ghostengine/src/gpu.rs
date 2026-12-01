@@ -191,7 +191,9 @@ fn texture_sampling_bounds(
     filter: crate::texture::TextureFilter,
 ) -> [f32; 4] {
     if filter == crate::texture::TextureFilter::Nearest {
-        return [0.0, 0.0, 1.0, 1.0];
+        // Negative X is a shader sentinel selecting explicit textureLoad
+        // sampling, with floor(uv * dimensions) matching CPU nearest lookup.
+        return [-1.0, 0.0, 1.0, 1.0];
     }
     let source_right = source_x + source_width;
     let source_bottom = source_y + source_height;
@@ -1504,6 +1506,15 @@ struct VertexOutput {
     return output;
 }
 @fragment fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
+    // Nearest sampling is expressed explicitly in texel coordinates instead
+    // of relying on backend sampler tie-breaking at texel boundaries. This
+    // matches the CPU renderer's floor(source_coordinate) rule on every GPU.
+    if input.uv_bounds.x < 0.0 {
+        let dimensions = textureDimensions(source_texture);
+        let texel = vec2<i32>(floor(input.uv * vec2<f32>(dimensions)));
+        let maximum = vec2<i32>(dimensions) - vec2<i32>(1, 1);
+        return textureLoad(source_texture, clamp(texel, vec2<i32>(0, 0), maximum), 0);
+    }
     let clamped_uv = clamp(input.uv, input.uv_bounds.xy, input.uv_bounds.zw);
     return textureSample(source_texture, source_sampler, clamped_uv);
 }
