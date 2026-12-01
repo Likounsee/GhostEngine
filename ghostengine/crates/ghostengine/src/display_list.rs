@@ -10682,6 +10682,28 @@ mod tests {
         }
         let current_bounds = dirty_bounds.expect("second text run should produce pixels");
         assert_ne!(previous_bounds, current_bounds);
+        let second_texture = Arc::clone(&output[1].texture);
+
+        // Replaying the same static label should retain its immutable texture
+        // identity so the GPU-side texture cache can reuse the upload.
+        super::gpu_append_cpu_rasterized_text_run(
+            &second.commands,
+            96,
+            64,
+            target_bounds,
+            &mut output,
+            &mut layer,
+            &mut dirty_bounds,
+            &mut retained_text_texture,
+            &mut texture_scratch,
+            &mut stroke_scratch,
+        )
+        .unwrap();
+        assert!(Arc::ptr_eq(&second_texture, &output[2].texture));
+        assert_eq!(
+            second_texture.gpu_cache_id(),
+            output[2].texture.gpu_cache_id(),
+        );
         assert!(layer
             .pixels()
             .iter()
