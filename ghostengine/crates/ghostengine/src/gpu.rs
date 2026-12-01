@@ -847,6 +847,12 @@ fn viewport_uniform_bytes(width: u32, height: u32) -> [u8; 16] {
     bytes
 }
 
+fn release_vec_capacity<T>(values: &mut Vec<T>) -> usize {
+    let released = values.capacity().saturating_mul(core::mem::size_of::<T>());
+    *values = Vec::new();
+    released
+}
+
 fn display_list_cpu_workspace_bytes(
     layer: Option<&crate::Framebuffer>,
     retained_text_texture: Option<&Arc<crate::Texture>>,
@@ -1698,6 +1704,29 @@ struct VertexOutput {
         if self.display_list_text_layer.is_none() {
             self.display_list_text_layer_dirty_bounds = None;
         }
+        released
+    }
+
+    /// Releases reusable CPU staging and translated display-list vector capacity.
+    ///
+    /// Call between frames (for example after unloading a large scene) to return
+    /// peak-frame CPU allocations. GPU buffers and resource caches remain intact;
+    /// the next render repopulates these vectors and may allocate again.
+    /// Returns the logical vector capacity released, excluding allocator metadata.
+    pub fn release_display_list_staging(&mut self) -> usize {
+        let mut released = 0_usize;
+        released = released.saturating_add(release_vec_capacity(&mut self.gradient_vertex_staging));
+        released = released.saturating_add(release_vec_capacity(&mut self.gradient_lookup_staging));
+        released = released.saturating_add(release_vec_capacity(&mut self.texture_vertex_staging));
+        released = released.saturating_add(release_vec_capacity(&mut self.texture_upload_staging));
+        released = released.saturating_add(release_vec_capacity(&mut self.triangle_vertex_staging));
+        released = released.saturating_add(release_vec_capacity(&mut self.display_list_triangles));
+        released = released.saturating_add(release_vec_capacity(&mut self.display_list_textures));
+        released = released.saturating_add(release_vec_capacity(&mut self.display_list_gradients));
+        released = released.saturating_add(release_vec_capacity(&mut self.display_list_rectangles));
+        released = released.saturating_add(release_vec_capacity(&mut self.display_list_batches));
+        released = released.saturating_add(release_vec_capacity(&mut self.path_triangles));
+        released = released.saturating_add(release_vec_capacity(&mut self.vertex_staging));
         released
     }
 
