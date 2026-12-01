@@ -2589,12 +2589,13 @@ struct VertexOutput {
         filter: crate::texture::TextureFilter,
         clear_color: Option<GpuColor>,
     ) -> Result<(), GpuRenderError> {
-        self.render_texture_region_f32(
+        self.render_texture_region_f32_with_mapping(
             texture,
             source.x as f32,
             source.y as f32,
             source.width as f32,
             source.height as f32,
+            destination,
             destination,
             filter,
             clear_color,
@@ -2626,19 +2627,17 @@ struct VertexOutput {
             }
             return Ok(());
         }
-        let scale_x = source.width as f32 / destination.width;
-        let scale_y = source.height as f32 / destination.height;
-        let source_x = source.x as f32 + (left - destination.x) * scale_x;
-        let source_y = source.y as f32 + (top - destination.y) * scale_y;
-        let source_width = (right - left) * scale_x;
-        let source_height = (bottom - top) * scale_y;
-        self.render_texture_region_f32(
+        // Keep UV interpolation anchored to the original destination. Cropping
+        // the source rectangle and then stretching it over the clipped quad
+        // changes nearest-neighbor sample boundaries (and bilinear phase).
+        self.render_texture_region_f32_with_mapping(
             texture,
-            source_x,
-            source_y,
-            source_width,
-            source_height,
+            source.x as f32,
+            source.y as f32,
+            source.width as f32,
+            source.height as f32,
             GpuRect::new(left, top, right - left, bottom - top),
+            destination,
             filter,
             clear_color,
         )
@@ -2806,7 +2805,32 @@ struct VertexOutput {
         filter: crate::texture::TextureFilter,
         clear_color: Option<GpuColor>,
     ) -> Result<(), GpuRenderError> {
-        if !destination.is_valid() {
+        self.render_texture_region_f32_with_mapping(
+            texture,
+            source_x,
+            source_y,
+            source_width,
+            source_height,
+            destination,
+            destination,
+            filter,
+            clear_color,
+        )
+    }
+
+    fn render_texture_region_f32_with_mapping(
+        &mut self,
+        texture: &crate::Texture,
+        source_x: f32,
+        source_y: f32,
+        source_width: f32,
+        source_height: f32,
+        destination: GpuRect,
+        mapping_destination: GpuRect,
+        filter: crate::texture::TextureFilter,
+        clear_color: Option<GpuColor>,
+    ) -> Result<(), GpuRenderError> {
+        if !destination.is_valid() || !mapping_destination.is_valid() {
             return Err(GpuRenderError::InvalidRectangle);
         }
         if clear_color.is_some_and(|color| !color.is_valid()) {
@@ -2837,14 +2861,31 @@ struct VertexOutput {
         // Sample texel centers so bilinear filtering cannot bleed adjacent atlas entries.
         let texture_width = texture.width() as f32;
         let texture_height = texture.height() as f32;
-        let u0 = (source_x + 0.5).min(source_right - 0.5) / texture_width;
-        let v0 = (source_y + 0.5).min(source_bottom - 0.5) / texture_height;
-        let u1 = (source_right - 0.5).max(source_x + 0.5) / texture_width;
-        let v1 = (source_bottom - 0.5).max(source_y + 0.5) / texture_height;
+        let source_u0 = (source_x + 0.5).min(source_right - 0.5) / texture_width;
+        let source_v0 = (source_y + 0.5).min(source_bottom - 0.5) / texture_height;
+        let source_u1 = (source_right - 0.5).max(source_x + 0.5) / texture_width;
+        let source_v1 = (source_bottom - 0.5).max(source_y + 0.5) / texture_height;
+        let mapping_right = mapping_destination.x + mapping_destination.width;
+        let mapping_bottom = mapping_destination.y + mapping_destination.height;
+        let left_t = ((destination.x - mapping_destination.x) / mapping_destination.width)
+            .clamp(0.0, 1.0);
+        let right_t = ((destination.x + destination.width - mapping_destination.x)
+            / mapping_destination.width)
+            .clamp(0.0, 1.0);
+        let top_t = ((destination.y - mapping_destination.y) / mapping_destination.height)
+            .clamp(0.0, 1.0);
+        let bottom_t = ((destination.y + destination.height - mapping_destination.y)
+            / mapping_destination.height)
+            .clamp(0.0, 1.0);
+        let u0 = source_u0 + (source_u1 - source_u0) * left_t;
+        let u1 = source_u0 + (source_u1 - source_u0) * right_t;
+        let v0 = source_v0 + (source_v1 - source_v0) * top_t;
+        let v1 = source_v0 + (source_v1 - source_v0) * bottom_t;
         let x0 = destination.x;
         let y0 = destination.y;
         let x1 = destination.x + destination.width;
         let y1 = destination.y + destination.height;
+        let _ = (mapping_right, mapping_bottom);
         let vertices = [
             [x0, y0, u0, v0], [x1, y0, u1, v0], [x0, y1, u0, v1],
             [x0, y1, u0, v1], [x1, y0, u1, v0], [x1, y1, u1, v1],
