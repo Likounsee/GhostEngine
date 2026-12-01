@@ -10235,7 +10235,9 @@ mod tests {
         assert!(textures[0].vertices[0][0] < textures[0].vertices[1][0]);
         assert!(textures[0].vertices[0][2] > textures[0].vertices[1][2]);
         assert!(textures[0].vertices[0][1] < textures[0].vertices[2][1]);
-        assert!(textures[0].vertices[0][3] > textures[0].vertices[2][3]);
+        // The source texture is only one texel high, so both vertical
+        // endpoints clamp to the same texel center even under reflection.
+        assert_eq!(textures[0].vertices[0][3], textures[0].vertices[2][3]);
         assert!(textures[0].flip_x);
         assert!(textures[0].flip_y);
     }
