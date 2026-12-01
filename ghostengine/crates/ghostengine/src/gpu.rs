@@ -3233,11 +3233,11 @@ mod tests {
             vertex_count,
             filter: TextureFilter::Nearest,
         };
-        let draws = [make_draw(6), make_draw(9), make_draw(18)];
+        let draws = [make_draw(3), make_draw(6), make_draw(9), make_draw(18)];
         assert_eq!(texture_vertex_range_count(&draws, 0, 0), Some(0));
-        assert_eq!(texture_vertex_range_count(&draws, 0, 2), Some(15));
-        assert_eq!(texture_vertex_range_count(&draws, 1, 3), Some(27));
-        assert_eq!(texture_vertex_range_count(&draws, 0, 4), None);
+        assert_eq!(texture_vertex_range_count(&draws, 0, 2), Some(9));
+        assert_eq!(texture_vertex_range_count(&draws, 1, 4), Some(33));
+        assert_eq!(texture_vertex_range_count(&draws, 0, 5), None);
         assert_eq!(texture_vertex_range_count(&draws, 2, 1), None);
     }
 
