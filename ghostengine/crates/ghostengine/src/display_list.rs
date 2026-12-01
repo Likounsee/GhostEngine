@@ -9685,7 +9685,58 @@ mod tests {
 
     #[cfg(feature = "gpu-wgpu")]
     #[test]
-    fn gpu_translation_keeps_rotated_texture_draws_on_the_existing_fallback_path() {
+    fn gpu_translation_clips_reflected_texture_uvs_in_source_space() {
+        use crate::{Texture, TextureFilter};
+
+        let mut list = DisplayList::new();
+        list.push_clip(Rect::new(5, 5, 2, 2));
+        assert!(list.push_transform(Transform2D::scale(-2.0, -3.0)));
+        assert!(list.push_transform(Transform2D::translation(10.0, 10.0)));
+        list.draw_texture(
+            Texture::new(2, 1, vec![Color::RED, Color::BLUE]).unwrap(),
+            Rect::new(1, 1, 2, 1),
+            TextureFilter::Nearest,
+        );
+        assert!(list.pop_transform());
+        assert!(list.pop_transform());
+
+        let mut rectangles = Vec::new();
+        let mut triangles = Vec::new();
+        let mut textures = Vec::new();
+        let mut gradients = Vec::new();
+        let mut batches = Vec::new();
+        let mut tessellation_scratch = crate::gpu_tessellation::TessellationScratch::default();
+        let mut antialias_scratch = super::GpuAntialiasScratch::default();
+        list.gpu_mixed_batches_into(
+            32,
+            32,
+            false,
+            &mut rectangles,
+            &mut triangles,
+            &mut textures,
+            &mut gradients,
+            &mut batches,
+            &mut tessellation_scratch,
+            &mut antialias_scratch,
+        )
+        .unwrap();
+
+        assert_eq!(textures.len(), 1);
+        assert_eq!(textures[0].destination.x, 5.0);
+        assert_eq!(textures[0].destination.y, 5.0);
+        assert_eq!(textures[0].destination.width, 2.0);
+        assert_eq!(textures[0].destination.height, 2.0);
+        assert_eq!(textures[0].source[0], 0.5);
+        assert_eq!(textures[0].source[1], 0.0);
+        assert_eq!(textures[0].source[2], 1.0);
+        assert!((textures[0].source[3] - (2.0 / 3.0)).abs() < 0.0001);
+        assert!(textures[0].flip_x);
+        assert!(textures[0].flip_y);
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
+    fn gpu_translation_reports_rotated_texture_draws_as_unsupported() {
         use crate::{Texture, TextureFilter};
 
         let mut list = DisplayList::new();
