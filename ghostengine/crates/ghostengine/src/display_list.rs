@@ -9629,6 +9629,42 @@ mod tests {
 
     #[cfg(feature = "gpu-wgpu")]
     #[test]
+    fn gpu_translation_keeps_rotated_texture_draws_on_the_existing_fallback_path() {
+        use crate::{Texture, TextureFilter};
+
+        let mut list = DisplayList::new();
+        assert!(list.push_transform(Transform2D::rotation(0.5)));
+        list.draw_texture(
+            Texture::new(1, 1, vec![Color::WHITE]).unwrap(),
+            Rect::new(1, 1, 2, 2),
+            TextureFilter::Nearest,
+        );
+        assert!(list.pop_transform());
+
+        let mut rectangles = Vec::new();
+        let mut triangles = Vec::new();
+        let mut textures = Vec::new();
+        let mut gradients = Vec::new();
+        let mut batches = Vec::new();
+        let mut tessellation_scratch = crate::gpu_tessellation::TessellationScratch::default();
+        let mut antialias_scratch = super::GpuAntialiasScratch::default();
+        let result = list.gpu_mixed_batches_into(
+            16,
+            16,
+            false,
+            &mut rectangles,
+            &mut triangles,
+            &mut textures,
+            &mut gradients,
+            &mut batches,
+            &mut tessellation_scratch,
+            &mut antialias_scratch,
+        );
+        assert_eq!(result, Err(crate::gpu::GpuRenderError::UnsupportedDisplayListCommand));
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
     fn gpu_translation_keeps_texture_rectangles_and_texture_layers_ordered() {
         use crate::gpu::GpuDisplayListBatch as Batch;
         use crate::{Texture, TextureFilter};
