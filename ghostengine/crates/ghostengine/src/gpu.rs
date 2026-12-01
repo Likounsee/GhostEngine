@@ -531,6 +531,9 @@ struct TextureLru {
 
 impl TextureLru {
     fn touch(&mut self, texture_id: u64) {
+        if self.timestamps.get(&texture_id) == Some(&self.clock) {
+            return;
+        }
         if let Some(previous) = self.timestamps.remove(&texture_id) {
             self.order.remove(&previous);
         }
@@ -554,9 +557,8 @@ impl TextureLru {
 
     fn pop_oldest(&mut self) -> Option<u64> {
         let (timestamp, texture_id) = self.order.pop_first()?;
-        self.timestamps.remove(&texture_id);
-        debug_assert_eq!(self.timestamps.get(&texture_id), None);
-        let _ = timestamp;
+        let indexed_timestamp = self.timestamps.remove(&texture_id);
+        debug_assert_eq!(indexed_timestamp, Some(timestamp));
         Some(texture_id)
     }
 
