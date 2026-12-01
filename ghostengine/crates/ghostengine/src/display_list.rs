@@ -10145,6 +10145,16 @@ mod tests {
         assert!(!flip_x);
         assert!(!flip_y);
 
+        let reflected = Transform2D::new(-2.0, 0.0, 0.0, -3.0, 10.0, 18.0);
+        let (reflected_rect, reflected_x, reflected_y) =
+            super::gpu_axis_aligned_texture_destination(destination, reflected).unwrap();
+        assert_eq!(
+            reflected_rect,
+            crate::gpu::GpuRect::new(-4.0, -12.0, 10.0, 21.0)
+        );
+        assert!(reflected_x);
+        assert!(reflected_y);
+
         let sheared = Transform2D::new(1.0, 0.25, 0.0, 1.0, 0.0, 0.0);
         assert!(super::gpu_axis_aligned_texture_destination(destination, sheared).is_none());
         assert!(super::gpu_axis_aligned_texture_destination(
@@ -10160,6 +10170,16 @@ mod tests {
         assert!(super::gpu_axis_aligned_texture_destination(
             destination,
             Transform2D::new(f32::NAN, 0.0, 0.0, 1.0, 0.0, 0.0),
+        )
+        .is_none());
+        assert!(super::gpu_axis_aligned_texture_destination(
+            destination,
+            Transform2D::new(0.0, 0.0, 0.0, 1.0, 0.0, 0.0),
+        )
+        .is_none());
+        assert!(super::gpu_axis_aligned_texture_destination(
+            destination,
+            Transform2D::new(1.0, 0.0, 0.0, f32::INFINITY, 0.0, 0.0),
         )
         .is_none());
     }
