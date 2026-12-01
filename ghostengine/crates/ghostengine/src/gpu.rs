@@ -1990,7 +1990,7 @@ struct VertexOutput {
                     || source_x < 0.0 || source_y < 0.0 || source_width <= 0.0 || source_height <= 0.0
                     || source_right > draw.texture.width() as f32
                     || source_bottom > draw.texture.height() as f32
-                    || !(6..=18).contains(&draw.vertex_count)
+                    || !(3..=18).contains(&draw.vertex_count)
                     || draw.vertex_count % 3 != 0
                     || !draw.vertices[..usize::from(draw.vertex_count)].iter().flatten().all(|v| v.is_finite())
                 {
