@@ -1963,6 +1963,7 @@ impl DisplayList {
         tessellation_scratch: &mut crate::gpu_tessellation::TessellationScratch,
         antialias_scratch: &mut GpuAntialiasScratch,
         text_layer: &mut Option<Framebuffer>,
+        text_layer_dirty_bounds: &mut Option<Rect>,
         text_texture_scratch: &mut TextureDrawScratch,
         text_stroke_scratch: &mut StrokeScratch,
     ) -> Result<crate::gpu::GpuColor, crate::gpu::GpuRenderError> {
