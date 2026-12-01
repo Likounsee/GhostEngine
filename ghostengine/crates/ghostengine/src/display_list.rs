@@ -5283,9 +5283,9 @@ fn gpu_crop_text_layer(
     // Compare rows directly against the retained immutable texture before
     // allocating a new crop. Static text therefore avoids both CPU pixel-copy
     // allocation and a redundant GPU upload on subsequent frames.
-    if let Some(cached) = cached_texture.filter(|texture| {
-        texture.width() == cropped_width && texture.height() == cropped_height
-    }) {
+    if let Some(cached) = cached_texture
+        .filter(|texture| texture.width() == cropped_width && texture.height() == cropped_height)
+    {
         let mut matches = true;
         for y in 0..cropped_height {
             let start = ((top + y) as usize) * source_width + left as usize;
@@ -5384,8 +5384,7 @@ fn gpu_append_cpu_rasterized_text_run(
     // Keep only the glyph pixels' bounding rectangle. This avoids uploading a
     // full-target transparent texture for ordinary text while preserving the
     // exact CPU shaping, hinting, transform and clipping implementation.
-    let Some((left, top, texture)) =
-        gpu_crop_text_layer(&layer, retained_text_texture.as_ref())?
+    let Some((left, top, texture)) = gpu_crop_text_layer(&layer, retained_text_texture.as_ref())?
     else {
         *reusable_layer_dirty_bounds = None;
         return Ok(());
