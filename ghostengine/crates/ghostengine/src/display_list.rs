@@ -1964,6 +1964,7 @@ impl DisplayList {
         antialias_scratch: &mut GpuAntialiasScratch,
         text_layer: &mut Option<Framebuffer>,
         text_layer_dirty_bounds: &mut Option<Rect>,
+        retained_text_texture: &mut Option<Arc<Texture>>,
         text_texture_scratch: &mut TextureDrawScratch,
         text_stroke_scratch: &mut StrokeScratch,
     ) -> Result<crate::gpu::GpuColor, crate::gpu::GpuRenderError> {
@@ -2446,6 +2447,7 @@ impl DisplayList {
                             textures,
                             text_layer,
                             text_layer_dirty_bounds,
+                            retained_text_texture,
                             text_texture_scratch,
                             text_stroke_scratch,
                         )?;
@@ -5313,6 +5315,7 @@ fn gpu_append_cpu_rasterized_text_run(
     output: &mut Vec<crate::gpu::GpuTextureDraw>,
     reusable_layer: &mut Option<Framebuffer>,
     reusable_layer_dirty_bounds: &mut Option<Rect>,
+    retained_text_texture: &mut Option<Arc<Texture>>,
     texture_scratch: &mut TextureDrawScratch,
     stroke_scratch: &mut StrokeScratch,
 ) -> Result<(), crate::gpu::GpuRenderError> {
@@ -5363,7 +5366,22 @@ fn gpu_append_cpu_rasterized_text_run(
     };
     let cropped_width = texture.width();
     let cropped_height = texture.height();
-    let texture = Arc::new(texture);
+    // Static text should hit the GPU texture cache across frames. Preserve the
+    // immutable texture identity when the cropped glyph pixels are unchanged.
+    let texture = match retained_text_texture.as_ref() {
+        Some(cached)
+            if cached.width() == cropped_width
+                && cached.height() == cropped_height
+                && cached.pixels() == texture.pixels() =>
+        {
+            Arc::clone(cached)
+        }
+        _ => {
+            let texture = Arc::new(texture);
+            *retained_text_texture = Some(Arc::clone(&texture));
+            texture
+        }
+    };
     gpu_append_texture_draw(
         &texture,
         [0.0, 0.0, cropped_width as f32, cropped_height as f32],
@@ -10608,6 +10626,7 @@ mod tests {
         let target_bounds = Rect::new(0, 0, 96, 64);
         let mut layer = None;
         let mut dirty_bounds = None;
+        let mut retained_text_texture = None;
         let mut output = Vec::new();
         let mut texture_scratch = super::TextureDrawScratch::default();
         let mut stroke_scratch = super::StrokeScratch::default();
@@ -10628,6 +10647,7 @@ mod tests {
             &mut output,
             &mut layer,
             &mut dirty_bounds,
+            &mut retained_text_texture,
             &mut texture_scratch,
             &mut stroke_scratch,
         )
@@ -10644,6 +10664,7 @@ mod tests {
             &mut output,
             &mut layer,
             &mut dirty_bounds,
+            &mut retained_text_texture,
             &mut texture_scratch,
             &mut stroke_scratch,
         )
