@@ -508,7 +508,7 @@ impl fmt::Display for GpuRenderError {
             ),
             Self::AllocationFailed { requested_bytes } => write!(
                 formatter,
-                "could not allocate {requested_bytes} bytes for the GPU rectangle batch"
+                "could not allocate {requested_bytes} bytes for GPU rendering"
             ),
             Self::UnsupportedDisplayListCommand => formatter.write_str(
                 "the display list contains commands not yet supported by the GPU backend"
@@ -521,7 +521,7 @@ impl fmt::Display for GpuRenderError {
                 limit_bytes,
             } => write!(
                 formatter,
-                "GPU rectangle batch needs {requested_bytes} bytes, exceeding the {limit_bytes}-byte buffer limit"
+                "GPU render batch needs {requested_bytes} bytes, exceeding the {limit_bytes}-byte buffer limit"
             ),
         }
     }
@@ -3844,6 +3844,34 @@ mod nine_slice_geometry_tests {
         );
         assert_eq!(count, 1);
         assert_eq!(patches[0].4, GpuRect::new(0.0, 0.0, 10.0, 10.0));
+    }
+}
+
+#[cfg(test)]
+mod gpu_render_error_display_tests {
+    use super::GpuRenderError;
+
+    #[test]
+    fn allocation_error_message_is_not_specific_to_rectangle_batches() {
+        let error = GpuRenderError::AllocationFailed {
+            requested_bytes: 128,
+        };
+        assert_eq!(
+            error.to_string(),
+            "could not allocate 128 bytes for GPU rendering"
+        );
+    }
+
+    #[test]
+    fn oversized_batch_error_uses_generic_rendering_terminology() {
+        let error = GpuRenderError::BatchTooLarge {
+            requested_bytes: 1024,
+            limit_bytes: 512,
+        };
+        assert_eq!(
+            error.to_string(),
+            "GPU render batch needs 1024 bytes, exceeding the 512-byte buffer limit"
+        );
     }
 }
 
