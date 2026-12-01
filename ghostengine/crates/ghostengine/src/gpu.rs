@@ -3759,6 +3759,30 @@ mod tests {
         GpuRectInstance, GpuRequestOptions, GpuTriangle,
     };
 
+    fn assert_bilinear_rgba_matches_cpu(gpu: &[u8], cpu: &[u8], context: &str) {
+        assert_eq!(gpu.len(), cpu.len(), "{context}: readback dimensions differ");
+        assert_eq!(gpu.len() % 4, 0, "{context}: RGBA data is incomplete");
+        for (pixel_index, (gpu, cpu)) in gpu
+            .chunks_exact(4)
+            .zip(cpu.chunks_exact(4))
+            .enumerate()
+        {
+            for channel in 0..3 {
+                let difference = gpu[channel].abs_diff(cpu[channel]);
+                assert!(
+                    difference <= 1,
+                    "{context}: pixel {pixel_index}, channel {channel}: GPU={} CPU={} (difference {difference})",
+                    gpu[channel],
+                    cpu[channel],
+                );
+            }
+            assert_eq!(
+                gpu[3], cpu[3],
+                "{context}: pixel {pixel_index} alpha must exactly match CPU"
+            );
+        }
+    }
+
     #[test]
     fn nearest_texture_uv_edges_match_cpu_pixel_center_mapping() {
         for (source_start, source_extent, destination_extent) in
@@ -4084,30 +4108,125 @@ mod tests {
             .iter()
             .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
             .collect();
-        assert_eq!(
-            atlas_gpu_pixels.len(),
-            atlas_cpu_rgba.len(),
-            "GPU and CPU bilinear readbacks must have identical dimensions"
+        assert_bilinear_rgba_matches_cpu(
+            &atlas_gpu_pixels,
+            &atlas_cpu_rgba,
+            "direct bilinear atlas region",
         );
-        for (pixel_index, (gpu, cpu)) in atlas_gpu_pixels
-            .chunks_exact(4)
-            .zip(atlas_cpu_rgba.chunks_exact(4))
-            .enumerate()
-        {
-            for channel in 0..3 {
-                let difference = gpu[channel].abs_diff(cpu[channel]);
-                assert!(
-                    difference <= 1,
-                    "GPU bilinear atlas pixel {pixel_index}, channel {channel}: GPU={} CPU={} (difference {difference})",
-                    gpu[channel],
-                    cpu[channel],
-                );
-            }
-            assert_eq!(
-                gpu[3], cpu[3],
-                "GPU bilinear atlas pixel {pixel_index} alpha must exactly match CPU"
-            );
-        }
+
+        // Exercise the display-list texture batch path with a cropped atlas
+        // region, scaling, clipping, and bilinear sampling.
+        let mut atlas_list = crate::DisplayList::new();
+        atlas_list.push_clip(atlas_clip);
+        assert!(atlas_list.draw_texture_region(
+            Arc::new(atlas.clone()),
+            atlas_source,
+            atlas_destination,
+            crate::texture::TextureFilter::Bilinear,
+        ));
+        let mut atlas_list_gpu = GpuOffscreenTarget::new_with_antialiasing(
+            &context,
+            width,
+            height,
+            GpuAntialiasingMode::CpuCoverage,
+        )
+        .expect("create bilinear display-list GPU target");
+        atlas_list_gpu
+            .render_display_list(&atlas_list)
+            .expect("render bilinear display-list atlas region");
+        let atlas_list_gpu_pixels = atlas_list_gpu
+            .read_pixels()
+            .expect("read bilinear display-list GPU pixels");
+        let mut atlas_list_cpu = crate::Framebuffer::new(width, height, clear)
+            .expect("create bilinear display-list CPU reference");
+        crate::texture::draw_texture_region_clipped(
+            &mut atlas_list_cpu,
+            &atlas,
+            atlas_source,
+            atlas_destination,
+            crate::texture::TextureFilter::Bilinear,
+            atlas_clip,
+        );
+        let atlas_list_cpu_rgba: Vec<u8> = atlas_list_cpu
+            .pixels()
+            .iter()
+            .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
+            .collect();
+        assert_bilinear_rgba_matches_cpu(
+            &atlas_list_gpu_pixels,
+            &atlas_list_cpu_rgba,
+            "display-list bilinear atlas region",
+        );
+
+        // Exercise nine-slice patches through display-list batching. Distinct
+        // neighboring atlas texels expose source-boundary bleed while scaling
+        // and clipping exercise the interpolated UV bounds.
+        let nine_slice_pixels: Vec<_> = (0..4)
+            .flat_map(|y| {
+                (0..6).map(move |x| match (x, y) {
+                    (0, _) => crate::Color::rgb(5, 15, 235),
+                    (5, _) => crate::Color::rgb(241, 11, 201),
+                    (_, 0) => crate::Color::rgb(11, 201, 219),
+                    (_, 3) => crate::Color::rgb(241, 221, 7),
+                    _ => crate::Color::rgb(
+                        30 + x as u8 * 35,
+                        20 + y as u8 * 70,
+                        40 + (x as u8 + y as u8) * 20,
+                    ),
+                })
+            })
+            .collect();
+        let nine_slice_texture = Arc::new(
+            crate::Texture::new(6, 4, nine_slice_pixels)
+                .expect("create bilinear nine-slice atlas fixture"),
+        );
+        let nine_slice_source = crate::Rect::new(1, 1, 4, 2);
+        let nine_slice_destination = crate::Rect::new(0, 0, 7, 3);
+        let nine_slice_margins = crate::NineSliceMargins::new(1, 0, 1, 0);
+        let nine_slice_clip = crate::Rect::new(1, 0, 5, 3);
+        let mut nine_slice_list = crate::DisplayList::new();
+        nine_slice_list.push_clip(nine_slice_clip);
+        assert!(nine_slice_list.draw_nine_slice_texture(
+            Arc::clone(&nine_slice_texture),
+            nine_slice_source,
+            nine_slice_destination,
+            nine_slice_margins,
+            crate::texture::TextureFilter::Bilinear,
+        ));
+        let mut nine_slice_gpu = GpuOffscreenTarget::new_with_antialiasing(
+            &context,
+            width,
+            height,
+            GpuAntialiasingMode::CpuCoverage,
+        )
+        .expect("create bilinear nine-slice GPU target");
+        nine_slice_gpu
+            .render_display_list(&nine_slice_list)
+            .expect("render bilinear nine-slice display list");
+        let nine_slice_gpu_pixels = nine_slice_gpu
+            .read_pixels()
+            .expect("read bilinear nine-slice GPU pixels");
+        let mut nine_slice_cpu = crate::Framebuffer::new(width, height, clear)
+            .expect("create bilinear nine-slice CPU reference");
+        crate::draw_texture_nine_slice_clipped(
+            &mut nine_slice_cpu,
+            &nine_slice_texture,
+            nine_slice_source,
+            nine_slice_destination,
+            nine_slice_margins,
+            crate::texture::TextureFilter::Bilinear,
+            nine_slice_clip,
+        );
+        let nine_slice_cpu_rgba: Vec<u8> = nine_slice_cpu
+            .pixels()
+            .iter()
+            .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
+            .collect();
+        assert_bilinear_rgba_matches_cpu(
+            &nine_slice_gpu_pixels,
+            &nine_slice_cpu_rgba,
+            "display-list bilinear nine-slice atlas",
+        );
     }
 
     #[test]
