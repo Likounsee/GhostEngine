@@ -281,6 +281,8 @@ pub(crate) struct GpuTextureDraw {
     pub(crate) texture: Arc<crate::Texture>,
     pub(crate) source: [f32; 4],
     pub(crate) destination: GpuRect,
+    pub(crate) flip_x: bool,
+    pub(crate) flip_y: bool,
     pub(crate) filter: crate::texture::TextureFilter,
 }
 
@@ -1989,10 +1991,12 @@ struct VertexOutput {
                     return Err(GpuRenderError::InvalidRectangle);
                 }
                 self.ensure_texture_cached(&draw.texture)?;
-                let u0 = (source_x + 0.5).min(source_right - 0.5) / draw.texture.width() as f32;
-                let v0 = (source_y + 0.5).min(source_bottom - 0.5) / draw.texture.height() as f32;
-                let u1 = (source_right - 0.5).max(source_x + 0.5) / draw.texture.width() as f32;
-                let v1 = (source_bottom - 0.5).max(source_y + 0.5) / draw.texture.height() as f32;
+                let mut u0 = (source_x + 0.5).min(source_right - 0.5) / draw.texture.width() as f32;
+                let mut v0 = (source_y + 0.5).min(source_bottom - 0.5) / draw.texture.height() as f32;
+                let mut u1 = (source_right - 0.5).max(source_x + 0.5) / draw.texture.width() as f32;
+                let mut v1 = (source_bottom - 0.5).max(source_y + 0.5) / draw.texture.height() as f32;
+                if draw.flip_x { core::mem::swap(&mut u0, &mut u1); }
+                if draw.flip_y { core::mem::swap(&mut v0, &mut v1); }
                 let x0 = draw.destination.x;
                 let y0 = draw.destination.y;
                 let x1 = x0 + draw.destination.width;
