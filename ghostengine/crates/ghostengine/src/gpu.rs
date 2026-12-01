@@ -174,10 +174,7 @@ fn texture_sampling_edges(
 ) -> [f32; 2] {
     match filter {
         crate::texture::TextureFilter::Nearest => [source_start, source_start + source_extent],
-        crate::texture::TextureFilter::Bilinear => [
-            source_start,
-            source_start + source_extent,
-        ],
+        crate::texture::TextureFilter::Bilinear => [source_start, source_start + source_extent],
     }
 }
 
@@ -3798,11 +3795,22 @@ mod tests {
             assert_eq!(left, source_start);
             assert_eq!(right, source_start + source_extent);
             let bounds = texture_sampling_bounds(
-                source_start, 0.0, source_extent, 1.0, 16.0, 4.0,
+                source_start,
+                0.0,
+                source_extent,
+                1.0,
+                16.0,
+                4.0,
                 crate::texture::TextureFilter::Bilinear,
             );
-            assert_eq!(bounds[0], (source_start + 0.5).min(source_start + source_extent - 0.5) / 16.0);
-            assert_eq!(bounds[2], (source_start + source_extent - 0.5).max(source_start + 0.5) / 16.0);
+            assert_eq!(
+                bounds[0],
+                (source_start + 0.5).min(source_start + source_extent - 0.5) / 16.0
+            );
+            assert_eq!(
+                bounds[2],
+                (source_start + source_extent - 0.5).max(source_start + 0.5) / 16.0
+            );
         }
     }
 
@@ -4036,8 +4044,7 @@ mod tests {
             crate::Color::rgb(211, 197, 23),
             crate::Color::rgb(241, 11, 201),
         ];
-        let atlas = crate::Texture::new(4, 2, atlas_pixels)
-            .expect("create bilinear atlas fixture");
+        let atlas = crate::Texture::new(4, 2, atlas_pixels).expect("create bilinear atlas fixture");
         let atlas_source = crate::Rect::new(1, 0, 2, 2);
         let atlas_destination = crate::Rect::new(1, 1, 5, 3);
         let atlas_clip = crate::Rect::new(2, 1, 3, 3);
