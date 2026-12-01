@@ -10635,13 +10635,7 @@ mod tests {
         let previous_bounds = dirty_bounds.expect("first text run should produce pixels");
 
         let mut second = DisplayList::new();
-        second.draw_text(
-            font,
-            "שלום",
-            Point::new(4, 54),
-            18.0,
-            Color::WHITE,
-        );
+        second.draw_text(font, "שלום", Point::new(4, 54), 18.0, Color::WHITE);
         super::gpu_append_cpu_rasterized_text_run(
             &second.commands,
             96,
@@ -10667,7 +10661,10 @@ mod tests {
         }
         let current_bounds = dirty_bounds.expect("second text run should produce pixels");
         assert_ne!(previous_bounds, current_bounds);
-        assert!(layer.pixels().iter().any(|pixel| *pixel != Color::TRANSPARENT));
+        assert!(layer
+            .pixels()
+            .iter()
+            .any(|pixel| *pixel != Color::TRANSPARENT));
     }
 
     #[cfg(feature = "gpu-wgpu")]
