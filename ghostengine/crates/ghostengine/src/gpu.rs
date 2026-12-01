@@ -3199,8 +3199,14 @@ mod tests {
     use super::{
         gpu_device_limits, next_gpu_buffer_capacity, select_msaa_sample_count,
         validate_display_list_batches,
-        viewport_uniform_bytes, GpuColor, GpuDisplayListBatch, GpuRect,
+        viewport_uniform_bytes, GpuColor, GpuDisplayListBatch, GpuFrameStats, GpuRect,
     };
+
+    #[test]
+    fn gpu_frame_stats_default_retained_text_workspace_to_zero() {
+        let stats = GpuFrameStats::default();
+        assert_eq!(stats.cpu_text_workspace_bytes, 0);
+    }
 
     #[test]
     fn gpu_buffer_growth_is_geometric_bounded_and_never_shrinks() {
