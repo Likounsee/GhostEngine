@@ -5239,6 +5239,51 @@ fn gpu_append_texture_draw(
 
  
 #[cfg(feature = "gpu-wgpu")]
+fn gpu_crop_text_layer(
+    layer: &Framebuffer,
+) -> Result<Option<(u32, u32, Texture)>, crate::gpu::GpuRenderError> {
+    let width = layer.width();
+    let height = layer.height();
+    let mut bounds = None::<(u32, u32, u32, u32)>;
+    for (index, pixel) in layer.pixels().iter().enumerate() {
+        if pixel.a == 0 { continue; }
+        let x = (index % width as usize) as u32;
+        let y = (index / width as usize) as u32;
+        bounds = Some(match bounds {
+            Some((left, top, right, bottom)) => (
+                left.min(x), top.min(y), right.max(x + 1), bottom.max(y + 1),
+            ),
+            None => (x, y, x + 1, y + 1),
+        });
+    }
+    let Some((left, top, right, bottom)) = bounds else {
+        return Ok(None);
+    };
+    let cropped_width = right - left;
+    let cropped_height = bottom - top;
+    let pixel_count = (cropped_width as usize)
+        .checked_mul(cropped_height as usize)
+        .ok_or(crate::gpu::GpuRenderError::AllocationFailed { requested_bytes: usize::MAX })?;
+    let mut pixels = Vec::new();
+    pixels.try_reserve_exact(pixel_count).map_err(|_| {
+        crate::gpu::GpuRenderError::AllocationFailed {
+            requested_bytes: pixel_count.saturating_mul(core::mem::size_of::<Color>()),
+        }
+    })?;
+    let source_width = width as usize;
+    for y in top..bottom {
+        let start = (y as usize) * source_width + left as usize;
+        let end = start + cropped_width as usize;
+        pixels.extend_from_slice(&layer.pixels()[start..end]);
+    }
+    let texture = Texture::try_from_pixels(cropped_width, cropped_height, &pixels)
+        .map_err(|_| crate::gpu::GpuRenderError::AllocationFailed {
+            requested_bytes: pixel_count.saturating_mul(core::mem::size_of::<Color>()),
+        })?;
+    Ok(Some((left, top, texture)))
+}
+
+#[cfg(feature = "gpu-wgpu")]
 fn gpu_append_cpu_rasterized_text(
     command: &Command,
     width: u32,
@@ -5265,42 +5310,12 @@ fn gpu_append_cpu_rasterized_text(
     // Keep only the glyph pixels' bounding rectangle. This avoids uploading a
     // full-target transparent texture for ordinary text while preserving the
     // exact CPU shaping, hinting, transform and clipping implementation.
-    let mut bounds = None::<(u32, u32, u32, u32)>;
-    for (index, pixel) in layer.pixels().iter().enumerate() {
-        if pixel.a == 0 { continue; }
-        let x = (index % width as usize) as u32;
-        let y = (index / width as usize) as u32;
-        bounds = Some(match bounds {
-            Some((left, top, right, bottom)) => (
-                left.min(x), top.min(y), right.max(x + 1), bottom.max(y + 1),
-            ),
-            None => (x, y, x + 1, y + 1),
-        });
-    }
-    let Some((left, top, right, bottom)) = bounds else {
+    let Some((left, top, texture)) = gpu_crop_text_layer(&layer)? else {
         return Ok(());
     };
-    let cropped_width = right - left;
-    let cropped_height = bottom - top;
-    let pixel_count = (cropped_width as usize)
-        .checked_mul(cropped_height as usize)
-        .ok_or(crate::gpu::GpuRenderError::AllocationFailed { requested_bytes: usize::MAX })?;
-    let mut pixels = Vec::new();
-    pixels.try_reserve_exact(pixel_count).map_err(|_| {
-        crate::gpu::GpuRenderError::AllocationFailed {
-            requested_bytes: pixel_count.saturating_mul(core::mem::size_of::<Color>()),
-        }
-    })?;
-    let source_width = width as usize;
-    for y in top..bottom {
-        let start = (y as usize) * source_width + left as usize;
-        let end = start + cropped_width as usize;
-        pixels.extend_from_slice(&layer.pixels()[start..end]);
-    }
-    let texture = Arc::new(Texture::try_from_pixels(cropped_width, cropped_height, &pixels)
-        .map_err(|_| crate::gpu::GpuRenderError::AllocationFailed {
-            requested_bytes: pixel_count.saturating_mul(core::mem::size_of::<Color>()),
-        })?);
+    let cropped_width = texture.width();
+    let cropped_height = texture.height();
+    let texture = Arc::new(texture);
     gpu_append_texture_draw(
         &texture,
         [0.0, 0.0, cropped_width as f32, cropped_height as f32],
@@ -10016,6 +10031,27 @@ mod tests {
         assert!((textures[0].source[3] - (2.0 / 3.0)).abs() < 0.0001);
         assert!(textures[0].flip_x);
         assert!(textures[0].flip_y);
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
+    fn gpu_text_layer_crop_preserves_glyph_bounds_and_transparent_pixels() {
+        let mut layer = Framebuffer::new(5, 4, Color::TRANSPARENT).unwrap();
+        layer.set_pixel(2, 1, Color::WHITE);
+        layer.set_pixel(3, 1, Color::RED);
+        layer.set_pixel(2, 2, Color::BLUE);
+
+        let (left, top, texture) = gpu_crop_text_layer(&layer).unwrap().unwrap();
+        assert_eq!((left, top), (2, 1));
+        assert_eq!((texture.width(), texture.height()), (2, 2));
+        assert_eq!(texture.pixels(), &[Color::WHITE, Color::RED, Color::BLUE, Color::TRANSPARENT]);
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
+    fn gpu_text_layer_crop_skips_empty_glyph_output() {
+        let layer = Framebuffer::new(3, 2, Color::TRANSPARENT).unwrap();
+        assert!(gpu_crop_text_layer(&layer).unwrap().is_none());
     }
 
     #[cfg(feature = "gpu-wgpu")]
