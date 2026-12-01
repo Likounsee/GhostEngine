@@ -952,6 +952,7 @@ pub struct GpuOffscreenTarget<'a> {
     _multisample_texture: Option<wgpu::Texture>,
     multisample_view: Option<wgpu::TextureView>,
     sample_count: u32,
+    antialiasing_mode: GpuAntialiasingMode,
     pipeline: wgpu::RenderPipeline,
     triangle_pipeline: wgpu::RenderPipeline,
     texture_pipeline: wgpu::RenderPipeline,
@@ -1620,6 +1621,7 @@ struct VertexOutput {
             _multisample_texture: multisample_texture,
             multisample_view,
             sample_count,
+            antialiasing_mode: antialiasing,
             pipeline,
             triangle_pipeline,
             texture_pipeline,
@@ -3285,6 +3287,15 @@ struct VertexOutput {
     #[must_use]
     pub const fn size(&self) -> (u32, u32) {
         (self.width, self.height)
+    }
+
+    /// Returns the antialiasing policy selected when this target was created.
+    ///
+    /// This distinguishes an explicit CPU-coverage choice from hardware that
+    /// does not support multisampling, even when both use a single sample.
+    #[must_use]
+    pub const fn antialiasing_mode(&self) -> GpuAntialiasingMode {
+        self.antialiasing_mode
     }
 
     /// Returns the active rasterization sample count (4x, 2x, or 1x).
