@@ -9470,6 +9470,8 @@ mod tests {
             &mut antialias_scratch,
             &mut None,
             &mut None,
+
+            &mut None,
             &mut super::TextureDrawScratch::default(),
             &mut super::StrokeScratch::default(),
         )
@@ -9531,6 +9533,8 @@ mod tests {
             &mut antialias_scratch,
             &mut None,
             &mut None,
+
+            &mut None,
             &mut super::TextureDrawScratch::default(),
             &mut super::StrokeScratch::default(),
         )
@@ -9588,6 +9592,8 @@ mod tests {
             &mut antialias_scratch,
             &mut None,
             &mut None,
+
+            &mut None,
             &mut super::TextureDrawScratch::default(),
             &mut super::StrokeScratch::default(),
         )
@@ -9644,6 +9650,8 @@ mod tests {
             &mut tessellation_scratch,
             &mut antialias_scratch,
             &mut None,
+            &mut None,
+
             &mut None,
             &mut super::TextureDrawScratch::default(),
             &mut super::StrokeScratch::default(),
@@ -9805,6 +9813,8 @@ mod tests {
             &mut antialias_scratch,
             &mut None,
             &mut None,
+
+            &mut None,
             &mut super::TextureDrawScratch::default(),
             &mut super::StrokeScratch::default(),
         )
@@ -9894,6 +9904,8 @@ mod tests {
             &mut antialias_scratch,
             &mut None,
             &mut None,
+
+            &mut None,
             &mut super::TextureDrawScratch::default(),
             &mut super::StrokeScratch::default(),
         )
@@ -9947,6 +9959,8 @@ mod tests {
             &mut tessellation_scratch,
             &mut antialias_scratch,
             &mut None,
+            &mut None,
+
             &mut None,
             &mut super::TextureDrawScratch::default(),
             &mut super::StrokeScratch::default(),
@@ -10009,6 +10023,8 @@ mod tests {
             &mut antialias_scratch,
             &mut None,
             &mut None,
+
+            &mut None,
             &mut super::TextureDrawScratch::default(),
             &mut super::StrokeScratch::default(),
         )
@@ -10048,6 +10064,8 @@ mod tests {
             &mut tessellation_scratch,
             &mut antialias_scratch,
             &mut None,
+            &mut None,
+
             &mut None,
             &mut super::TextureDrawScratch::default(),
             &mut super::StrokeScratch::default(),
@@ -10126,6 +10144,8 @@ mod tests {
                 &mut antialias_scratch,
                 &mut None,
                 &mut None,
+
+                &mut None,
                 &mut super::TextureDrawScratch::default(),
                 &mut super::StrokeScratch::default(),
             )
@@ -10172,6 +10192,8 @@ mod tests {
             &mut tessellation_scratch,
             &mut antialias_scratch,
             &mut None,
+            &mut None,
+
             &mut None,
             &mut super::TextureDrawScratch::default(),
             &mut super::StrokeScratch::default(),
@@ -10307,6 +10329,8 @@ mod tests {
             &mut antialias_scratch,
             &mut None,
             &mut None,
+
+            &mut None,
             &mut super::TextureDrawScratch::default(),
             &mut super::StrokeScratch::default(),
         )
@@ -10364,6 +10388,8 @@ mod tests {
             &mut tessellation_scratch,
             &mut antialias_scratch,
             &mut None,
+            &mut None,
+
             &mut None,
             &mut super::TextureDrawScratch::default(),
             &mut super::StrokeScratch::default(),
@@ -10450,6 +10476,8 @@ mod tests {
             &mut antialias_scratch,
             &mut None,
             &mut None,
+
+            &mut None,
             &mut super::TextureDrawScratch::default(),
             &mut super::StrokeScratch::default(),
         )
@@ -10483,6 +10511,8 @@ mod tests {
                 &mut tessellation_scratch,
                 &mut antialias_scratch,
                 &mut None,
+                &mut None,
+
                 &mut None,
                 &mut super::TextureDrawScratch::default(),
                 &mut super::StrokeScratch::default(),
@@ -10533,6 +10563,8 @@ mod tests {
             &mut tessellation_scratch,
             &mut antialias_scratch,
             &mut None,
+            &mut None,
+
             &mut None,
             &mut super::TextureDrawScratch::default(),
             &mut super::StrokeScratch::default(),
@@ -10600,6 +10632,8 @@ mod tests {
             &mut tessellation_scratch,
             &mut antialias_scratch,
             &mut None,
+            &mut None,
+
             &mut None,
             &mut super::TextureDrawScratch::default(),
             &mut super::StrokeScratch::default(),
@@ -10682,11 +10716,11 @@ mod tests {
         )
         .unwrap();
 
-        let layer = layer.expect("retained text framebuffer should be reused");
+        let retained_layer = layer.as_ref().expect("retained text framebuffer should be reused");
         for y in previous_bounds.y..previous_bounds.y + previous_bounds.height {
             for x in previous_bounds.x..previous_bounds.x + previous_bounds.width {
                 assert_eq!(
-                    layer.get_pixel(x, y),
+                    retained_layer.get_pixel(x, y),
                     Some(Color::TRANSPARENT),
                     "stale text pixel remained at ({x}, {y})",
                 );
@@ -10716,7 +10750,7 @@ mod tests {
             second_texture.gpu_cache_id(),
             output[2].texture.gpu_cache_id(),
         );
-        assert!(layer
+        assert!(retained_layer
             .pixels()
             .iter()
             .any(|pixel| *pixel != Color::TRANSPARENT));
@@ -10730,7 +10764,7 @@ mod tests {
         layer.set_pixel(3, 1, Color::BLUE);
         layer.set_pixel(2, 2, Color::GREEN);
 
-        let (left, top, texture) = super::gpu_crop_text_layer(&layer)
+        let (left, top, texture) = super::gpu_crop_text_layer(&layer, None)
             .unwrap()
             .expect("non-empty glyph layer should produce a cropped texture");
 
