@@ -3391,6 +3391,52 @@ mod tests {
     }
 
     #[test]
+    fn glyph_cache_lru_index_tracks_hits_insertions_evictions_and_clear() {
+        use super::{CachedGlyph, GlyphCache};
+        use std::sync::Arc;
+
+        let mut cache = GlyphCache::<u8>::with_budget(8);
+        let glyph = || {
+            Arc::new(CachedGlyph {
+                xmin: 0,
+                ymin: 0,
+                width: 2,
+                height: 2,
+                advance_width: 2.0,
+                bitmap: Arc::from([255_u8; 4]),
+            })
+        };
+
+        cache.insert(1, glyph());
+        cache.insert(2, glyph());
+        cache.insert(3, glyph());
+        assert_eq!(cache.lru_order.len(), cache.entries.len());
+        assert_eq!(cache.get(&1).is_some(), true);
+        assert_eq!(cache.lru_order.last_key_value().map(|(_, key)| *key), Some(1));
+
+        cache.insert(4, glyph());
+        assert!(!cache.entries.contains_key(&2));
+        assert_eq!(cache.lru_order.len(), cache.entries.len());
+        for (timestamp, key) in &cache.lru_order {
+            assert_eq!(cache.entries.get(key).map(|entry| entry.last_used), Some(*timestamp));
+        }
+
+        cache.set_budget(0);
+        assert!(cache.entries.is_empty());
+        assert!(cache.lru_order.is_empty());
+        cache.insert(5, glyph());
+        assert!(cache.entries.is_empty());
+        assert!(cache.lru_order.is_empty());
+
+        cache.set_budget(8);
+        cache.insert(6, glyph());
+        cache.clear();
+        assert!(cache.entries.is_empty());
+        assert!(cache.lru_order.is_empty());
+        assert_eq!(cache.used_bytes, 0);
+    }
+
+    #[test]
     fn glyph_cache_clock_rebases_without_changing_lru_eviction_order() {
         use super::{CachedGlyph, GlyphCache};
         use std::sync::Arc;
