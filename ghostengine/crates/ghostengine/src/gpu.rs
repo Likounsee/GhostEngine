@@ -2932,24 +2932,37 @@ struct VertexOutput {
         let bottom_t = ((destination.y + destination.height - mapping_destination.y)
             / mapping_destination.height)
             .clamp(0.0, 1.0);
-        let nearest_bias_x = if filter == crate::texture::TextureFilter::Nearest {
-            1.0e-6 / texture_width
-        } else {
-            0.0
-        };
-        let nearest_bias_y = if filter == crate::texture::TextureFilter::Nearest {
-            1.0e-6 / texture_height
-        } else {
-            0.0
-        };
-        // The CPU nearest sampler evaluates source coordinates at destination
-        // pixel centers. GPU fragment centers already provide that half-pixel
-        // offset, so preserve the original edge interpolation and only nudge
-        // exact texel-boundary ties toward the positive source coordinate.
-        let u0 = source_u0 + (source_u1 - source_u0) * left_t + nearest_bias_x;
-        let u1 = source_u0 + (source_u1 - source_u0) * right_t + nearest_bias_x;
-        let v0 = source_v0 + (source_v1 - source_v0) * top_t + nearest_bias_y;
-        let v1 = source_v0 + (source_v1 - source_v0) * bottom_t + nearest_bias_y;
+        let (nearest_offset_x, nearest_offset_y, nearest_bias_x, nearest_bias_y) =
+            if filter == crate::texture::TextureFilter::Nearest {
+                (
+                    -0.5 * source_width / mapping_destination.width,
+                    -0.5 * source_height / mapping_destination.height,
+                    1.0e-6 / texture_width,
+                    1.0e-6 / texture_height,
+                )
+            } else {
+                (0.0, 0.0, 0.0, 0.0)
+            };
+        // Region sampling follows the CPU region renderer's integer mapping:
+        // floor(destination_offset * source_extent / destination_extent).
+        // GPU fragments are evaluated at pixel centers, so shift the UV edges
+        // by half a destination pixel to reproduce that mapping exactly.
+        let u0 = source_u0
+            + (source_u1 - source_u0) * left_t
+            + nearest_offset_x / texture_width
+            + nearest_bias_x;
+        let u1 = source_u0
+            + (source_u1 - source_u0) * right_t
+            + nearest_offset_x / texture_width
+            + nearest_bias_x;
+        let v0 = source_v0
+            + (source_v1 - source_v0) * top_t
+            + nearest_offset_y / texture_height
+            + nearest_bias_y;
+        let v1 = source_v0
+            + (source_v1 - source_v0) * bottom_t
+            + nearest_offset_y / texture_height
+            + nearest_bias_y;
         let x0 = destination.x;
         let y0 = destination.y;
         let x1 = destination.x + destination.width;
@@ -4101,9 +4114,10 @@ mod tests {
 
         let mut scaled_cpu_target = crate::Framebuffer::new(width, height, clear)
             .expect("create scaled CPU texture reference framebuffer");
-        crate::texture::draw_texture_clipped(
+        crate::texture::draw_texture_region_clipped(
             &mut scaled_cpu_target,
             &texture,
+            crate::Rect::new(0, 0, texture.width(), texture.height()),
             scaled_destination,
             crate::texture::TextureFilter::Nearest,
             scaled_clip,
