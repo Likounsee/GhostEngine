@@ -825,9 +825,8 @@ fn display_list_cpu_workspace_bytes(
     texture_scratch: &crate::texture::TextureDrawScratch,
     stroke_scratch: &crate::stroke::StrokeScratch,
 ) -> usize {
-    let retained_texture_bytes = retained_text_texture.map_or(0, |texture| {
-        texture.allocated_bytes()
-    });
+    let retained_texture_bytes =
+        retained_text_texture.map_or(0, |texture| texture.allocated_bytes());
     layer
         .map_or(0, crate::Framebuffer::allocated_bytes)
         .saturating_add(retained_texture_bytes)
@@ -849,9 +848,9 @@ fn trim_display_list_cpu_workspace(
         stroke_scratch,
     );
     let mut remaining_budget = budget_bytes;
-    let retained_texture_bytes = retained_text_texture.as_ref().map_or(0, |texture| {
-        texture.allocated_bytes()
-    });
+    let retained_texture_bytes = retained_text_texture
+        .as_ref()
+        .map_or(0, |texture| texture.allocated_bytes());
     if retained_texture_bytes > remaining_budget {
         *retained_text_texture = None;
     } else {
