@@ -3760,13 +3760,13 @@ mod tests {
     };
 
     fn assert_bilinear_rgba_matches_cpu(gpu: &[u8], cpu: &[u8], context: &str) {
-        assert_eq!(gpu.len(), cpu.len(), "{context}: readback dimensions differ");
+        assert_eq!(
+            gpu.len(),
+            cpu.len(),
+            "{context}: readback dimensions differ"
+        );
         assert_eq!(gpu.len() % 4, 0, "{context}: RGBA data is incomplete");
-        for (pixel_index, (gpu, cpu)) in gpu
-            .chunks_exact(4)
-            .zip(cpu.chunks_exact(4))
-            .enumerate()
-        {
+        for (pixel_index, (gpu, cpu)) in gpu.chunks_exact(4).zip(cpu.chunks_exact(4)).enumerate() {
             for channel in 0..3 {
                 let difference = gpu[channel].abs_diff(cpu[channel]);
                 assert!(
