@@ -2444,6 +2444,7 @@ impl DisplayList {
                             target_bounds,
                             textures,
                             text_layer,
+                            text_layer_dirty_bounds,
                             text_texture_scratch,
                             text_stroke_scratch,
                         )?;
@@ -5310,6 +5311,7 @@ fn gpu_append_cpu_rasterized_text_run(
     target_bounds: Rect,
     output: &mut Vec<crate::gpu::GpuTextureDraw>,
     reusable_layer: &mut Option<Framebuffer>,
+    reusable_layer_dirty_bounds: &mut Option<Rect>,
     texture_scratch: &mut TextureDrawScratch,
     stroke_scratch: &mut StrokeScratch,
 ) -> Result<(), crate::gpu::GpuRenderError> {
@@ -5325,8 +5327,12 @@ fn gpu_append_cpu_rasterized_text_run(
                         .saturating_mul(height as usize)
                         .saturating_mul(core::mem::size_of::<Color>()),
                 })?;
-        } else {
-            layer.clear(Color::TRANSPARENT);
+            *reusable_layer_dirty_bounds = None;
+        } else if let Some(previous_bounds) = reusable_layer_dirty_bounds.take() {
+            // Only pixels touched by the previous text run can contain stale
+            // glyph data. Clearing that rectangle avoids a full-target fill
+            // for small UI labels while preserving transparent compositing.
+            layer.fill_rect(previous_bounds, Color::TRANSPARENT);
         }
     } else {
         *reusable_layer = Some(Framebuffer::new(width, height, Color::TRANSPARENT).map_err(
@@ -5338,6 +5344,7 @@ fn gpu_append_cpu_rasterized_text_run(
                 }
             },
         )?);
+        *reusable_layer_dirty_bounds = None;
     }
     let layer = reusable_layer
         .as_mut()
@@ -5350,6 +5357,7 @@ fn gpu_append_cpu_rasterized_text_run(
     // full-target transparent texture for ordinary text while preserving the
     // exact CPU shaping, hinting, transform and clipping implementation.
     let Some((left, top, texture)) = gpu_crop_text_layer(&layer)? else {
+        *reusable_layer_dirty_bounds = None;
         return Ok(());
     };
     let cropped_width = texture.width();
@@ -5370,7 +5378,9 @@ fn gpu_append_cpu_rasterized_text_run(
         target_bounds,
         target_bounds,
         output,
-    )
+    )?;
+    *reusable_layer_dirty_bounds = Some(Rect::new(left, top, cropped_width, cropped_height));
+    Ok(())
 }
 
 #[cfg(feature = "gpu-wgpu")]
