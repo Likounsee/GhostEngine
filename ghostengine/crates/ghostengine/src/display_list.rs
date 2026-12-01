@@ -10596,6 +10596,82 @@ mod tests {
 
     #[cfg(feature = "gpu-wgpu")]
     #[test]
+    fn retained_text_layer_clears_only_the_previous_glyph_bounds() {
+        use std::sync::Arc;
+
+        let font = Arc::new(
+            super::FontFace::from_bytes(include_bytes!(
+                "../tests/fixtures/NotoSansHebrew[wdth,wght].ttf"
+            ))
+            .unwrap(),
+        );
+        let target_bounds = Rect::new(0, 0, 96, 64);
+        let mut layer = None;
+        let mut dirty_bounds = None;
+        let mut output = Vec::new();
+        let mut texture_scratch = super::TextureDrawScratch::default();
+        let mut stroke_scratch = super::StrokeScratch::default();
+
+        let mut first = DisplayList::new();
+        first.draw_text(
+            Arc::clone(&font),
+            "שלום",
+            Point::new(4, 22),
+            18.0,
+            Color::WHITE,
+        );
+        super::gpu_append_cpu_rasterized_text_run(
+            &first.commands,
+            96,
+            64,
+            target_bounds,
+            &mut output,
+            &mut layer,
+            &mut dirty_bounds,
+            &mut texture_scratch,
+            &mut stroke_scratch,
+        )
+        .unwrap();
+        let previous_bounds = dirty_bounds.expect("first text run should produce pixels");
+
+        let mut second = DisplayList::new();
+        second.draw_text(
+            font,
+            "שלום",
+            Point::new(4, 54),
+            18.0,
+            Color::WHITE,
+        );
+        super::gpu_append_cpu_rasterized_text_run(
+            &second.commands,
+            96,
+            64,
+            target_bounds,
+            &mut output,
+            &mut layer,
+            &mut dirty_bounds,
+            &mut texture_scratch,
+            &mut stroke_scratch,
+        )
+        .unwrap();
+
+        let layer = layer.expect("retained text framebuffer should be reused");
+        for y in previous_bounds.y..previous_bounds.y + previous_bounds.height {
+            for x in previous_bounds.x..previous_bounds.x + previous_bounds.width {
+                assert_eq!(
+                    layer.get_pixel(x, y),
+                    Some(Color::TRANSPARENT),
+                    "stale text pixel remained at ({x}, {y})",
+                );
+            }
+        }
+        let current_bounds = dirty_bounds.expect("second text run should produce pixels");
+        assert_ne!(previous_bounds, current_bounds);
+        assert!(layer.pixels().iter().any(|pixel| *pixel != Color::TRANSPARENT));
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
     fn cropped_text_layer_preserves_glyph_bounds_and_pixels() {
         let mut layer = Framebuffer::new(6, 4, Color::TRANSPARENT).unwrap();
         layer.set_pixel(2, 1, Color::RED);
