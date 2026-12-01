@@ -2902,10 +2902,11 @@ struct VertexOutput {
             crate::texture::TextureFilter::Bilinear => &cached.linear_bind_group,
         };
 
-        // Keep the CPU and GPU sampling conventions aligned. Nearest UVs
-        // interpolate across the source region's exact edges, so fragment
-        // centers reproduce the CPU renderer's pixel-center sampling rule.
-        // Bilinear UVs remain clamped to source texel centers to isolate atlases.
+        // Keep the CPU and GPU sampling conventions aligned. The CPU nearest
+        // sampler selects floor(destination_offset * source_extent / destination_extent),
+        // while the GPU evaluates UVs at fragment centers. Shift the UV edges by
+        // half a destination pixel so those fragment centers land on the same
+        // source-space coordinates. Bilinear UVs retain their texel-center clamp.
         let texture_width = texture.width() as f32;
         let texture_height = texture.height() as f32;
         let [source_u0, source_u1] = texture_sampling_edges(
@@ -2932,23 +2933,21 @@ struct VertexOutput {
         let bottom_t = ((destination.y + destination.height - mapping_destination.y)
             / mapping_destination.height)
             .clamp(0.0, 1.0);
-        let nearest_bias_x = if filter == crate::texture::TextureFilter::Nearest {
-            1.0e-6 / texture_width
-        } else {
-            0.0
-        };
-        let nearest_bias_y = if filter == crate::texture::TextureFilter::Nearest {
-            1.0e-6 / texture_height
-        } else {
-            0.0
-        };
-        // The CPU nearest sampler uses floor(), so exact texel-boundary ties
-        // select the texel on the positive side. Nudge GPU UVs by a tiny amount
-        // to make the hardware sampler follow the same tie-breaking rule.
-        let u0 = source_u0 + (source_u1 - source_u0) * left_t + nearest_bias_x;
-        let u1 = source_u0 + (source_u1 - source_u0) * right_t + nearest_bias_x;
-        let v0 = source_v0 + (source_v1 - source_v0) * top_t + nearest_bias_y;
-        let v1 = source_v0 + (source_v1 - source_v0) * bottom_t + nearest_bias_y;
+        let (nearest_offset_x, nearest_offset_y, nearest_bias_x, nearest_bias_y) =
+            if filter == crate::texture::TextureFilter::Nearest {
+                (
+                    -0.5 * source_width / mapping_destination.width,
+                    -0.5 * source_height / mapping_destination.height,
+                    1.0e-6 / texture_width,
+                    1.0e-6 / texture_height,
+                )
+            } else {
+                (0.0, 0.0, 0.0, 0.0)
+            };
+        let u0 = source_u0 + (source_u1 - source_u0) * left_t + nearest_offset_x / texture_width + nearest_bias_x;
+        let u1 = source_u0 + (source_u1 - source_u0) * right_t + nearest_offset_x / texture_width + nearest_bias_x;
+        let v0 = source_v0 + (source_v1 - source_v0) * top_t + nearest_offset_y / texture_height + nearest_bias_y;
+        let v1 = source_v0 + (source_v1 - source_v0) * bottom_t + nearest_offset_y / texture_height + nearest_bias_y;
         let x0 = destination.x;
         let y0 = destination.y;
         let x1 = destination.x + destination.width;
