@@ -1723,6 +1723,10 @@ struct VertexOutput {
         });
         self.display_list_rectangles = rectangles;
         self.display_list_triangles = triangles;
+        // The target's retained text texture owns the reusable CPU copy. Do
+        // not keep an additional Arc alive through the per-frame draw stream;
+        // its capacity remains reusable after clearing the elements.
+        textures.clear();
         self.display_list_textures = textures;
         self.display_list_gradients = gradients;
         self.display_list_batches = batches;
