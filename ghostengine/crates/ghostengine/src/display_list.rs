@@ -6439,12 +6439,14 @@ mod tests {
         );
 
         assert_eq!(regular_stats, borrowed_stats);
-        for (x, y) in [(0, 0), (1, 1), (3, 2), (6, 4), (7, 7)] {
-            assert_eq!(
-                regular_target.get_pixel(x, y),
-                borrowed_target.get_pixel(x, y),
-                "borrowed replay differs at ({x}, {y})",
-            );
+        for y in 0..8 {
+            for x in 0..8 {
+                assert_eq!(
+                    regular_target.get_pixel(x, y),
+                    borrowed_target.get_pixel(x, y),
+                    "borrowed replay differs at ({x}, {y})",
+                );
+            }
         }
     }
 
