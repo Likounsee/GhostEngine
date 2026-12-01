@@ -4151,7 +4151,7 @@ fn gpu_native_collinear_stroke_capsule_basis(
     if !radius.is_finite() || radius <= 0.0 {
         return None;
     }
-    let (start, end) = gpu_collinear_stroke_endpoints(points)?;
+    let (start, end) = gpu_collinear_stroke_endpoints(points, false)?;
     let dx = end.x - start.x;
     let dy = end.y - start.y;
     let length_squared = dx.mul_add(dx, dy * dy);
@@ -4283,7 +4283,7 @@ fn gpu_native_collinear_stroke_quad(
     radius: f32,
     cap: StrokeCap,
 ) -> Option<[crate::Vector; 4]> {
-    let (start, end) = gpu_collinear_stroke_endpoints(points)?;
+    let (start, end) = gpu_collinear_stroke_endpoints(points, cap == StrokeCap::Butt)?;
     let dx = end.x - start.x;
     let dy = end.y - start.y;
     let length_squared = dx.mul_add(dx, dy * dy);
@@ -4322,10 +4322,13 @@ fn gpu_native_collinear_stroke_quad(
 /// Returns the extreme endpoints of a connected collinear polyline.
 ///
 /// Projecting every point onto the first non-degenerate segment handles
-/// intermediate points, reversals and duplicate vertices without allocating.
+/// intermediate points and duplicate vertices without allocating. Retracing is
+/// permitted only for butt caps: square and round caps belong at the actual path
+/// endpoints, not at an intermediate reversal.
 #[cfg(feature = "gpu-wgpu")]
 fn gpu_collinear_stroke_endpoints(
     points: &[crate::Vector],
+    allow_reversals: bool,
 ) -> Option<(crate::Vector, crate::Vector)> {
     let origin = *points.first()?;
     if !origin.x.is_finite() || !origin.y.is_finite() {
@@ -4351,15 +4354,21 @@ fn gpu_collinear_stroke_endpoints(
     let (unit_x, unit_y) = direction?;
     let mut minimum = 0.0_f32;
     let mut maximum = 0.0_f32;
+    let mut previous_projection = 0.0_f32;
     for point in points.iter().copied() {
         let dx = point.x - origin.x;
         let dy = point.y - origin.y;
         let projection = dx.mul_add(unit_x, dy * unit_y);
         let cross = dx.mul_add(unit_y, -dy * unit_x);
         let tolerance = 1.0e-4 * (1.0 + projection.abs());
-        if !projection.is_finite() || !cross.is_finite() || cross.abs() > tolerance {
+        if !projection.is_finite()
+            || !cross.is_finite()
+            || cross.abs() > tolerance
+            || (!allow_reversals && projection + tolerance < previous_projection)
+        {
             return None;
         }
+        previous_projection = previous_projection.max(projection);
         minimum = minimum.min(projection);
         maximum = maximum.max(projection);
     }
@@ -8469,6 +8478,26 @@ mod tests {
             });
         assert!((x_bounds.0 - 2.0).abs() < 0.0001);
         assert!((x_bounds.1 - 8.0).abs() < 0.0001);
+
+        for cap in [super::StrokeCap::Square, super::StrokeCap::Round] {
+            let mut capped_triangles = Vec::new();
+            let handled = super::gpu_append_native_stroke(
+                &reversal_geometry,
+                StrokeStyle::new(2.0).with_cap(cap),
+                Color::WHITE,
+                false,
+                Rect::new(0, 0, 16, 16),
+                16,
+                16,
+                &mut capped_triangles,
+            )
+            .unwrap();
+            assert!(
+                !handled,
+                "{cap:?} caps must retain coverage fallback when the path reverses"
+            );
+            assert!(capped_triangles.is_empty());
+        }
 
         let mut sharp = Path::new();
         sharp
