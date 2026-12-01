@@ -562,6 +562,7 @@ impl TextureLru {
         Some(texture_id)
     }
 
+    #[cfg(test)]
     fn remove(&mut self, texture_id: u64) -> bool {
         let Some(timestamp) = self.timestamps.remove(&texture_id) else {
             return false;
@@ -2800,7 +2801,7 @@ struct VertexOutput {
     pub fn set_texture_cache_budget_bytes(&mut self, budget_bytes: u64) {
         self.texture_cache_budget_bytes = budget_bytes;
         while self.texture_cache_bytes > budget_bytes {
-            let Some(evicted_id) = self.texture_cache_lru.pop_front() else {
+            let Some(evicted_id) = self.texture_cache_lru.pop_oldest() else {
                 break;
             };
             if let Some(evicted) = self.texture_cache.remove(&evicted_id) {
