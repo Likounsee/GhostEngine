@@ -2732,7 +2732,7 @@ impl DisplayList {
                         )?;
                     }
                 }
-                _ => return Err(crate::gpu::GpuRenderError::UnsupportedDisplayListCommand),
+
             }
 
             gpu_record_display_list_batch(
