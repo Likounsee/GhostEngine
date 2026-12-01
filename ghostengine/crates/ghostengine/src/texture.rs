@@ -213,6 +213,16 @@ impl Texture {
         &self.pixels
     }
 
+    /// Returns logical bytes held by the immutable pixel allocation.
+    ///
+    /// Allocator metadata and process-wide resident memory are not included.
+    #[cfg(feature = "gpu-wgpu")]
+    pub(crate) fn allocated_bytes(&self) -> usize {
+        self.pixels
+            .capacity()
+            .saturating_mul(core::mem::size_of::<Color>())
+    }
+
     #[must_use]
     pub fn get_pixel(&self, x: u32, y: u32) -> Option<Color> {
         if x >= self.width || y >= self.height {
