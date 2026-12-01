@@ -3966,6 +3966,31 @@ mod gpu_render_error_display_tests {
 }
 
 #[cfg(test)]
+mod display_list_staging_release_tests {
+    use super::release_vec_capacity;
+
+    #[test]
+    fn releasing_staging_returns_capacity_and_keeps_vector_empty() {
+        let mut values = Vec::with_capacity(64);
+        values.extend([1_u32, 2, 3]);
+        let expected = values.capacity() * core::mem::size_of::<u32>();
+
+        let released = release_vec_capacity(&mut values);
+
+        assert_eq!(released, expected);
+        assert!(values.is_empty());
+        assert_eq!(values.capacity(), 0);
+    }
+
+    #[test]
+    fn releasing_empty_staging_is_idempotent() {
+        let mut values = Vec::<u8>::new();
+        assert_eq!(release_vec_capacity(&mut values), 0);
+        assert_eq!(release_vec_capacity(&mut values), 0);
+    }
+}
+
+#[cfg(test)]
 mod display_list_workspace_tests {
     use super::{display_list_cpu_workspace_bytes, trim_display_list_cpu_workspace};
     use crate::{stroke::StrokeScratch, texture::TextureDrawScratch, Color, Framebuffer};
