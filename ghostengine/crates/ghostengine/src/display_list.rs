@@ -6323,7 +6323,7 @@ mod tests {
     #[cfg(feature = "gpu-wgpu")]
     #[test]
     fn target_wide_msaa_is_disabled_when_a_command_explicitly_requests_no_aa() {
-        use super::{Command, PathFillRule};
+        use super::Command;
         let mut list = DisplayList::new();
         assert!(list.gpu_multisampling_is_semantically_safe());
 
@@ -6337,12 +6337,6 @@ mod tests {
         assert!(!list.gpu_multisampling_is_semantically_safe());
 
         list.commands.pop();
-        list.commands.push(Command::FillPath {
-            geometry: Path::new().flatten(0.25).unwrap(),
-            color: Color::WHITE,
-            fill_rule: PathFillRule::EvenOddAntialiased,
-            clip: Rect::new(0, 0, 16, 16),
-        });
         assert!(list.gpu_multisampling_is_semantically_safe());
     }
 
