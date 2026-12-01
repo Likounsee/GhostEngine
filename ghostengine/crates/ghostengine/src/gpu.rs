@@ -174,14 +174,36 @@ fn texture_sampling_edges(
 ) -> [f32; 2] {
     match filter {
         crate::texture::TextureFilter::Nearest => [source_start, source_start + source_extent],
-        crate::texture::TextureFilter::Bilinear => {
-            let source_end = source_start + source_extent;
-            [
-                (source_start + 0.5).min(source_end - 0.5),
-                (source_end - 0.5).max(source_start + 0.5),
-            ]
-        }
+        crate::texture::TextureFilter::Bilinear => [
+            source_start,
+            source_start + source_extent,
+        ],
     }
+}
+
+/// Returns normalized UV clamp bounds for bilinear sampling. Nearest sampling
+/// deliberately uses the full texture bounds so its sampling rule is unchanged.
+#[inline]
+fn texture_sampling_bounds(
+    source_x: f32,
+    source_y: f32,
+    source_width: f32,
+    source_height: f32,
+    texture_width: f32,
+    texture_height: f32,
+    filter: crate::texture::TextureFilter,
+) -> [f32; 4] {
+    if filter == crate::texture::TextureFilter::Nearest {
+        return [0.0, 0.0, 1.0, 1.0];
+    }
+    let source_right = source_x + source_width;
+    let source_bottom = source_y + source_height;
+    [
+        (source_x + 0.5).min(source_right - 0.5) / texture_width,
+        (source_y + 0.5).min(source_bottom - 0.5) / texture_height,
+        (source_right - 0.5).max(source_x + 0.5) / texture_width,
+        (source_bottom - 0.5).max(source_y + 0.5) / texture_height,
+    ]
 }
 
 impl GpuRect {
@@ -1460,8 +1482,16 @@ struct Params { viewport: vec2<f32>, _padding: vec2<f32>, };
 @group(0) @binding(0) var<uniform> params: Params;
 @group(1) @binding(0) var source_texture: texture_2d<f32>;
 @group(1) @binding(1) var source_sampler: sampler;
-struct VertexInput { @location(0) position: vec2<f32>, @location(1) uv: vec2<f32>, };
-struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: vec2<f32>, };
+struct VertexInput {
+    @location(0) position: vec2<f32>,
+    @location(1) uv: vec2<f32>,
+    @location(2) uv_bounds: vec4<f32>,
+};
+struct VertexOutput {
+    @builtin(position) position: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+    @location(1) uv_bounds: vec4<f32>,
+};
 @vertex fn vs_main(input: VertexInput) -> VertexOutput {
     let clip = vec2<f32>(
         (input.position.x / params.viewport.x) * 2.0 - 1.0,
@@ -1470,10 +1500,12 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
     var output: VertexOutput;
     output.position = vec4<f32>(clip, 0.0, 1.0);
     output.uv = input.uv;
+    output.uv_bounds = input.uv_bounds;
     return output;
 }
 @fragment fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
-    return textureSample(source_texture, source_sampler, input.uv);
+    let clamped_uv = clamp(input.uv, input.uv_bounds.xy, input.uv_bounds.zw);
+    return textureSample(source_texture, source_sampler, clamped_uv);
 }
 "#.into()),
         });
@@ -1484,7 +1516,7 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
                 push_constant_ranges: &[],
             },
         );
-        let texture_attributes = wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2];
+        let texture_attributes = wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Float32x4];
         let texture_pipeline = context._device.create_render_pipeline(
             &wgpu::RenderPipelineDescriptor {
                 label: Some("GhostEngine textured quad pipeline"),
@@ -1494,7 +1526,7 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, @location(0) uv: v
                     entry_point: Some("vs_main"),
                     compilation_options: wgpu::PipelineCompilationOptions::default(),
                     buffers: &[wgpu::VertexBufferLayout {
-                        array_stride: 16,
+                        array_stride: 32,
                         step_mode: wgpu::VertexStepMode::Vertex,
                         attributes: &texture_attributes,
                     }],
@@ -1706,7 +1738,7 @@ struct VertexOutput {
 
         let texture_vertex_buffer = context._device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("GhostEngine textured quad vertices"),
-            size: 9 * 96,
+            size: 9 * 192,
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -1745,8 +1777,8 @@ struct VertexOutput {
             gradient_lookup_used_bytes: 0,
             texture_bind_group_layout,
             texture_vertex_buffer,
-            texture_vertex_capacity: 9 * 96,
-            texture_vertex_staging: Vec::with_capacity(9 * 96),
+            texture_vertex_capacity: 9 * 192,
+            texture_vertex_staging: Vec::with_capacity(9 * 192),
             texture_cache: HashMap::new(),
             texture_upload_staging: Vec::new(),
             texture_budget_ids: HashSet::new(),
@@ -1978,7 +2010,7 @@ struct VertexOutput {
 
         const RECT_STRIDE: u64 = 32;
         const TRIANGLE_VERTEX_STRIDE: u64 = 24;
-        const TEXTURE_VERTEX_STRIDE: u64 = 16;
+        const TEXTURE_VERTEX_STRIDE: u64 = 32;
         let max_buffer_size = self.context._device.limits().max_buffer_size;
         let rectangle_bytes = u64::try_from(rectangles.len())
             .ok()
@@ -2444,10 +2476,18 @@ struct VertexOutput {
                     return Err(GpuRenderError::InvalidRectangle);
                 }
                 self.ensure_texture_cached(&draw.texture)?;
+                let uv_bounds = texture_sampling_bounds(
+                    source_x,
+                    source_y,
+                    source_width,
+                    source_height,
+                    draw.texture.width() as f32,
+                    draw.texture.height() as f32,
+                    draw.filter,
+                );
                 for vertex in &draw.vertices[..usize::from(draw.vertex_count)] {
-                    for value in vertex {
-                        self.texture_vertex_staging
-                    .extend_from_slice(&value.to_ne_bytes());
+                    for value in vertex.iter().chain(uv_bounds.iter()) {
+                        self.texture_vertex_staging.extend_from_slice(&value.to_ne_bytes());
                     }
                 }
             }
@@ -2920,9 +2960,18 @@ struct VertexOutput {
             [x1, y0, u1, v0],
             [x1, y1, u1, v1],
         ];
+        let uv_bounds = texture_sampling_bounds(
+            source_x,
+            source_y,
+            source_width,
+            source_height,
+            texture_width,
+            texture_height,
+            filter,
+        );
         self.texture_vertex_staging.clear();
         for vertex in vertices {
-            for value in vertex {
+            for value in vertex.iter().chain(uv_bounds.iter()) {
                 self.texture_vertex_staging
                     .extend_from_slice(&value.to_ne_bytes());
             }
@@ -3012,12 +3061,16 @@ struct VertexOutput {
         let texture_id = self.ensure_texture_cached(texture)?;
         self.texture_vertex_staging.clear();
         for &(source_x, source_y, source_width, source_height, destination) in regions {
-            let source_right = source_x + source_width;
-            let source_bottom = source_y + source_height;
-            let u0 = (source_x + 0.5).min(source_right - 0.5) / texture_width;
-            let v0 = (source_y + 0.5).min(source_bottom - 0.5) / texture_height;
-            let u1 = (source_right - 0.5).max(source_x + 0.5) / texture_width;
-            let v1 = (source_bottom - 0.5).max(source_y + 0.5) / texture_height;
+            let [u0, u1] = texture_sampling_edges(source_x, source_width, filter);
+            let [v0, v1] = texture_sampling_edges(source_y, source_height, filter);
+            let u0 = u0 / texture_width;
+            let v0 = v0 / texture_height;
+            let u1 = u1 / texture_width;
+            let v1 = v1 / texture_height;
+            let uv_bounds = texture_sampling_bounds(
+                source_x, source_y, source_width, source_height,
+                texture_width, texture_height, filter,
+            );
             let x0 = destination.x;
             let y0 = destination.y;
             let x1 = destination.x + destination.width;
@@ -3027,9 +3080,8 @@ struct VertexOutput {
                 [x0, y1, u0, v1], [x1, y0, u1, v0], [x1, y1, u1, v1],
             ];
             for vertex in vertices {
-                for value in vertex {
-                    self.texture_vertex_staging
-                    .extend_from_slice(&value.to_ne_bytes());
+                for value in vertex.iter().chain(uv_bounds.iter()) {
+                    self.texture_vertex_staging.extend_from_slice(&value.to_ne_bytes());
                 }
             }
         }
@@ -3736,17 +3788,21 @@ mod tests {
     }
 
     #[test]
-    fn bilinear_texture_uv_edges_remain_clamped_to_source_texel_centers() {
+    fn bilinear_texture_uv_edges_span_source_region_and_clamp_to_texel_centers() {
         for (source_start, source_extent) in [(0.0, 1.0), (2.0, 5.0), (7.0, 2.0)] {
             let [left, right] = texture_sampling_edges(
                 source_start,
                 source_extent,
                 crate::texture::TextureFilter::Bilinear,
             );
-            let expected_left = (source_start + 0.5).min(source_start + source_extent - 0.5);
-            let expected_right = (source_start + source_extent - 0.5).max(source_start + 0.5);
-            assert_eq!(left, expected_left);
-            assert_eq!(right, expected_right);
+            assert_eq!(left, source_start);
+            assert_eq!(right, source_start + source_extent);
+            let bounds = texture_sampling_bounds(
+                source_start, 0.0, source_extent, 1.0, 16.0, 4.0,
+                crate::texture::TextureFilter::Bilinear,
+            );
+            assert_eq!(bounds[0], (source_start + 0.5).min(source_start + source_extent - 0.5) / 16.0);
+            assert_eq!(bounds[2], (source_start + source_extent - 0.5).max(source_start + 0.5) / 16.0);
         }
     }
 
@@ -3966,6 +4022,64 @@ mod tests {
         assert_eq!(
             scaled_gpu_pixels, scaled_cpu_rgba,
             "GPU clipped scaled nearest texture output must match every CPU pixel"
+        );
+
+        // A cropped atlas region must not sample adjacent texels while
+        // bilinear filtering is scaled and clipped.
+        let atlas_pixels = vec![
+            crate::Color::rgb(5, 15, 235),
+            crate::Color::rgb(231, 17, 29),
+            crate::Color::rgb(19, 223, 41),
+            crate::Color::rgb(241, 221, 7),
+            crate::Color::rgb(11, 201, 219),
+            crate::Color::rgb(37, 53, 239),
+            crate::Color::rgb(211, 197, 23),
+            crate::Color::rgb(241, 11, 201),
+        ];
+        let atlas = crate::Texture::new(4, 2, atlas_pixels)
+            .expect("create bilinear atlas fixture");
+        let atlas_source = crate::Rect::new(1, 0, 2, 2);
+        let atlas_destination = crate::Rect::new(1, 1, 5, 3);
+        let atlas_clip = crate::Rect::new(2, 1, 3, 3);
+        let mut atlas_gpu_target = GpuOffscreenTarget::new_with_antialiasing(
+            &context,
+            width,
+            height,
+            GpuAntialiasingMode::CpuCoverage,
+        )
+        .expect("create bilinear atlas parity target");
+        atlas_gpu_target
+            .render_texture_region_clipped(
+                &atlas,
+                atlas_source,
+                GpuRect::new(1.0, 1.0, 5.0, 3.0),
+                GpuRect::new(2.0, 1.0, 3.0, 3.0),
+                crate::texture::TextureFilter::Bilinear,
+                Some(GpuColor::from(clear)),
+            )
+            .expect("render clipped bilinear atlas region");
+        let atlas_gpu_pixels = atlas_gpu_target
+            .read_pixels()
+            .expect("read bilinear atlas GPU pixels");
+
+        let mut atlas_cpu_target = crate::Framebuffer::new(width, height, clear)
+            .expect("create bilinear atlas CPU reference");
+        crate::texture::draw_texture_region_clipped(
+            &mut atlas_cpu_target,
+            &atlas,
+            atlas_source,
+            atlas_destination,
+            crate::texture::TextureFilter::Bilinear,
+            atlas_clip,
+        );
+        let atlas_cpu_rgba: Vec<u8> = atlas_cpu_target
+            .pixels()
+            .iter()
+            .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
+            .collect();
+        assert_eq!(
+            atlas_gpu_pixels, atlas_cpu_rgba,
+            "GPU bilinear atlas sampling must match CPU pixels without neighboring-region bleed"
         );
     }
 
