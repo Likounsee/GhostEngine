@@ -5246,6 +5246,12 @@ fn gpu_append_texture_draw(
         texture: Arc::clone(texture),
         source: clipped_source,
         sampling_bounds: source,
+        affine_params: [
+            inverse.m11, inverse.m12, inverse.m21, inverse.m22,
+            inverse.tx, inverse.ty, x0, y0,
+            destination.width as f32, destination.height as f32,
+            source_right, 1.0,
+        ],
         destination: crate::gpu::GpuRect::new(left, top, right - left, bottom - top),
         vertices: packed_vertices,
         vertex_count: 6,
@@ -5429,6 +5435,9 @@ fn gpu_append_affine_texture_draw(
     if destination.width == 0 || destination.height == 0 || !transform.is_finite() {
         return Err(crate::gpu::GpuRenderError::InvalidRectangle);
     }
+    let Some(inverse) = transform.inverse() else {
+        return Ok(());
+    };
     let Some(effective_clip) = clip.intersection(target_bounds) else {
         return Ok(());
     };
@@ -5579,6 +5588,7 @@ fn gpu_append_affine_texture_draw(
         texture: Arc::clone(texture),
         source: [0.0, 0.0, source_right, source_bottom],
         sampling_bounds: [0.0, 0.0, source_right, source_bottom],
+        affine_params: [0.0; 12],
         destination: bounds,
         vertices,
         vertex_count: triangle_vertices as u8,
