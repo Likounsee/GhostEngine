@@ -2409,18 +2409,15 @@ impl DisplayList {
                     filter,
                     clip,
                 } => {
-                    if *transform != Transform2D::IDENTITY {
-                        return Err(crate::gpu::GpuRenderError::UnsupportedDisplayListCommand);
-                    }
+                    let transformed_destination = gpu_axis_aligned_texture_destination(
+                        *destination,
+                        *transform,
+                    )
+                    .ok_or(crate::gpu::GpuRenderError::UnsupportedDisplayListCommand)?;
                     gpu_append_texture_draw(
                         texture,
                         [0.0, 0.0, texture.width() as f32, texture.height() as f32],
-                        crate::gpu::GpuRect::new(
-                            destination.x as f32,
-                            destination.y as f32,
-                            destination.width as f32,
-                            destination.height as f32,
-                        ),
+                        transformed_destination,
                         *filter,
                         *clip,
                         target_bounds,
@@ -5092,6 +5089,42 @@ fn gpu_append_line_pixels(
         y += gradient;
     }
     Ok(())
+}
+
+#[cfg(feature = "gpu-wgpu")]
+fn gpu_axis_aligned_texture_destination(
+    destination: Rect,
+    transform: Transform2D,
+) -> Option<crate::gpu::GpuRect> {
+    if destination.width == 0 || destination.height == 0 {
+        return None;
+    }
+    let left = destination.x as f32;
+    let top = destination.y as f32;
+    let right = left + destination.width as f32;
+    let bottom = top + destination.height as f32;
+    let top_left = transform.transform_point(crate::Vector::new(left, top));
+    let top_right = transform.transform_point(crate::Vector::new(right, top));
+    let bottom_left = transform.transform_point(crate::Vector::new(left, bottom));
+    let bottom_right = transform.transform_point(crate::Vector::new(right, bottom));
+    let points = [top_left, top_right, bottom_left, bottom_right];
+    if !points.iter().all(|point| point.x.is_finite() && point.y.is_finite())
+        || top_left.y != top_right.y
+        || top_left.x != bottom_left.x
+        || top_right.y != bottom_right.y
+        || bottom_left.x != bottom_right.x
+        || top_right.x <= top_left.x
+        || bottom_left.y <= top_left.y
+    {
+        return None;
+    }
+    let transformed = crate::gpu::GpuRect::new(
+        top_left.x,
+        top_left.y,
+        top_right.x - top_left.x,
+        bottom_left.y - top_left.y,
+    );
+    transformed.is_valid().then_some(transformed)
 }
 
 #[cfg(feature = "gpu-wgpu")]
@@ -9547,6 +9580,53 @@ mod tests {
             [crate::gpu::GpuDisplayListBatch::Rectangles { start: 0, count: 1 }]
         );
     }
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
+    fn gpu_translation_applies_axis_aligned_texture_scale_and_translation() {
+        use crate::{Texture, TextureFilter};
+        use std::sync::Arc;
+
+        let texture = Arc::new(Texture::try_from_pixels(2, 1, &[Color::RED, Color::BLUE]).unwrap());
+        let mut list = DisplayList::new();
+        assert!(list.push_transform(Transform2D::translation(3.0, 2.0)));
+        assert!(list.push_transform(Transform2D::scale(2.0, 3.0)));
+        list.draw_shared_texture(
+            texture,
+            Rect::new(1, 1, 2, 1),
+            TextureFilter::Nearest,
+        );
+        assert!(list.pop_transform());
+        assert!(list.pop_transform());
+
+        let mut rectangles = Vec::new();
+        let mut triangles = Vec::new();
+        let mut textures = Vec::new();
+        let mut gradients = Vec::new();
+        let mut batches = Vec::new();
+        let mut tessellation_scratch = crate::gpu_tessellation::TessellationScratch::default();
+        let mut antialias_scratch = super::GpuAntialiasScratch::default();
+        list.gpu_mixed_batches_into(
+            32,
+            32,
+            false,
+            &mut rectangles,
+            &mut triangles,
+            &mut textures,
+            &mut gradients,
+            &mut batches,
+            &mut tessellation_scratch,
+            &mut antialias_scratch,
+        )
+        .unwrap();
+
+        assert_eq!(textures.len(), 1);
+        assert_eq!(textures[0].destination.x, 5.0);
+        assert_eq!(textures[0].destination.y, 5.0);
+        assert_eq!(textures[0].destination.width, 4.0);
+        assert_eq!(textures[0].destination.height, 3.0);
+        assert_eq!(textures[0].source, [0.0, 0.0, 2.0, 1.0]);
+    }
+
     #[cfg(feature = "gpu-wgpu")]
     #[test]
     fn gpu_translation_keeps_texture_rectangles_and_texture_layers_ordered() {
