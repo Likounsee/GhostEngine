@@ -32,7 +32,7 @@ pub struct GlyphCacheStats {
     /// Entries removed to keep either cache within its limits.
     pub evictions: u64,
 }
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::hash::Hash;
 use std::sync::{Arc, Mutex};
 
@@ -59,6 +59,8 @@ struct GlyphCacheEntry {
 #[derive(Debug)]
 struct GlyphCache<K> {
     entries: HashMap<K, GlyphCacheEntry>,
+    // Ordered timestamps make eviction O(log n), rather than scanning every entry.
+    lru_order: BTreeMap<u64, K>,
     clock: u64,
     budget_bytes: usize,
     used_bytes: usize,
@@ -71,6 +73,7 @@ impl<K: Eq + Hash + Clone> GlyphCache<K> {
     fn with_budget(budget_bytes: usize) -> Self {
         Self {
             entries: HashMap::new(),
+            lru_order: BTreeMap::new(),
             clock: 0,
             budget_bytes,
             used_bytes: 0,
@@ -91,6 +94,7 @@ impl<K: Eq + Hash + Clone> GlyphCache<K> {
             if ordered.try_reserve_exact(self.entries.len()).is_err() {
                 let removed = self.entries.len() as u64;
                 self.entries.clear();
+                self.lru_order.clear();
                 self.used_bytes = 0;
                 self.evictions = self.evictions.saturating_add(removed);
                 self.clock = 0;
@@ -102,9 +106,12 @@ impl<K: Eq + Hash + Clone> GlyphCache<K> {
                 );
                 ordered.sort_unstable_by_key(|(last_used, _)| *last_used);
 
+                self.lru_order.clear();
                 for (index, (_, key)) in ordered.into_iter().enumerate() {
+                    let timestamp = index as u64 + 1;
                     if let Some(entry) = self.entries.get_mut(&key) {
-                        entry.last_used = index as u64 + 1;
+                        entry.last_used = timestamp;
+                        self.lru_order.insert(timestamp, key);
                     }
                 }
                 self.clock = self.entries.len() as u64;
@@ -116,23 +123,27 @@ impl<K: Eq + Hash + Clone> GlyphCache<K> {
 
     fn get(&mut self, key: &K) -> Option<Arc<CachedGlyph>> {
         let now = self.tick();
-        match self.entries.get_mut(key) {
-            Some(entry) => {
-                entry.last_used = now;
-                self.hits = self.hits.saturating_add(1);
-                Some(Arc::clone(&entry.glyph))
-            }
-            None => {
-                self.misses = self.misses.saturating_add(1);
-                None
-            }
+        let previous = self.entries.get(key).map(|entry| entry.last_used);
+        if let Some(previous) = previous {
+            self.lru_order.remove(&previous);
+            let entry = self.entries.get_mut(key).expect("cache index is consistent");
+            entry.last_used = now;
+            self.lru_order.insert(now, key.clone());
+            self.hits = self.hits.saturating_add(1);
+            Some(Arc::clone(&entry.glyph))
+        } else {
+            self.misses = self.misses.saturating_add(1);
+            None
         }
     }
 
     fn insert(&mut self, key: K, glyph: Arc<CachedGlyph>) -> Arc<CachedGlyph> {
         let now = self.tick();
-        if let Some(entry) = self.entries.get_mut(&key) {
+        if let Some(previous) = self.entries.get(&key).map(|entry| entry.last_used) {
+            self.lru_order.remove(&previous);
+            let entry = self.entries.get_mut(&key).expect("cache index is consistent");
             entry.last_used = now;
+            self.lru_order.insert(now, key);
             return Arc::clone(&entry.glyph);
         }
 
@@ -156,20 +167,17 @@ impl<K: Eq + Hash + Clone> GlyphCache<K> {
         while self.entries.len() >= MAX_CACHED_GLYPHS_PER_FONT
             || self.used_bytes > self.budget_bytes - bytes
         {
-            let Some(oldest) = self
-                .entries
-                .iter()
-                .max_by_key(|(_, entry)| now.wrapping_sub(entry.last_used))
-                .map(|(key, _)| key.clone())
-            else {
+            let Some((oldest_timestamp, oldest)) = self.lru_order.pop_first() else {
                 break;
             };
+            debug_assert!(self.entries.get(&oldest).is_some_and(|entry| entry.last_used == oldest_timestamp));
             if let Some(removed) = self.entries.remove(&oldest) {
                 self.used_bytes -= removed.bytes;
                 self.evictions = self.evictions.saturating_add(1);
             }
         }
 
+        self.lru_order.insert(now, key.clone());
         self.entries.insert(
             key,
             GlyphCacheEntry {
@@ -196,14 +204,10 @@ impl<K: Eq + Hash + Clone> GlyphCache<K> {
             || (self.budget_bytes == 0 && !self.entries.is_empty())
             || self.entries.len() > MAX_CACHED_GLYPHS_PER_FONT
         {
-            let Some(oldest) = self
-                .entries
-                .iter()
-                .max_by_key(|(_, entry)| self.clock.wrapping_sub(entry.last_used))
-                .map(|(key, _)| key.clone())
-            else {
+            let Some((oldest_timestamp, oldest)) = self.lru_order.pop_first() else {
                 break;
             };
+            debug_assert!(self.entries.get(&oldest).is_some_and(|entry| entry.last_used == oldest_timestamp));
             if let Some(removed) = self.entries.remove(&oldest) {
                 self.used_bytes = self.used_bytes.saturating_sub(removed.bytes);
                 self.evictions = self.evictions.saturating_add(1);
@@ -231,6 +235,7 @@ impl<K: Eq + Hash + Clone> GlyphCache<K> {
 
     fn clear(&mut self) {
         self.entries.clear();
+        self.lru_order.clear();
         self.used_bytes = 0;
     }
 }
@@ -3407,9 +3412,13 @@ mod tests {
         cache.insert(3, glyph());
 
         // Arrange a non-insertion ordering and force the overflow path.
+        cache.lru_order.clear();
         cache.entries.get_mut(&1).unwrap().last_used = 20;
         cache.entries.get_mut(&2).unwrap().last_used = 10;
         cache.entries.get_mut(&3).unwrap().last_used = 30;
+        cache.lru_order.insert(20, 1);
+        cache.lru_order.insert(10, 2);
+        cache.lru_order.insert(30, 3);
         cache.clock = u64::MAX;
 
         assert!(cache.get(&1).is_some());
