@@ -6947,7 +6947,7 @@ impl GpuComputePipeline {
         }
         let storage_binding_count = u32::try_from(storage_access.len())
             .map_err(|_| GpuComputeError::InvalidBindingLayout)?;
-        if parameter_size == 0 || parameter_size % 4 != 0 {
+        if parameter_size == 0 || !parameter_size.is_multiple_of(4) {
             return Err(GpuComputeError::InvalidParameterSize);
         }
         let limits = context._device.limits();
@@ -7138,7 +7138,7 @@ impl GpuComputePipeline {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let needs_rebuild = bind_group_cache
             .as_ref()
-            .map_or(true, |(cached_key, _)| cached_key != &key);
+            .is_none_or(|(cached_key, _)| cached_key != &key);
         if needs_rebuild {
             let mut entries = Vec::with_capacity(buffers.len() + 1);
             for (binding, buffer) in buffers.iter().enumerate() {
@@ -7232,7 +7232,7 @@ impl GpuComputePipeline {
         let indirect_end = indirect_offset
             .checked_add(12)
             .ok_or(GpuComputeError::InvalidIndirectDispatchRange)?;
-        if indirect_offset % 4 != 0 || indirect_end > indirect_buffer.byte_size {
+        if !indirect_offset.is_multiple_of(4) || indirect_end > indirect_buffer.byte_size {
             return Err(GpuComputeError::InvalidIndirectDispatchRange);
         }
 
@@ -7250,7 +7250,7 @@ impl GpuComputePipeline {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let needs_rebuild = bind_group_cache
             .as_ref()
-            .map_or(true, |(cached_key, _)| cached_key != &key);
+            .is_none_or(|(cached_key, _)| cached_key != &key);
         if needs_rebuild {
             let mut entries = Vec::with_capacity(buffers.len() + 1);
             for (binding, buffer) in buffers.iter().enumerate() {
