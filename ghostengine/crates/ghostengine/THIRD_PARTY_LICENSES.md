@@ -6,7 +6,7 @@ The graph covers all GhostEngine features and the supported Linux, Windows and m
 
 ## License overview
 
-- **Apache License 2.0** (`Apache-2.0`) — 154 package(s)
+- **Apache License 2.0** (`Apache-2.0`) — 155 package(s)
 - **MIT License** (`MIT`) — 55 package(s)
 - **Boost Software License 1.0** (`BSL-1.0`) — 2 package(s)
 - **Unicode License v3** (`Unicode-3.0`) — 2 package(s)
@@ -2606,6 +2606,7 @@ limitations under the License.
 - `pkg-config` 0.3.34
 - `png` 0.18.1
 - `polling` 3.11.0
+- `pollster` 0.4.0
 - `renderdoc-sys` 1.1.0
 - `rustc-hash` 1.1.0
 - `rustix` 0.38.44

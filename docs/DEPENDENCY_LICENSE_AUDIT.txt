@@ -142,6 +142,7 @@ pkg-config@0.3.34 (2): MIT, Apache-2.0
 plain@0.2.3 (2): MIT, Apache-2.0
 png@0.18.1 (2): MIT, Apache-2.0
 polling@3.11.0 (2): Apache-2.0, MIT
+pollster@0.4.0 (2): Apache-2.0, MIT
 presser@0.3.1 (2): MIT, Apache-2.0
 proc-macro-crate@3.5.0 (2): MIT, Apache-2.0
 proc-macro2@1.0.107 (2): MIT, Apache-2.0
