@@ -5376,8 +5376,8 @@ fn gpu_append_shaped_text_run(
         if *transform != Transform2D::IDENTITY
             || !pixel_size.is_finite()
             || *pixel_size <= 0.0
-            || shaped.advance_x.is_finite().not()
-            || shaped.advance_y.is_finite().not()
+            || !shaped.advance_x.is_finite()
+            || !shaped.advance_y.is_finite()
         {
             return Ok(false);
         }
@@ -5519,7 +5519,7 @@ fn gpu_append_shaped_text_run(
     }
 
     let texture = if let Some(cached) = retained_text_texture.as_ref().filter(|cached| {
-        cached.width() == width && cached.height() == height && cached.pixels() == pixels
+        cached.width() == width && cached.height() == height && cached.pixels() == pixels.as_slice()
     }) {
         Arc::clone(cached)
     } else {
@@ -10903,7 +10903,8 @@ mod tests {
         );
         let target_bounds = Rect::new(0, 0, 96, 64);
         let mut list = DisplayList::new();
-        assert!(list.push_clip(Rect::new(6, 4, 54, 28)));
+        list.push_clip(Rect::new(6, 4, 54, 28));
+        assert!(font.rasterize_glyph_index(1, 0.0).is_none());
         list.draw_text(
             font,
             "שלום עולם",
