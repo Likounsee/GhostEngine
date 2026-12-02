@@ -4,19 +4,19 @@ This document separates source-code implementation from runtime validation. The 
 
 ## Overall progress estimate
 
-**Current engineering estimate: 43% toward a complete, production-ready GPU acceleration path.** This is a weighted completion estimate based on source inspection, not a measured performance result. It deliberately counts runtime correctness, platform lifecycle and end-to-end validation; merely having GPU code does not complete those gates.
+**Current engineering estimate: 44% toward a complete, production-ready GPU acceleration release.** This is a weighted completion estimate based on source inspection, not a measured performance result. It deliberately counts runtime correctness, platform lifecycle and end-to-end validation; merely having GPU code does not complete those gates.
 
 | Workstream | Weight | Estimated completion | Weighted contribution |
 |---|---:|---:|---:|
-| Backend foundation, adapter/device setup and off-screen target | 15% | 80% | 12.0 points |
-| Native GPU coverage of 2D commands and geometry | 25% | 67% | 16.75 points |
-| Resource reuse, staging and CPU/GPU transfer efficiency | 15% | 61% | 9.15 points |
-| Presentation, resize lifecycle and device-loss recovery | 15% | 10% | 1.5 points |
-| Correctness tests, pixel parity and CI validation | 15% | 23% | 3.45 points |
-| Physical-device compatibility and repeatable benchmarks | 15% | 0% | 0.0 points |
-| **Total** | **100%** |  | **42.85 points ≈ 43%** |
+| Backend foundation, adapter/device setup and off-screen target | 14% | 80% | 11.2 points |
+| Native GPU coverage of 2D commands and geometry | 23% | 68% | 15.64 points |
+| Resource reuse, staging and CPU/GPU transfer efficiency | 14% | 61% | 8.54 points |
+| Presentation, resize lifecycle and device-loss recovery | 14% | 10% | 1.4 points |
+| Correctness tests, pixel parity and CI validation | 14% | 24% | 3.36 points |
+| Physical-device compatibility and repeatable benchmarks | 14% | 0% | 0.0 points |\n| General-purpose WGSL compute pipeline and buffer API | 7% | 50% | 3.5 points |
+| **Total** | **100%** |  | **43.64 points ≈ 44%** |
 
-The workstream scores are engineering judgements from the implementation inventory below. They are not percentages of functions or lines of code. The estimate should move only when code, automated test results or hardware evidence closes one of the listed gaps. In particular, no speedup is implied by the 43% figure.
+The workstream scores are engineering judgements from the implementation inventory below. They are not percentages of functions or lines of code. The estimate should move only when code, automated test results or hardware evidence closes one of the listed gaps. In particular, no speedup is implied by the 44% figure.
 
 ### Off-screen pixel readback
 
@@ -32,7 +32,7 @@ Source of truth: `ghostengine/crates/ghostengine/src/gpu.rs` and `display_list.r
 
 | Area | Present in source | Important boundary |
 |---|---|---|
-| Adapter/device initialization | Yes | Adapter metadata and power preference; device-loss recovery is not implemented |
+| Adapter/device initialization | Yes | Adapter metadata and power preference; device-loss recovery is not implemented |\n| General-purpose compute | Partial | Reusable WGSL compute pipelines use a documented storage-buffer/uniform contract, reusable u32 storage buffers, validated workgroup dimensions, asynchronous queue submission and explicit synchronous diagnostic readback. Compute test coverage is authored but has not yet been confirmed on CI or physical adapters. Arbitrary resource layouts, multi-buffer bindings, indirect dispatch and GPU timing are not implemented |
 | Off-screen render target | Yes | Resize recreates the color and MSAA attachments while retaining pipelines; zero extents are rejected. Not a complete native window/surface presentation path |
 | Rectangle primitives | Yes | Instanced GPU path |
 | Triangle geometry | Yes | GPU vertex path |
@@ -52,7 +52,7 @@ Source of truth: `ghostengine/crates/ghostengine/src/gpu.rs` and `display_list.r
 
 ## What “GPU accelerated” means today
 
-The backend executes a meaningful subset of 2D rendering on the GPU. Textured draws preserve axis-aligned scale, translation, reflections, rotation and shear using GPU texture meshes; convex polygon clipping interpolates UVs at clip intersections. Shaped identity-transform text runs now build a compact glyph-coverage atlas from cached CPU-rasterized glyph bitmaps and submit it as one ordered GPU texture draw; unchanged atlas content reuses its immutable texture identity. OpenType shaping, bidi ordering and glyph rasterization remain CPU-side, while rotated/scaled/sheared and unshaped compatibility text continues through the retained CPU framebuffer fallback. This is GPU text compositing, not fully native GPU font rasterization. This does **not** mean every GhostEngine operation runs natively on the GPU, nor does it prove that a given workload is faster than the CPU renderer.
+The backend executes a meaningful subset of 2D rendering on the GPU and now exposes an initial general-purpose compute path. Textured draws preserve axis-aligned scale, translation, reflections, rotation and shear using GPU texture meshes; convex polygon clipping interpolates UVs at clip intersections. Shaped identity-transform text runs now build a compact glyph-coverage atlas from cached CPU-rasterized glyph bitmaps and submit it as one ordered GPU texture draw; unchanged atlas content reuses its immutable texture identity. OpenType shaping, bidi ordering and glyph rasterization remain CPU-side, while rotated/scaled/sheared and unshaped compatibility text continues through the retained CPU framebuffer fallback. This is GPU text compositing, not fully native GPU font rasterization. This does **not** mean every GhostEngine operation runs natively on the GPU, nor does it prove that a given workload is faster than the CPU renderer.
 
 In particular:
 - CPU translation still walks display-list commands and prepares vertex/staging data.
