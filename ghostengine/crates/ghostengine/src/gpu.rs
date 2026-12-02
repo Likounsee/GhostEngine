@@ -1717,10 +1717,13 @@ struct VertexOutput {
     } else if (input.metadata.y == 1u) {
         let delta = local - input.gradient_params.xy;
         let radius_squared = input.gradient_params.z;
-        // A zero-radius radial gradient samples the first stop everywhere.
-        // Avoid 0/0 at its center and keep the result deterministic across GPUs.
+        // A positive radius can square to zero through underflow. The CPU
+        // renderer treats every pixel as outside that collapsed radius, so
+        // select the final stop instead of producing 0/0 or NaN here.
         if (radius_squared > 0.0) {
             position = clamp(dot(delta, delta) / radius_squared, 0.0, 1.0);
+        } else {
+            position = 1.0;
         }
     } else {
         let delta = local - input.gradient_params.xy;
@@ -5042,7 +5045,7 @@ mod tests {
             list.fill_radial_gradient(
                 crate::Rect::new(0, 0, 4, 4),
                 crate::Vector::new(2.0, 2.0),
-                0.0,
+                f32::MIN_POSITIVE,
                 make_gradient(
                     crate::Color::rgb(250, 10, 30),
                     crate::Color::rgb(5, 240, 220),
