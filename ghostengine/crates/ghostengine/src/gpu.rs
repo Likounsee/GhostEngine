@@ -6,7 +6,10 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+
+static NEXT_COMPUTE_BUFFER_ID: AtomicU64 = AtomicU64::new(1);
 
 const TEXTURE_VERTEX_STRIDE: u64 = 80;
 const INITIAL_TEXTURE_VERTEX_CAPACITY: u64 = 9 * 6 * TEXTURE_VERTEX_STRIDE;
@@ -6381,6 +6384,7 @@ impl std::error::Error for GpuComputeError {}
 /// Reading it back is synchronous and intended for diagnostics and CPU/GPU hand-off,
 /// not for a latency-sensitive frame loop.
 pub struct GpuComputeBuffer {
+    id: u64,
     buffer: wgpu::Buffer,
     readback_buffer: Mutex<wgpu::Buffer>,
     element_count: u32,
@@ -6419,6 +6423,7 @@ impl GpuComputeBuffer {
             mapped_at_creation: false,
         });
         Ok(Self {
+            id: NEXT_COMPUTE_BUFFER_ID.fetch_add(1, Ordering::Relaxed),
             buffer,
             readback_buffer: Mutex::new(readback_buffer),
             element_count: values.len() as u32,
@@ -6567,6 +6572,7 @@ pub struct GpuComputePipeline {
     parameter_buffer: Mutex<wgpu::Buffer>,
     storage_binding_count: u32,
     parameter_size: usize,
+    bind_group_cache: Mutex<Option<(Vec<u64>, wgpu::BindGroup)>>,
 }
 impl GpuComputePipeline {
     /// Compiles a pipeline with the original one-buffer/two-u32 parameter contract.
@@ -6682,6 +6688,7 @@ impl GpuComputePipeline {
             parameter_buffer: Mutex::new(parameter_buffer),
             storage_binding_count,
             parameter_size,
+            bind_group_cache: Mutex::new(None),
         })
     }
 
@@ -6749,22 +6756,34 @@ impl GpuComputePipeline {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         context._queue.write_buffer(&uniform, 0, parameters);
 
-        let mut entries = Vec::with_capacity(buffers.len() + 1);
-        for (binding, buffer) in buffers.iter().enumerate() {
+        // Retain the most recently used resource set. Repeated dispatches
+        // against the same buffers avoid recreating an identical bind group.
+        let key: Vec<u64> = buffers.iter().map(|buffer| buffer.id).collect();
+        let mut bind_group_cache = self.bind_group_cache.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let needs_rebuild = bind_group_cache.as_ref()
+            .map_or(true, |(cached_key, _)| cached_key != &key);
+        if needs_rebuild {
+            let mut entries = Vec::with_capacity(buffers.len() + 1);
+            for (binding, buffer) in buffers.iter().enumerate() {
+                entries.push(wgpu::BindGroupEntry {
+                    binding: binding as u32,
+                    resource: buffer.buffer.as_entire_binding(),
+                });
+            }
             entries.push(wgpu::BindGroupEntry {
-                binding: binding as u32,
-                resource: buffer.buffer.as_entire_binding(),
+                binding: self.storage_binding_count,
+                resource: uniform.as_entire_binding(),
             });
+            let bind_group = context._device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("GhostEngine compute dispatch bindings"),
+                layout: &self.bind_group_layout,
+                entries: &entries,
+            });
+            *bind_group_cache = Some((key, bind_group));
         }
-        entries.push(wgpu::BindGroupEntry {
-            binding: self.storage_binding_count,
-            resource: uniform.as_entire_binding(),
-        });
-        let bind_group = context._device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("GhostEngine compute dispatch bindings"),
-            layout: &self.bind_group_layout,
-            entries: &entries,
-        });
+        let bind_group = &bind_group_cache.as_ref()
+            .expect("compute bind group cache was populated").1;
 
         let mut encoder = context._device.create_command_encoder(
             &wgpu::CommandEncoderDescriptor {
@@ -6818,22 +6837,33 @@ impl GpuComputePipeline {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         context._queue.write_buffer(&uniform, 0, parameters);
 
-        let mut entries = Vec::with_capacity(buffers.len() + 1);
-        for (binding, buffer) in buffers.iter().enumerate() {
+        // The indirect path shares the same one-entry bind-group cache.
+        let key: Vec<u64> = buffers.iter().map(|buffer| buffer.id).collect();
+        let mut bind_group_cache = self.bind_group_cache.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let needs_rebuild = bind_group_cache.as_ref()
+            .map_or(true, |(cached_key, _)| cached_key != &key);
+        if needs_rebuild {
+            let mut entries = Vec::with_capacity(buffers.len() + 1);
+            for (binding, buffer) in buffers.iter().enumerate() {
+                entries.push(wgpu::BindGroupEntry {
+                    binding: binding as u32,
+                    resource: buffer.buffer.as_entire_binding(),
+                });
+            }
             entries.push(wgpu::BindGroupEntry {
-                binding: binding as u32,
-                resource: buffer.buffer.as_entire_binding(),
+                binding: self.storage_binding_count,
+                resource: uniform.as_entire_binding(),
             });
+            let bind_group = context._device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("GhostEngine indirect compute dispatch bindings"),
+                layout: &self.bind_group_layout,
+                entries: &entries,
+            });
+            *bind_group_cache = Some((key, bind_group));
         }
-        entries.push(wgpu::BindGroupEntry {
-            binding: self.storage_binding_count,
-            resource: uniform.as_entire_binding(),
-        });
-        let bind_group = context._device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("GhostEngine indirect compute dispatch bindings"),
-            layout: &self.bind_group_layout,
-            entries: &entries,
-        });
+        let bind_group = &bind_group_cache.as_ref()
+            .expect("indirect compute bind group cache was populated").1;
 
         let mut encoder = context._device.create_command_encoder(
             &wgpu::CommandEncoderDescriptor {
