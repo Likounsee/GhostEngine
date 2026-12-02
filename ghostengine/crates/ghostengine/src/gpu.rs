@@ -7360,8 +7360,8 @@ mod compute_pipeline_tests {
     use std::task::{Context, Poll, Wake, Waker};
 
     use super::{
-        GpuComputeBuffer, GpuComputeError, GpuComputePipeline, GpuContext, GpuDeviceStatus,
-        GpuInitError, GpuRequestOptions, GpuStorageAccess,
+        gpu_device_loss_reason, GpuComputeBuffer, GpuComputeError, GpuComputePipeline, GpuContext,
+        GpuDeviceStatus, GpuInitError, GpuRenderError, GpuRequestOptions, GpuStorageAccess,
     };
 
     struct ThreadWake(std::thread::Thread);
