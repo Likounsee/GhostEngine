@@ -1717,7 +1717,11 @@ struct VertexOutput {
     } else if (input.metadata.y == 1u) {
         let delta = local - input.gradient_params.xy;
         let radius_squared = input.gradient_params.z;
-        position = clamp(dot(delta, delta) / radius_squared, 0.0, 1.0);
+        // A zero-radius radial gradient samples the first stop everywhere.
+        // Avoid 0/0 at its center and keep the result deterministic across GPUs.
+        if (radius_squared > 0.0) {
+            position = clamp(dot(delta, delta) / radius_squared, 0.0, 1.0);
+        }
     } else {
         let delta = local - input.gradient_params.xy;
         let angle = atan2(delta.y, delta.x);
@@ -5035,6 +5039,15 @@ mod tests {
                     crate::Color::rgb(240, 190, 15),
                 ),
             );
+            list.fill_radial_gradient(
+                crate::Rect::new(0, 0, 4, 4),
+                crate::Vector::new(2.0, 2.0),
+                0.0,
+                make_gradient(
+                    crate::Color::rgb(250, 10, 30),
+                    crate::Color::rgb(5, 240, 220),
+                ),
+            );
             list.fill_conic_gradient(
                 crate::Rect::new(16, 0, 8, 18),
                 crate::Vector::new(20.0, 9.0),
@@ -5070,10 +5083,10 @@ mod tests {
                 .expect("render transformed and clipped gradients");
 
             let stats = gpu_target.last_display_list_stats();
-            assert_eq!(stats.gradient_instances, 3, "{context_name}: gradient count");
+            assert_eq!(stats.gradient_instances, 4, "{context_name}: gradient count");
             assert_eq!(
                 stats.gradient_lookup_upload_bytes,
-                (65_536 + 2 * 4_096) * 4,
+                (2 * 65_536 + 2 * 4_096) * 4,
                 "{context_name}: lookup upload size",
             );
             assert_bilinear_rgba_matches_cpu(
@@ -5089,7 +5102,7 @@ mod tests {
                 .expect("render affine gradients from cached lookups");
             let cached_stats = gpu_target.last_display_list_stats();
             assert_eq!(
-                cached_stats.gradient_instances, 3,
+                cached_stats.gradient_instances, 4,
                 "{context_name}: cached gradient count",
             );
             assert_eq!(
