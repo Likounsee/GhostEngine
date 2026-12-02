@@ -4,19 +4,19 @@ This document separates source-code implementation from runtime validation. The 
 
 ## Overall progress estimate
 
-**Current engineering estimate: 44% toward a complete, production-ready GPU acceleration release.** This is a weighted completion estimate based on source inspection, not a measured performance result. It deliberately counts runtime correctness, platform lifecycle and end-to-end validation; merely having GPU code does not complete those gates.
+**Current engineering estimate: 43% toward a complete, production-ready GPU acceleration release.** This is a weighted completion estimate based on source inspection, not a measured performance result. It deliberately counts runtime correctness, platform lifecycle and end-to-end validation; merely having GPU code does not complete those gates.
 
 | Workstream | Weight | Estimated completion | Weighted contribution |
 |---|---:|---:|---:|
 | Backend foundation, adapter/device setup and off-screen target | 14% | 80% | 11.2 points |
-| Native GPU coverage of 2D commands and geometry | 23% | 68% | 15.64 points |
+| Native GPU coverage of 2D commands and geometry | 23% | 67% | 15.41 points |
 | Resource reuse, staging and CPU/GPU transfer efficiency | 14% | 61% | 8.54 points |
 | Presentation, resize lifecycle and device-loss recovery | 14% | 10% | 1.4 points |
-| Correctness tests, pixel parity and CI validation | 14% | 24% | 3.36 points |
+| Correctness tests, pixel parity and CI validation | 14% | 23% | 3.22 points |
 | Physical-device compatibility and repeatable benchmarks | 14% | 0% | 0.0 points |\n| General-purpose WGSL compute pipeline and buffer API | 7% | 50% | 3.5 points |
-| **Total** | **100%** |  | **43.64 points ≈ 44%** |
+| **Total** | **100%** |  | **42.92 points ≈ 43%** |
 
-The workstream scores are engineering judgements from the implementation inventory below. They are not percentages of functions or lines of code. The estimate should move only when code, automated test results or hardware evidence closes one of the listed gaps. In particular, no speedup is implied by the 44% figure.
+The workstream scores are engineering judgements from the implementation inventory below. They are not percentages of functions or lines of code. The estimate should move only when code, automated test results or hardware evidence closes one of the listed gaps. In particular, no speedup is implied by the 43% figure.
 
 ### Off-screen pixel readback
 
