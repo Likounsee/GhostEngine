@@ -4537,11 +4537,42 @@ mod tests {
         ];
 
         for (transform, label) in cases {
-            for (clip, clip_label) in clip_cases {
-                for filter in [
-                    crate::texture::TextureFilter::Nearest,
-                    crate::texture::TextureFilter::Bilinear,
-                ] {
+            for filter in [
+                crate::texture::TextureFilter::Nearest,
+                crate::texture::TextureFilter::Bilinear,
+            ] {
+                // Build an unclipped CPU reference so every clip case proves
+                // that it both preserves visible pixels and removes some.
+                let mut unclipped_list = crate::DisplayList::new();
+                assert!(unclipped_list.push_transform(transform));
+                unclipped_list.draw_shared_texture(
+                    Arc::clone(&texture),
+                    crate::Rect::new(2, 2, 4, 4),
+                    filter,
+                );
+                assert!(unclipped_list.pop_transform());
+                let second_transform = crate::Transform2D::around(
+                    center,
+                    crate::Transform2D::new(0.92, -0.18, 0.12, 1.04, 0.0, 0.0),
+                );
+                assert!(unclipped_list.push_transform(second_transform));
+                unclipped_list.draw_shared_texture(
+                    Arc::clone(&texture),
+                    crate::Rect::new(4, 3, 4, 4),
+                    filter,
+                );
+                assert!(unclipped_list.pop_transform());
+                let mut unclipped_target =
+                    crate::Framebuffer::new(width, height, crate::Color::TRANSPARENT)
+                        .expect("create unclipped affine CPU reference target");
+                unclipped_list.replay(&mut unclipped_target);
+                let unclipped_pixels = unclipped_target
+                    .pixels()
+                    .iter()
+                    .filter(|pixel| pixel.a != 0)
+                    .count();
+
+                for (clip, clip_label) in clip_cases {
                     let mut list = crate::DisplayList::new();
                     list.push_clip(clip);
                     assert!(list.push_transform(transform));
@@ -4590,6 +4621,19 @@ mod tests {
                     let gpu_rgba = gpu_target
                         .read_pixels()
                         .expect("read affine GPU texture pixels");
+
+                    let clipped_pixels = cpu_rgba
+                        .chunks_exact(4)
+                        .filter(|pixel| pixel[3] != 0)
+                        .count();
+                    assert!(
+                        clipped_pixels > 0,
+                        "{label} ({clip_label}): clipping must retain visible texture pixels",
+                    );
+                    assert!(
+                        clipped_pixels < unclipped_pixels,
+                        "{label} ({clip_label}): clipping must remove some texture pixels",
+                    );
 
                     let context = format!("{label} ({clip_label})");
                     match filter {
