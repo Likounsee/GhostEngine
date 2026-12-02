@@ -58,3 +58,7 @@ required-features = ["native-window"]
 [[example]]
 name = "gpu_compute_demo"
 required-features = ["gpu-wgpu"]
+
+[[example]]
+name = "gpu_compute_bench"
+required-features = ["gpu-wgpu"]
