@@ -1621,7 +1621,7 @@ impl DisplayList {
     /// allocations between frames.
     pub fn replay(&self, target: &mut Framebuffer) -> RenderStats {
         let _profile_scope = crate::profile_scope!("display_list::replay");
-        let mut texture_scratch = TextureDrawScratch::default();
+        let mut texture_scratch = crate::texture::TextureDrawScratch::default();
         let mut stroke_scratch = StrokeScratch::default();
         self.replay_with_workspaces(target, &mut texture_scratch, &mut stroke_scratch)
     }
@@ -10955,7 +10955,10 @@ mod tests {
         assert_eq!(output.len(), 1);
         let first_texture = Arc::clone(&output[0].texture);
         let first_scratch_bytes = texture_scratch.allocated_bytes();
-        assert!(first_scratch_bytes > 0, "shaped text atlas pixels must be retained in scratch storage");
+        assert!(
+            first_scratch_bytes > 0,
+            "shaped text atlas pixels must be retained in scratch storage",
+        );
 
         let mut actual = Framebuffer::new(96, 64, Color::TRANSPARENT).unwrap();
         let draw = &output[0];
@@ -10994,6 +10997,26 @@ mod tests {
             "unchanged shaped text must retain its immutable atlas texture",
         );
 
+        output.clear();
+        assert_eq!(
+            texture_scratch.trim_to_budget(0),
+            first_scratch_bytes,
+            "a zero scratch budget must release the retained atlas pixels",
+        );
+        assert_eq!(texture_scratch.allocated_bytes(), 0);
+        assert!(super::gpu_append_shaped_text_run(
+            &list.commands,
+            target_bounds,
+            &mut output,
+            &mut retained,
+            &mut texture_scratch,
+        )
+        .unwrap());
+        assert!(
+            Arc::ptr_eq(&first_texture, &output[0].texture),
+            "rebuilding the CPU atlas must preserve the unchanged retained texture",
+        );
+
         let mut transformed = DisplayList::new();
         assert!(transformed.push_transform(Transform2D::rotation(0.2)));
         transformed.draw_text(
@@ -11010,7 +11033,7 @@ mod tests {
                 target_bounds,
                 &mut output,
                 &mut retained,
-            &mut texture_scratch,
+                &mut texture_scratch,
             )
             .unwrap(),
             "affine text must remain on the CPU compatibility path",
