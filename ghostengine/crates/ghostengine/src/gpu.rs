@@ -6579,27 +6579,16 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
 "#;
         let pipeline = block_on(GpuComputePipeline::new(&context, "compute test", shader, "main"))
             .expect("valid WGSL compute pipeline");
+        assert!(matches!(GpuComputeBuffer::from_u32(&context, &[]), Err(GpuComputeError::EmptyBuffer)));
         let input: Vec<u32> = (0..257).collect();
         let buffer = GpuComputeBuffer::from_u32(&context, &input).expect("create storage buffer");
         assert_eq!(buffer.len(), 257);
         assert_eq!(buffer.byte_size(), 257 * 4);
+        assert!(matches!(pipeline.dispatch(&context, &buffer, 9, [0, 1, 1]), Err(GpuComputeError::InvalidWorkgroups)));
         pipeline.dispatch(&context, &buffer, 9, [5, 1, 1]).expect("dispatch compute work");
         let output = buffer.read_u32(&context).expect("read compute result");
         let expected: Vec<u32> = input.iter().map(|value| value + 9).collect();
         assert_eq!(output, expected);
     }
 
-    #[test]
-    fn compute_buffer_rejects_empty_input_and_dispatch_rejects_zero_workgroups() {
-        assert!(matches!(
-            GpuComputeBuffer::from_u32(
-                // An adapter is not needed to validate empty input, but the
-                // constructor also needs device limits. This case is covered
-                // in the adapter-backed test below when a device is present.
-                return_context_unavailable_placeholder(),
-                &[],
-            ),
-            Err(GpuComputeError::EmptyBuffer)
-        ));
-    }
 }
