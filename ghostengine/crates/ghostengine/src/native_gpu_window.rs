@@ -174,10 +174,10 @@ where
         Ok(())
     }
 
-    fn resize_targets(&mut self, size: PhysicalSize<u32>) -> Result<bool, NativeWindowError> {
+    fn resize_targets(&mut self, size: PhysicalSize<u32>) -> Result<(), NativeWindowError> {
         let next_size = (size.width, size.height);
         if self.drawable_size == next_size {
-            return Ok(false);
+            return Ok(());
         }
 
         let surface = self
@@ -203,7 +203,7 @@ where
             width: size.width,
             height: size.height,
         });
-        Ok(true)
+        Ok(())
     }
 
     fn present(&mut self) -> Result<(), NativeWindowError> {
