@@ -6,6 +6,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
+use std::marker::PhantomData;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -114,6 +115,7 @@ pub struct GpuDeviceStatus {
 /// The context establishes communication with an adapter and owns its device
 /// and queue. GPU resources and pipelines are created from this context;
 /// DisplayList rendering currently supports a defined subset of 2D commands.
+#[derive(Clone)]
 pub struct GpuContext {
     id: u64,
     // Keep the instance and adapter alive for the lifetime of the context.
@@ -1210,7 +1212,10 @@ fn trim_display_list_cpu_workspace(
 /// An off-screen RGBA8 render target with a first hardware-accelerated 2D
 /// primitive pipeline. The target stays on the GPU; no CPU readback is done.
 pub struct GpuOffscreenTarget<'a> {
-    context: &'a GpuContext,
+    // GPU handles are reference-counted by WGPU; retaining a cloned context
+    // lets native event-loop hosts own their render targets without self-references.
+    context: GpuContext,
+    _context_lifetime: PhantomData<&'a GpuContext>,
     target_id: u64,
     texture_generation: u64,
     _texture: wgpu::Texture,
@@ -1311,6 +1316,15 @@ impl<'a> GpuOffscreenTarget<'a> {
         height: u32,
         antialiasing: GpuAntialiasingMode,
     ) -> Result<Self, GpuRenderError> {
+        Self::new_with_context(context.clone(), width, height, antialiasing)
+    }
+
+    fn new_with_context(
+        context: GpuContext,
+        width: u32,
+        height: u32,
+        antialiasing: GpuAntialiasingMode,
+    ) -> Result<Self, GpuRenderError> {
         validate_target_dimensions(
             width,
             height,
@@ -1342,7 +1356,7 @@ impl<'a> GpuOffscreenTarget<'a> {
             antialiasing,
         );
         let multisample_attachment =
-            create_multisample_attachment(context, width, height, sample_count);
+            create_multisample_attachment(&context, width, height, sample_count);
         let (multisample_texture, multisample_view) = match multisample_attachment {
             Some((texture, view)) => (Some(texture), Some(view)),
             None => (None, None),
@@ -1955,6 +1969,7 @@ struct VertexOutput {
 
         Ok(Self {
             context,
+            _context_lifetime: PhantomData,
             target_id: NEXT_GPU_TARGET_ID.fetch_add(1, Ordering::Relaxed),
             texture_generation: 1,
             _texture: texture,
@@ -2020,6 +2035,31 @@ struct VertexOutput {
             width,
             height,
         })
+impl GpuOffscreenTarget<'static> {
+    /// Creates an off-screen target that owns a shared WGPU context handle.
+    ///
+    /// This is intended for event-loop integrations that initialize the GPU
+    /// after a native window is created and must keep the target independently
+    /// owned by the event-loop application state.
+    pub fn new_owned(
+        context: GpuContext,
+        width: u32,
+        height: u32,
+    ) -> Result<Self, GpuRenderError> {
+        Self::new_with_context(context, width, height, GpuAntialiasingMode::Multisample)
+    }
+
+    /// Owned-context variant with an explicit target-wide antialiasing policy.
+    pub fn new_owned_with_antialiasing(
+        context: GpuContext,
+        width: u32,
+        height: u32,
+        antialiasing: GpuAntialiasingMode,
+    ) -> Result<Self, GpuRenderError> {
+        Self::new_with_context(context, width, height, antialiasing)
+    }
+}
+
     }
 
     /// Returns statistics from the most recently completed display-list submission.
