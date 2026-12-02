@@ -69,6 +69,9 @@ pub struct GpuSurfaceTarget<'context, 'window> {
     bind_group_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     pipeline: wgpu::RenderPipeline,
+    // Keep only the most recently presented off-screen target bound. A target
+    // generation changes whenever its underlying texture is resized.
+    source_bind_group: Option<(u64, u64, wgpu::BindGroup)>,
 }
 
 impl<'context, 'window> GpuSurfaceTarget<'context, 'window> {
@@ -182,6 +185,7 @@ impl<'context, 'window> GpuSurfaceTarget<'context, 'window> {
             bind_group_layout,
             sampler,
             pipeline,
+            source_bind_group: None,
         };
         target.surface.configure(&context._device, &target.config);
         Ok(target)
@@ -261,22 +265,34 @@ impl<'context, 'window> GpuSurfaceTarget<'context, 'window> {
         };
 
         let surface_view = frame.texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let source_bind_group = self.context._device.create_bind_group(
-            &wgpu::BindGroupDescriptor {
-                label: Some("GhostEngine off-screen image presentation binding"),
-                layout: &self.bind_group_layout,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::TextureView(&source.view),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::Sampler(&self.sampler),
-                    },
-                ],
+        let binding_is_current = self.source_bind_group.as_ref().is_some_and(
+            |(target_id, generation, _)| {
+                *target_id == source.target_id && *generation == source.texture_generation
             },
         );
+        if !binding_is_current {
+            let source_bind_group = self.context._device.create_bind_group(
+                &wgpu::BindGroupDescriptor {
+                    label: Some("GhostEngine off-screen image presentation binding"),
+                    layout: &self.bind_group_layout,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: wgpu::BindingResource::TextureView(&source.view),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: wgpu::BindingResource::Sampler(&self.sampler),
+                        },
+                    ],
+                },
+            );
+            self.source_bind_group = Some((
+                source.target_id,
+                source.texture_generation,
+                source_bind_group,
+            ));
+        }
 
         let mut encoder = self.context._device.create_command_encoder(
             &wgpu::CommandEncoderDescriptor {
@@ -299,11 +315,19 @@ impl<'context, 'window> GpuSurfaceTarget<'context, 'window> {
                 occlusion_query_set: None,
             });
             pass.set_pipeline(&self.pipeline);
-            pass.set_bind_group(0, &source_bind_group, &[]);
+            let (_, _, source_bind_group) = self
+                .source_bind_group
+                .as_ref()
+                .expect("presentation source bind group was created above");
+            pass.set_bind_group(0, source_bind_group, &[]);
             pass.draw(0..3, 0..1);
         }
         self.context._queue.submit(Some(encoder.finish()));
+        let suboptimal = frame.suboptimal;
         frame.present();
+        if suboptimal {
+            self.surface.configure(&self.context._device, &self.config);
+        }
         Ok(GpuPresentStatus::Presented)
     }
 }
