@@ -27,7 +27,9 @@ jobs:
 
       - name: Install native window build dependencies (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y pkg-config libx11-dev libxkbcommon-dev libwayland-dev libudev-dev
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libx11-dev libxkbcommon-dev libwayland-dev libudev-dev
 
       - name: Install software Vulkan runtime (Linux)
         if: runner.os == 'Linux'
@@ -42,4 +44,5 @@ jobs:
         run: cargo test -p ghostengine --lib --features gpu-wgpu --locked
 
       - name: Test native GPU host validation without opening a desktop window
-        run: cargo test -p ghostengine --lib --features gpu-native-window --locked native_gpu_window::tests
+        run: |
+          cargo test -p ghostengine --lib --features gpu-native-window --locked native_gpu_window::tests
