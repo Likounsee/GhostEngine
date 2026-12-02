@@ -264,6 +264,15 @@ impl GpuContext {
             .is_lost
     }
 
+    fn device_loss_reason(&self) -> Option<String> {
+        let status = self.device_status();
+        status.is_lost.then(|| {
+            status
+                .loss_reason
+                .unwrap_or_else(|| "the GPU device was lost".to_owned())
+        })
+    }
+
     /// Returns stable, backend-independent information about the selected adapter.
     #[must_use]
     pub fn adapter_info(&self) -> &GpuAdapterInfo {
@@ -666,6 +675,7 @@ pub enum GpuRenderError {
         limit_bytes: u64,
     },
     ReadbackFailed(String),
+    DeviceLost(String),
 }
 
 impl fmt::Display for GpuRenderError {
@@ -712,6 +722,7 @@ impl fmt::Display for GpuRenderError {
                 "GPU render batch needs {requested_bytes} bytes, exceeding the {limit_bytes}-byte buffer limit"
             ),
             Self::ReadbackFailed(message) => write!(formatter, "GPU target readback failed: {message}"),
+            Self::DeviceLost(reason) => write!(formatter, "GPU device was lost; recreate the GPU context and its resources: {reason}"),
         }
     }
 }
@@ -1299,6 +1310,12 @@ pub struct GpuOffscreenTarget<'a> {
 }
 
 impl<'a> GpuOffscreenTarget<'a> {
+    fn ensure_device_available(&self) -> Result<(), GpuRenderError> {
+        self.context
+            .device_loss_reason()
+            .map_or(Ok(()), |reason| Err(GpuRenderError::DeviceLost(reason)))
+    }
+
     /// Creates an off-screen target using the default target-wide MSAA mode.
     ///
     /// Use the explicit antialiasing constructor with CpuCoverage when commands
@@ -1328,6 +1345,9 @@ impl<'a> GpuOffscreenTarget<'a> {
         height: u32,
         antialiasing: GpuAntialiasingMode,
     ) -> Result<Self, GpuRenderError> {
+        if let Some(reason) = context.device_loss_reason() {
+            return Err(GpuRenderError::DeviceLost(reason));
+        }
         validate_target_dimensions(
             width,
             height,
@@ -2170,6 +2190,7 @@ struct VertexOutput {
         &mut self,
         display_list: &crate::DisplayList,
     ) -> Result<(), GpuRenderError> {
+        self.ensure_device_available()?;
         let mut rectangles = core::mem::take(&mut self.display_list_rectangles);
         let mut triangles = core::mem::take(&mut self.display_list_triangles);
         let mut textures = core::mem::take(&mut self.display_list_textures);
@@ -2901,6 +2922,7 @@ struct VertexOutput {
         filter: crate::texture::TextureFilter,
         clear_color: Option<GpuColor>,
     ) -> Result<(), GpuRenderError> {
+        self.ensure_device_available()?;
         self.render_texture_region_f32_with_mapping(
             texture,
             source,
@@ -2923,6 +2945,7 @@ struct VertexOutput {
         filter: crate::texture::TextureFilter,
         clear_color: Option<GpuColor>,
     ) -> Result<(), GpuRenderError> {
+        self.ensure_device_available()?;
         if !destination.is_valid() || !clip.is_valid() {
             return Err(GpuRenderError::InvalidRectangle);
         }
@@ -3395,6 +3418,7 @@ struct VertexOutput {
         filter: crate::texture::TextureFilter,
         clear_color: Option<GpuColor>,
     ) -> Result<(), GpuRenderError> {
+        self.ensure_device_available()?;
         if !destination.is_valid() {
             return Err(GpuRenderError::InvalidRectangle);
         }
@@ -3494,6 +3518,7 @@ struct VertexOutput {
     /// Clears the target without drawing geometry.
     #[rustfmt::skip]
     pub fn clear(&mut self, color: GpuColor) -> Result<(), GpuRenderError> {
+        self.ensure_device_available()?;
         if !color.is_valid() {
             return Err(GpuRenderError::InvalidColor);
         }
@@ -3539,6 +3564,7 @@ struct VertexOutput {
         color: GpuColor,
         clear_color: GpuColor,
     ) -> Result<(), GpuRenderError> {
+        self.ensure_device_available()?;
         if !color.is_valid() || !clear_color.is_valid() {
             return Err(GpuRenderError::InvalidColor);
         }
@@ -3580,6 +3606,7 @@ struct VertexOutput {
         triangles: &[GpuTriangle],
         clear_color: GpuColor,
     ) -> Result<(), GpuRenderError> {
+        self.ensure_device_available()?;
         if !clear_color.is_valid() {
             return Err(GpuRenderError::InvalidColor);
         }
@@ -3713,6 +3740,7 @@ struct VertexOutput {
     /// queue, pipeline, bind group, and reusable instance buffer remain intact.
     /// The operation validates dimensions before changing the current target.
     pub fn resize(&mut self, width: u32, height: u32) -> Result<(), GpuRenderError> {
+        self.ensure_device_available()?;
         validate_target_dimensions(
             width,
             height,
@@ -3828,6 +3856,7 @@ struct VertexOutput {
         region: crate::Rect,
         pixels: &mut Vec<u8>,
     ) -> Result<(), GpuRenderError> {
+        self.ensure_device_available()?;
         let right = u64::from(region.x) + u64::from(region.width);
         let bottom = u64::from(region.y) + u64::from(region.height);
         if region.width == 0
@@ -3977,6 +4006,7 @@ struct VertexOutput {
         rectangles: &[GpuRectInstance],
         clear_color: GpuColor,
     ) -> Result<(), GpuRenderError> {
+        self.ensure_device_available()?;
         if !clear_color.is_valid() {
             return Err(GpuRenderError::InvalidColor);
         }
@@ -6559,6 +6589,7 @@ pub enum GpuComputeError {
     },
     ShaderValidation(String),
     ReadbackFailed(String),
+    DeviceLost(String),
 }
 impl fmt::Display for GpuComputeError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -6574,6 +6605,7 @@ impl fmt::Display for GpuComputeError {
             Self::TooManyStorageBindings { requested, limit } => write!(formatter, "GPU compute pipeline requests {requested} storage bindings, exceeding the device limit of {limit}"),
             Self::ShaderValidation(reason) => write!(formatter, "GPU compute shader validation failed: {reason}"),
             Self::ReadbackFailed(reason) => write!(formatter, "GPU compute readback failed: {reason}"),
+            Self::DeviceLost(reason) => write!(formatter, "GPU device was lost; recreate the GPU context and its resources: {reason}"),
         }
     }
 }
@@ -6593,6 +6625,9 @@ pub struct GpuComputeBuffer {
 impl GpuComputeBuffer {
     /// Uploads a non-empty slice into a reusable storage buffer.
     pub fn from_u32(context: &GpuContext, values: &[u32]) -> Result<Self, GpuComputeError> {
+        if let Some(reason) = context.device_loss_reason() {
+            return Err(GpuComputeError::DeviceLost(reason));
+        }
         if values.is_empty() {
             return Err(GpuComputeError::EmptyBuffer);
         }
@@ -6674,6 +6709,9 @@ impl GpuComputeBuffer {
         if self.context_id != context.id {
             return Err(GpuComputeError::ContextMismatch);
         }
+        if let Some(reason) = context.device_loss_reason() {
+            return Err(GpuComputeError::DeviceLost(reason));
+        }
         if values.is_empty() {
             return Ok(());
         }
@@ -6718,6 +6756,9 @@ impl GpuComputeBuffer {
     ) -> Result<(), GpuComputeError> {
         if self.context_id != context.id || source.context_id != context.id {
             return Err(GpuComputeError::ContextMismatch);
+        }
+        if let Some(reason) = context.device_loss_reason() {
+            return Err(GpuComputeError::DeviceLost(reason));
         }
         if element_count == 0 {
             return Ok(());
@@ -6809,6 +6850,9 @@ impl GpuComputeBuffer {
     ) -> Result<(), GpuComputeError> {
         if self.context_id != context.id {
             return Err(GpuComputeError::ContextMismatch);
+        }
+        if let Some(reason) = context.device_loss_reason() {
+            return Err(GpuComputeError::DeviceLost(reason));
         }
         let end = element_offset
             .checked_add(element_count)
@@ -6942,6 +6986,9 @@ impl GpuComputePipeline {
         storage_access: &[GpuStorageAccess],
         parameter_size: usize,
     ) -> Result<Self, GpuComputeError> {
+        if let Some(reason) = context.device_loss_reason() {
+            return Err(GpuComputeError::DeviceLost(reason));
+        }
         if storage_access.is_empty() {
             return Err(GpuComputeError::InvalidBindingLayout);
         }
@@ -7103,6 +7150,9 @@ impl GpuComputePipeline {
         {
             return Err(GpuComputeError::ContextMismatch);
         }
+        if let Some(reason) = context.device_loss_reason() {
+            return Err(GpuComputeError::DeviceLost(reason));
+        }
         if buffers.len() != self.storage_binding_count as usize {
             return Err(GpuComputeError::InvalidBindingLayout);
         }
@@ -7216,6 +7266,9 @@ impl GpuComputePipeline {
             || indirect_buffer.context_id != context.id
         {
             return Err(GpuComputeError::ContextMismatch);
+        }
+        if let Some(reason) = context.device_loss_reason() {
+            return Err(GpuComputeError::DeviceLost(reason));
         }
         if buffers.len() != self.storage_binding_count as usize {
             return Err(GpuComputeError::InvalidBindingLayout);
