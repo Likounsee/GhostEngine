@@ -6,8 +6,8 @@
 
 use crate::{
     gpu::{
-        GpuContext, GpuOffscreenTarget, GpuPresentStatus, GpuRenderError,
-        GpuRequestOptions, GpuSurfaceTarget,
+        GpuContext, GpuOffscreenTarget, GpuPresentStatus, GpuRenderError, GpuRequestOptions,
+        GpuSurfaceTarget,
     },
     native_window::{NativeWindowError, NativeWindowSurface},
     HostEvent, HostRunControl, HostWindowConfig, NativeClipboard, NativeInputAdapter,
@@ -48,8 +48,7 @@ impl NativeWindowSurface {
         config.validate().map_err(NativeWindowError::Host)?;
         let event_loop =
             EventLoop::new().map_err(|error| NativeWindowError::EventLoop(error.to_string()))?;
-        let clipboard =
-            NativeClipboard::new().unwrap_or_else(|_| NativeClipboard::unavailable());
+        let clipboard = NativeClipboard::new().unwrap_or_else(|_| NativeClipboard::unavailable());
 
         let mut app = NativeGpuApp {
             title: config.title,
@@ -133,18 +132,12 @@ where
 
         // WGPU adapter selection must include the actual window surface.
         // This is a one-time startup wait; no adapter discovery happens per frame.
-        let context = pollster::block_on(GpuContext::request_for_window(
-            self.gpu_options,
-            &window,
-        ))
-        .map_err(|error| NativeWindowError::Backend(error.to_string()))?;
+        let context = pollster::block_on(GpuContext::request_for_window(self.gpu_options, &window))
+            .map_err(|error| NativeWindowError::Backend(error.to_string()))?;
 
-        let offscreen = GpuOffscreenTarget::new_owned(
-            context.clone(),
-            initial_width,
-            initial_height,
-        )
-        .map_err(|error| NativeWindowError::Backend(error.to_string()))?;
+        let offscreen =
+            GpuOffscreenTarget::new_owned(context.clone(), initial_width, initial_height)
+                .map_err(|error| NativeWindowError::Backend(error.to_string()))?;
         let mut surface = GpuSurfaceTarget::new_owned(
             context.clone(),
             window.clone(),
@@ -235,11 +228,7 @@ where
         }
     }
 
-    fn schedule_next_frame(
-        &mut self,
-        event_loop: &ActiveEventLoop,
-        control: HostRunControl,
-    ) {
+    fn schedule_next_frame(&mut self, event_loop: &ActiveEventLoop, control: HostRunControl) {
         match control {
             HostRunControl::Redraw => {
                 self.redraw_deadline = None;
