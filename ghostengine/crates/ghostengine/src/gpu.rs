@@ -6348,6 +6348,18 @@ mod display_list_workspace_tests {
 }
 
 
+/// Access mode declared for one storage binding in a WGSL compute pipeline.
+///
+/// Read-only bindings let the driver optimize access and make the shader's
+/// resource contract explicit. Read-write bindings are required for outputs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GpuStorageAccess {
+    /// The shader may read the storage buffer but must not write it.
+    ReadOnly,
+    /// The shader may read and write the storage buffer.
+    ReadWrite,
+}
+
 /// Errors returned by the reusable compute pipeline.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GpuComputeError {
@@ -6574,6 +6586,7 @@ pub struct GpuComputePipeline {
     bind_group_layout: wgpu::BindGroupLayout,
     parameter_buffer: Mutex<wgpu::Buffer>,
     storage_binding_count: u32,
+    storage_access: Vec<GpuStorageAccess>,
     parameter_size: usize,
     bind_group_cache: Mutex<Option<(Vec<u64>, wgpu::BindGroup)>>,
 }
@@ -6603,9 +6616,37 @@ impl GpuComputePipeline {
         storage_binding_count: u32,
         parameter_size: usize,
     ) -> Result<Self, GpuComputeError> {
-        if storage_binding_count == 0 {
+        let storage_access = vec![GpuStorageAccess::ReadWrite; storage_binding_count as usize];
+        Self::new_with_storage_access(
+            context,
+            label,
+            wgsl,
+            entry_point,
+            &storage_access,
+            parameter_size,
+        )
+        .await
+    }
+
+    /// Compiles a compute pipeline with an explicit access mode for every
+    /// storage binding and a caller-defined uniform parameter block.
+    ///
+    /// The slice order maps directly to WGSL storage bindings 0..N; the uniform
+    /// parameter block is binding N. This supports read-only inputs alongside
+    /// read-write outputs without declaring every storage resource writable.
+    pub async fn new_with_storage_access(
+        context: &GpuContext,
+        label: &str,
+        wgsl: &str,
+        entry_point: &str,
+        storage_access: &[GpuStorageAccess],
+        parameter_size: usize,
+    ) -> Result<Self, GpuComputeError> {
+        if storage_access.is_empty() {
             return Err(GpuComputeError::InvalidBindingLayout);
         }
+        let storage_binding_count = u32::try_from(storage_access.len())
+            .map_err(|_| GpuComputeError::InvalidBindingLayout)?;
         if parameter_size == 0 || parameter_size % 4 != 0 {
             return Err(GpuComputeError::InvalidParameterSize);
         }
@@ -6623,13 +6664,15 @@ impl GpuComputePipeline {
             });
         }
 
-        let mut entries = Vec::with_capacity(storage_binding_count as usize + 1);
-        for binding in 0..storage_binding_count {
+        let mut entries = Vec::with_capacity(storage_access.len() + 1);
+        for (binding, access) in storage_access.iter().enumerate() {
             entries.push(wgpu::BindGroupLayoutEntry {
-                binding,
+                binding: binding as u32,
                 visibility: wgpu::ShaderStages::COMPUTE,
                 ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Storage { read_only: false },
+                    ty: wgpu::BufferBindingType::Storage {
+                        read_only: *access == GpuStorageAccess::ReadOnly,
+                    },
                     has_dynamic_offset: false,
                     min_binding_size: None,
                 },
@@ -6690,9 +6733,16 @@ impl GpuComputePipeline {
             bind_group_layout,
             parameter_buffer: Mutex::new(parameter_buffer),
             storage_binding_count,
+            storage_access: storage_access.to_vec(),
             parameter_size,
             bind_group_cache: Mutex::new(None),
         })
+    }
+
+    /// Returns the declared access modes in WGSL binding order.
+    #[must_use]
+    pub fn storage_access(&self) -> &[GpuStorageAccess] {
+        &self.storage_access
     }
 
     /// Computes the one-dimensional workgroup count from the buffer length.
@@ -6905,7 +6955,7 @@ mod compute_pipeline_tests {
     use std::sync::Arc;
     use std::task::{Context, Poll, Wake, Waker};
 
-    use super::{GpuComputeBuffer, GpuComputeError, GpuComputePipeline, GpuContext, GpuInitError, GpuRequestOptions};
+    use super::{GpuComputeBuffer, GpuComputeError, GpuComputePipeline, GpuContext, GpuInitError, GpuRequestOptions, GpuStorageAccess};
 
     struct ThreadWake(std::thread::Thread);
     impl Wake for ThreadWake {
@@ -7001,6 +7051,62 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         updated_input[11] = 1001;
         let expected: Vec<u32> = updated_input.iter().map(|value| *value + 10).collect();
         assert_eq!(output, expected);
+    }
+
+    #[test]
+    fn compute_pipeline_supports_read_only_inputs_and_read_write_outputs() {
+        let Some(context) = test_context() else {
+            return;
+        };
+        let shader = r#"
+struct Params { addend: u32, len: u32, };
+@group(0) @binding(0) var<storage, read> source: array<u32>;
+@group(0) @binding(1) var<storage, read_write> destination: array<u32>;
+@group(0) @binding(2) var<uniform> params: Params;
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) id: vec3<u32>) {
+    if (id.x >= params.len) { return; }
+    destination[id.x] = source[id.x] + params.addend;
+}
+"#;
+        assert!(matches!(
+            block_on(GpuComputePipeline::new_with_storage_access(
+                &context, "empty storage access layout", shader, "main", &[], 8,
+            )),
+            Err(GpuComputeError::InvalidBindingLayout)
+        ));
+        let pipeline = block_on(GpuComputePipeline::new_with_storage_access(
+            &context,
+            "read-only input compute pipeline",
+            shader,
+            "main",
+            &[GpuStorageAccess::ReadOnly, GpuStorageAccess::ReadWrite],
+            8,
+        ))
+        .expect("compile read-only/read-write storage pipeline");
+        assert_eq!(
+            pipeline.storage_access(),
+            &[GpuStorageAccess::ReadOnly, GpuStorageAccess::ReadWrite]
+        );
+
+        let input: Vec<u32> = (0..257).map(|value| value * 3).collect();
+        let source = GpuComputeBuffer::from_u32(&context, &input).expect("create read-only input");
+        let destination = GpuComputeBuffer::from_u32(&context, &[0; 257]).expect("create output");
+        let mut parameters = [0_u8; 8];
+        parameters[..4].copy_from_slice(&11_u32.to_le_bytes());
+        parameters[4..].copy_from_slice(&(input.len() as u32).to_le_bytes());
+
+        pipeline.dispatch_buffers(
+            &context,
+            &[&source, &destination],
+            &parameters,
+            [5, 1, 1],
+        ).expect("dispatch read-only input into writable output");
+
+        let output = destination.read_u32(&context).expect("read output");
+        let expected: Vec<u32> = input.iter().map(|value| value + 11).collect();
+        assert_eq!(output, expected);
+        assert_eq!(source.read_u32(&context).expect("read unchanged input"), input);
     }
 
     #[test]
