@@ -12,19 +12,19 @@ The general-purpose WGSL compute API is a supporting capability, not the definit
 
 ## Overall progress estimate
 
-**Current engineering estimate: 50.35% toward a complete, production-ready 2D GPU acceleration release.** This is a weighted completion estimate based on source inspection, not a measured performance result. It counts the actual 2D render path, presentation, correctness and hardware validation. The general-purpose compute API is tracked separately because a highly complete compute utility is not the same as a complete GPU renderer.
+**Current engineering estimate: 52.45% toward a complete, production-ready 2D GPU acceleration release.** This is a weighted completion estimate based on source inspection, not a measured performance result. It counts the actual 2D render path, presentation, correctness and hardware validation. The general-purpose compute API is tracked separately because a highly complete compute utility is not the same as a complete GPU renderer.
 
 | Workstream | Weight | Estimated completion | Weighted contribution |
 |---|---:|---:|---:|
 | Backend foundation, adapter/device setup and off-screen target | 15% | 80% | 12.0 points |
 | Native GPU coverage of 2D commands and geometry | 35% | 67% | 23.45 points |
 | Resource reuse, staging and CPU/GPU transfer efficiency | 15% | 68% | 10.2 points |
-| Presentation, resize lifecycle and device-loss recovery | 15% | 14% | 2.1 points |
+| Presentation, resize lifecycle and device-loss recovery | 15% | 28% | 4.2 points |
 | Correctness tests, pixel parity and CI validation | 10% | 26% | 2.6 points |
 | Physical-device compatibility and repeatable benchmarks | 10% | 0% | 0.0 points |
-| **Total** | **100%** |  | **50.35 points ≈ 50%** |
+| **Total** | **100%** |  | **52.45 points ≈ 52%** |
 
-The general-purpose WGSL compute API is a supporting capability and is deliberately excluded from this release percentage. Its implementation status remains separately estimated at 98%; that number does not increase the completion estimate for the 2D GPU renderer. The device-loss callback, uncaptured-error reporting and health snapshot are implemented, but automatic recreation, native surface presentation and resource restoration remain open. These percentages are engineering judgements from the implementation inventory below, not percentages of functions or lines of code. The estimate should move only when code, automated test results or hardware evidence closes one of the listed gaps. In particular, no speedup is implied by the 50.35% figure.
+The general-purpose WGSL compute API is a supporting capability and is deliberately excluded from this release percentage. Its implementation status remains separately estimated at 98%; that number does not increase the completion estimate for the 2D GPU renderer. The new native surface path raises presentation/lifecycle source coverage, but its compile/runtime validation, integration with the existing desktop host, bind-group reuse and complete device/resource recovery remain open. These percentages are engineering judgements from the implementation inventory below, not percentages of functions or lines of code. The estimate should move only when code, automated test results or hardware evidence closes one of the listed gaps. In particular, no speedup is implied by the 52.45% figure.
 
 ### Compute buffer readback and dispatch
 
@@ -62,7 +62,7 @@ Source of truth: `ghostengine/crates/ghostengine/src/gpu.rs` and `display_list.r
 | Antialiasing | Partial | Capability-gated target-wide MSAA (4x, 2x or 1x) remains the default; `GpuOffscreenTarget::new_with_antialiasing(..., GpuAntialiasingMode::CpuCoverage)` disables MSAA and routes antialiased path/stroke commands through CPU coverage, preserving hard edges for non-AA commands at the cost of CPU work. Per-command mixed-sample rendering is still not implemented |
 | Resource reuse | Yes | Persistent vertex/staging storage, texture cache, gradient LUT cache and bounded growth; `release_display_list_staging()` explicitly drops retained CPU staging, translated display-list vectors, path tessellation scratch and antialias coverage scratch between frames and text-atlas placement/pixel scratch plus texture sampling/stroke scratch without clearing GPU resources |
 | CPU fallback | Yes | CPU renderer remains available; selected GPU translation fallbacks still prepare CPU coverage/rectangles before upload |
-| Native GPU presentation | Not established | Current target is off-screen; a complete swapchain/surface lifecycle is not evidenced by this backend |
+| Native GPU presentation | Partial — source implementation | GpuSurfaceTarget creates/configures a WGPU surface from a Winit window and presents the off-screen RGBA8 target through a fullscreen GPU triangle, without CPU readback. Resize/minimize and lost/outdated/timeout paths are handled in source. The existing DesktopHost still uses Softbuffer; this surface path is not yet wired into that runner, compiled, or exercised on hardware. |
 | Device-loss recovery | Not established | Resource recreation and recovery behavior need implementation/validation |
 | GPU-vs-CPU image equivalence | Incomplete | Source-level tests exist, but broad rendered-pixel parity on physical devices is not established |
 | Physical GPU benchmarks | Not established | No repeatable physical Windows/Linux/macOS end-to-end benchmark evidence recorded here |
@@ -75,8 +75,33 @@ In particular:
 - CPU translation still walks display-list commands and prepares vertex/staging data.
 - Some antialiasing and complex stroke cases still use CPU coverage generation, then submit generated rectangles or geometry to the GPU.
 - Texture and gradient resources can require uploads; cache misses and cache rebuilds have a CPU and transfer cost.
-- The current renderer targets off-screen textures. Target resize is implemented and recreates the color/MSAA attachments without rebuilding pipelines; zero-sized targets are rejected. Application-level native presentation and end-to-end frame pacing are separate work.
+- The 2D renderer still renders into a GPU-resident off-screen target. An initial native WGPU presentation path now samples that target into a window surface with a fullscreen triangle; it performs no CPU readback. GpuSurfaceTarget is available with the gpu-native-window feature, supports surface resize/minimize and handles transient acquisition errors. The existing DesktopHost/NativeWindowSurface runner remains on Softbuffer, so applications must currently integrate the WGPU surface path with their own Winit window/event loop. The presentation bind group is currently rebuilt per frame and should be cached before performance claims are made.
 - MSAA capability selection is implemented, but the interaction between a globally multisampled target and commands that explicitly request no antialiasing needs a defined contract and regression coverage.
+
+## Initial native surface presentation
+
+GpuSurfaceTarget provides the first end-to-end native presentation step for the 2D GPU renderer. It creates a WGPU surface from a Winit Window, selects a supported surface format/present mode/alpha mode, configures the swapchain, handles physical resize and zero-sized minimize/restore, and draws the off-screen target with a fullscreen GPU triangle. The source target is sampled directly; there is no image map, staging readback or CPU framebuffer in the presentation path.
+
+Enable the gpu-native-window Cargo feature (which enables gpu-wgpu and native-window). The API is intentionally GhostEngine-owned and does not expose WGPU types:
+
+```rust
+let context = GpuContext::request(GpuRequestOptions::default()).await?;
+let mut offscreen = GpuOffscreenTarget::new(&context, width, height)?;
+let mut surface = GpuSurfaceTarget::new(&context, &window, width, height)?;
+
+// For each redraw:
+offscreen.render_display_list(&display_list)?;
+match surface.present(&offscreen)? {
+    GpuPresentStatus::Presented => {}
+    GpuPresentStatus::Skipped => {} // request another redraw later
+}
+
+// On a native resize:
+surface.resize(new_width, new_height)?;
+offscreen.resize(new_width, new_height)?;
+```
+
+This is an initial implementation, not a validated release feature. It has not yet been compiled or run against a real surface in this environment. The existing DesktopHost still presents CPU framebuffers through Softbuffer; the WGPU surface path currently requires an application-owned Winit integration. The presentation bind group is rebuilt for each frame, so resource reuse is a known follow-up. Surface/device recovery, GPU/CPU pixel parity and Windows/Linux/macOS hardware validation remain release gates.
 
 ## Glyph-cache eviction complexity
 
@@ -111,7 +136,7 @@ Both the per-font glyph caches and the GPU texture cache now maintain timestamp-
 - [x] Add regression coverage for native multi-bend strokes and collinear retracing; restrict retraced paths with square/round caps to CPU coverage fallback so cap geometry remains attached to the real path endpoints.
 - [ ] Expand native stroke/fill geometry only where overlap, winding, clipping and alpha behavior can be proven correct.
 - [ ] Keep unsupported features on the existing CPU fallback; never silently drop commands.
-- [ ] Establish whether native window/surface presentation belongs in this backend or in a separate host integration layer.
+- [ ] Integrate and validate the initial GpuSurfaceTarget path with the supported desktop host or a documented application-owned Winit loop; off-screen rendering alone is not a complete application GPU path.
 
 ### P1 — performance
 - [x] Reuse one uniform parameter buffer per compute pipeline across dispatches; the bind group is still rebuilt per dispatch and should be profiled before adding a cache.
