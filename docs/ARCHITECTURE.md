@@ -50,7 +50,7 @@ Create crates only when their API is justified. The following is the intended ev
 - **text:** TTF/OTF loading, bounded glyph caches, OpenType GSUB/GPOS shaping, bidi run ordering, font fallback and baseline-based rasterization. Display-list text is shaped during recording; low-level framebuffer APIs retain a simple glyph-by-glyph path.
 - **image:** image format adapters, decoded pixel storage and texture descriptors. Decoders should be replaceable.
 - **platform:** host surfaces and presentation adapters. Keep platform-specific code isolated.
-- No graphics-API backend crate is part of the current design. Any future hardware-acceleration work requires a separate architecture decision and must not introduce Vulkan, DirectX, OpenGL or WebGPU as a rendering dependency.
+- Keep the renderer and public resource/command model independent of graphics APIs. The current optional WGPU implementation is an isolated acceleration/presentation backend behind `gpu-wgpu` and `gpu-native-window`; it must not become a mandatory dependency for CPU-only or headless consumers. Do not expose WGPU types as the primary application API or couple core rendering semantics to a vendor API.
 
 Do not create empty crates just to match this list. Start with a compact workspace and split once code ownership is clear.
 
@@ -187,13 +187,13 @@ The desktop host targets Windows, Linux and macOS through one public GhostEngine
 
 ArchiaOS integration is deferred until that operating system is ready. A future port may reuse the CPU renderer through a host-supplied framebuffer or surface descriptor. A no_std-compatible subset and bare-metal-specific integration are future investigations, not current implementation requirements.
 
-## 8. Hardware acceleration follows 2D V1
+## 8. Optional WGPU acceleration for 2D
 
-The optional WGPU backend is implemented in `gpu.rs` and uses GhostEngine-owned draw descriptions, ordered display-list batches, resource caches and off-screen render targets. The current implementation includes instanced rectangles, triangle meshes, cached texture sampling, nine-slice texture batches, shader-evaluated linear/radial/conic gradients, path tessellation, selected native stroke meshes and capability-gated MSAA. The `gpu-wgpu` feature is optional; the CPU renderer remains independently available as the compatibility path and correctness reference.
+The optional WGPU backend is implemented in `gpu.rs` and uses GhostEngine-owned draw descriptions, ordered display-list batches, resource caches and off-screen render targets. The current implementation includes instanced rectangles, triangle meshes, cached texture sampling, nine-slice texture batches, shader-evaluated linear/radial/conic gradients, path tessellation, selected native stroke meshes and capability-gated MSAA. The `gpu-wgpu` feature controls off-screen GPU rendering; `gpu-native-window` additionally enables a WGPU surface host that selects a surface-compatible adapter, owns the off-screen target and native surface, handles resize/minimize/restore, and presents without CPU readback. The CPU renderer and CPU/Softbuffer host remain independently available as the compatibility path and correctness reference.
 
-This implementation is not equivalent to complete GPU acceleration. Some complex strokes, antialiasing paths and unsupported gradient cases still use CPU coverage/rasterization before uploading generated geometry or rectangles. The backend currently exposes off-screen targets rather than a complete native surface-presentation path. Device-loss recovery, broad cross-vendor validation, GPU-vs-CPU pixel comparisons and physical end-to-end benchmarks remain open. See [GPU_ACCELERATION.md](GPU_ACCELERATION.md) for the concrete feature matrix and exit gates.
+This implementation is not equivalent to complete GPU acceleration. Some complex strokes, antialiasing paths and unsupported gradient cases still use CPU coverage/rasterization before uploading generated geometry or rectangles. Automatic device recreation/resource restoration, broad cross-vendor validation, GPU-vs-CPU pixel comparisons and physical end-to-end benchmarks remain open. Native GPU presentation is implemented in source but still requires exact-HEAD CI and physical-device validation. See [GPU_ACCELERATION.md](GPU_ACCELERATION.md) for the concrete feature matrix and exit gates.
 
-3D development begins only after the 2D GPU foundation has broad feature coverage, correctness validation and real-device performance evidence. It reuses that backend and resource architecture rather than introducing an unrelated renderer.
+3D development remains deferred until the 2D GPU foundation has broad feature coverage, correctness validation and real-device performance evidence. It reuses that backend and resource architecture rather than introducing an unrelated renderer.
 
 
 The common synchronous `HostBackend` contract is currently implemented by
