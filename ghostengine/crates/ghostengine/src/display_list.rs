@@ -10987,9 +10987,7 @@ mod tests {
         let mut expected_crop = Vec::with_capacity((crop_width * crop_height) as usize);
         for y in crop_y..crop_y + crop_height {
             let start = y as usize * expected.width() as usize + crop_x as usize;
-            expected_crop.extend_from_slice(
-                &expected.pixels()[start..start + crop_width as usize],
-            );
+            expected_crop.extend_from_slice(&expected.pixels()[start..start + crop_width as usize]);
         }
         assert_eq!(
             draw.texture.pixels(),
