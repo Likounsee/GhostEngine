@@ -5700,8 +5700,7 @@ mod tests {
                 (65_536 + 2 * 4_096) * 4
             };
             assert_eq!(
-                stats.gradient_lookup_upload_bytes,
-                expected_lookup_bytes,
+                stats.gradient_lookup_upload_bytes, expected_lookup_bytes,
                 "{context_name}: lookup upload size",
             );
             assert_bilinear_rgba_matches_cpu(
