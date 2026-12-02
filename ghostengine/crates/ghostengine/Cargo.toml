@@ -66,3 +66,7 @@ required-features = ["gpu-wgpu"]
 [[example]]
 name = "gpu_compute_multi_demo"
 required-features = ["gpu-wgpu"]
+
+[[example]]
+name = "gpu_compute_indirect_demo"
+required-features = ["gpu-wgpu"]
