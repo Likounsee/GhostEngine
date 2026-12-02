@@ -2418,8 +2418,8 @@ impl DisplayList {
                     }
                 }
                 Command::DrawText { .. } | Command::DrawShapedText { .. } => {
-                    // Adjacent text commands can share one CPU raster layer and
-                    // one cropped GPU texture upload without changing draw order.
+                    // Adjacent text commands share one ordered glyph atlas where
+                    // possible. Complex affine/fallback text retains the CPU path.
                     let previous_is_visible_text = command_index > 0
                         && self.commands.get(command_index - 1).is_some_and(|previous| {
                             matches!(
@@ -2439,18 +2439,26 @@ impl DisplayList {
                                 )
                             })
                             .map_or(self.commands.len(), |offset| command_index + offset);
-                        gpu_append_cpu_rasterized_text_run(
-                            &self.commands[command_index..run_end],
-                            width,
-                            height,
+                        let text_commands = &self.commands[command_index..run_end];
+                        if !gpu_append_shaped_text_run(
+                            text_commands,
                             target_bounds,
                             textures,
-                            text_layer,
-                            text_layer_dirty_bounds,
                             retained_text_texture,
-                            text_texture_scratch,
-                            text_stroke_scratch,
-                        )?;
+                        )? {
+                            gpu_append_cpu_rasterized_text_run(
+                                text_commands,
+                                width,
+                                height,
+                                target_bounds,
+                                textures,
+                                text_layer,
+                                text_layer_dirty_bounds,
+                                retained_text_texture,
+                                text_texture_scratch,
+                                text_stroke_scratch,
+                            )?;
+                        }
                     }
                 }
                 Command::DrawTexture {
@@ -5330,6 +5338,208 @@ fn gpu_crop_text_layer(
         })?;
     let texture = Arc::new(Texture::from_framebuffer_owned(cropped));
     Ok(Some((left, top, texture)))
+}
+
+#[cfg(feature = "gpu-wgpu")]
+fn gpu_append_shaped_text_run(
+    commands: &[Command],
+    target_bounds: Rect,
+    output: &mut Vec<crate::gpu::GpuTextureDraw>,
+    retained_text_texture: &mut Option<Arc<Texture>>,
+) -> Result<bool, crate::gpu::GpuRenderError> {
+    struct Placement {
+        glyph: Arc<crate::GlyphBitmap>,
+        left: i32,
+        top: i32,
+        visible: (u32, u32, u32, u32),
+        color: Color,
+    }
+
+    let mut placements = Vec::new();
+    let mut bounds = None::<(u32, u32, u32, u32)>;
+
+    for command in commands {
+        let Command::DrawShapedText {
+            font,
+            shaped,
+            baseline,
+            transform,
+            pixel_size,
+            color,
+            clip,
+        } = command
+        else {
+            return Ok(false);
+        };
+        // The direct glyph path deliberately handles untransformed runs only.
+        // Rotated, scaled and sheared text keeps the established CPU reference path.
+        if *transform != Transform2D::IDENTITY
+            || !pixel_size.is_finite()
+            || *pixel_size <= 0.0
+            || shaped.advance_x.is_finite().not()
+            || shaped.advance_y.is_finite().not()
+        {
+            return Ok(false);
+        }
+        let Some(effective_clip) = clip.intersection(target_bounds) else {
+            continue;
+        };
+
+        let mut pen_x = f64::from(baseline.x);
+        let mut pen_y = f64::from(baseline.y);
+        for shaped_glyph in &shaped.glyphs {
+            if !shaped_glyph.x_advance.is_finite()
+                || !shaped_glyph.y_advance.is_finite()
+                || !shaped_glyph.x_offset.is_finite()
+                || !shaped_glyph.y_offset.is_finite()
+            {
+                return Ok(false);
+            }
+            let Ok(glyph_index) = u16::try_from(shaped_glyph.glyph_id) else {
+                pen_x += f64::from(shaped_glyph.x_advance);
+                pen_y -= f64::from(shaped_glyph.y_advance);
+                continue;
+            };
+            let Some(glyph) = font.0.rasterize_glyph_index(glyph_index, *pixel_size) else {
+                return Ok(false);
+            };
+            let left = pen_x + f64::from(shaped_glyph.x_offset) + f64::from(glyph.xmin);
+            let top = pen_y
+                - f64::from(shaped_glyph.y_offset)
+                - f64::from(glyph.ymin)
+                - glyph.height as f64;
+            if !left.is_finite()
+                || !top.is_finite()
+                || left < f64::from(i32::MIN)
+                || left > f64::from(i32::MAX)
+                || top < f64::from(i32::MIN)
+                || top > f64::from(i32::MAX)
+            {
+                return Ok(false);
+            }
+            if glyph.width > i32::MAX as usize || glyph.height > i32::MAX as usize {
+                return Ok(false);
+            }
+
+            if glyph.width > 0 && glyph.height > 0 && color.a != 0 {
+                let glyph_left = left.round() as i32;
+                let glyph_top = top.round() as i32;
+                let x0 = i64::from(glyph_left)
+                    .max(i64::from(effective_clip.x))
+                    .max(0);
+                let y0 = i64::from(glyph_top)
+                    .max(i64::from(effective_clip.y))
+                    .max(0);
+                let x1 = (i64::from(glyph_left) + glyph.width as i64)
+                    .min(i64::from(effective_clip.x.saturating_add(effective_clip.width)))
+                    .min(i64::from(target_bounds.x.saturating_add(target_bounds.width)));
+                let y1 = (i64::from(glyph_top) + glyph.height as i64)
+                    .min(i64::from(effective_clip.y.saturating_add(effective_clip.height)))
+                    .min(i64::from(target_bounds.y.saturating_add(target_bounds.height)));
+                if x1 > x0 && y1 > y0 {
+                    let visible = (x0 as u32, y0 as u32, x1 as u32, y1 as u32);
+                    bounds = Some(match bounds {
+                        Some((left, top, right, bottom)) => (
+                            left.min(visible.0),
+                            top.min(visible.1),
+                            right.max(visible.2),
+                            bottom.max(visible.3),
+                        ),
+                        None => visible,
+                    });
+                    placements.try_reserve(1).map_err(|_| {
+                        crate::gpu::GpuRenderError::AllocationFailed {
+                            requested_bytes: placements
+                                .len()
+                                .saturating_add(1)
+                                .saturating_mul(core::mem::size_of::<Placement>()),
+                        }
+                    })?;
+                    placements.push(Placement {
+                        glyph,
+                        left: glyph_left,
+                        top: glyph_top,
+                        visible,
+                        color: *color,
+                    });
+                }
+            }
+            pen_x += f64::from(shaped_glyph.x_advance);
+            pen_y -= f64::from(shaped_glyph.y_advance);
+            if !pen_x.is_finite() || !pen_y.is_finite() {
+                return Ok(false);
+            }
+        }
+    }
+
+    let Some((left, top, right, bottom)) = bounds else {
+        return Ok(true);
+    };
+    let width = right - left;
+    let height = bottom - top;
+    let pixel_count = (width as usize)
+        .checked_mul(height as usize)
+        .ok_or(crate::gpu::GpuRenderError::AllocationFailed {
+            requested_bytes: usize::MAX,
+        })?;
+    let mut pixels = Vec::new();
+    pixels.try_reserve_exact(pixel_count).map_err(|_| {
+        crate::gpu::GpuRenderError::AllocationFailed {
+            requested_bytes: pixel_count.saturating_mul(core::mem::size_of::<Color>()),
+        }
+    })?;
+    pixels.resize(pixel_count, Color::TRANSPARENT);
+
+    // Composite coverage in command/glyph order so overlapping marks retain
+    // the same source-over behavior as the CPU glyph renderer.
+    for placement in &placements {
+        let (x0, y0, x1, y1) = placement.visible;
+        for y in y0..y1 {
+            let source_y = (y as i64 - i64::from(placement.top)) as usize;
+            for x in x0..x1 {
+                let source_x = (x as i64 - i64::from(placement.left)) as usize;
+                let coverage = placement.glyph.bitmap
+                    [source_y * placement.glyph.width + source_x];
+                let alpha = ((u16::from(placement.color.a) * u16::from(coverage) + 127) / 255)
+                    as u8;
+                if alpha == 0 {
+                    continue;
+                }
+                let destination_index =
+                    ((y - top) as usize) * width as usize + (x - left) as usize;
+                let foreground = Color::rgba(
+                    placement.color.r,
+                    placement.color.g,
+                    placement.color.b,
+                    alpha,
+                );
+                pixels[destination_index] = foreground.blend_over(pixels[destination_index]);
+            }
+        }
+    }
+
+    let texture = if let Some(cached) = retained_text_texture.as_ref().filter(|cached| {
+        cached.width() == width && cached.height() == height && cached.pixels() == pixels
+    }) {
+        Arc::clone(cached)
+    } else {
+        Arc::new(Texture::new(width, height, pixels).map_err(|_| {
+            crate::gpu::GpuRenderError::InvalidRectangle
+        })?)
+    };
+    *retained_text_texture = Some(Arc::clone(&texture));
+    gpu_append_texture_draw(
+        &texture,
+        [0.0, 0.0, width as f32, height as f32],
+        crate::gpu::GpuRect::new(left as f32, top as f32, width as f32, height as f32),
+        false,
+        false,
+        TextureFilter::Nearest,
+        target_bounds,
+        target_bounds,
+        output,
+    )?;
+    Ok(true)
 }
 
 #[cfg(feature = "gpu-wgpu")]
@@ -10677,6 +10887,76 @@ mod tests {
                 Batch::Rectangles { start: 0, count: 1 },
                 Batch::Textures { start: 1, count: 1 },
             ],
+        );
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
+    fn shaped_text_gpu_atlas_matches_cpu_pixels_and_reuses_static_texture() {
+        use std::sync::Arc;
+
+        let font = Arc::new(
+            super::FontFace::from_bytes(include_bytes!(
+                "../tests/fixtures/NotoSansHebrew[wdth,wght].ttf"
+            ))
+            .unwrap(),
+        );
+        let target_bounds = Rect::new(0, 0, 96, 64);
+        let mut list = DisplayList::new();
+        assert!(list.push_clip(Rect::new(6, 4, 54, 28)));
+        list.draw_text(
+            font,
+            "שלום עולם",
+            Point::new(4, 24),
+            18.0,
+            Color::rgba(220, 80, 40, 210),
+        );
+        list.pop_clip();
+
+        let mut expected = Framebuffer::new(96, 64, Color::TRANSPARENT).unwrap();
+        list.replay(&mut expected);
+
+        let mut output = Vec::new();
+        let mut retained = None;
+        assert!(super::gpu_append_shaped_text_run(
+            &list.commands,
+            target_bounds,
+            &mut output,
+            &mut retained,
+        )
+        .unwrap());
+        assert_eq!(output.len(), 1);
+        let first_texture = Arc::clone(&output[0].texture);
+
+        let mut actual = Framebuffer::new(96, 64, Color::TRANSPARENT).unwrap();
+        let draw = &output[0];
+        crate::draw_texture_region_clipped(
+            &mut actual,
+            &draw.texture,
+            Rect::new(0, 0, draw.texture.width(), draw.texture.height()),
+            Rect::new(
+                draw.destination.x.round() as u32,
+                draw.destination.y.round() as u32,
+                draw.destination.width.round() as u32,
+                draw.destination.height.round() as u32,
+            ),
+            TextureFilter::Nearest,
+            target_bounds,
+        );
+        assert_eq!(actual.pixels(), expected.pixels());
+
+        output.clear();
+        assert!(super::gpu_append_shaped_text_run(
+            &list.commands,
+            target_bounds,
+            &mut output,
+            &mut retained,
+        )
+        .unwrap());
+        assert_eq!(output.len(), 1);
+        assert!(
+            Arc::ptr_eq(&first_texture, &output[0].texture),
+            "unchanged shaped text must retain its immutable atlas texture",
         );
     }
 

@@ -46,7 +46,7 @@ pub struct FontFace {
 
 #[derive(Debug)]
 struct GlyphCacheEntry {
-    glyph: Arc<CachedGlyph>,
+    glyph: Arc<GlyphBitmap>,
     bytes: usize,
     last_used: u64,
 }
@@ -121,7 +121,7 @@ impl<K: Eq + Hash + Clone> GlyphCache<K> {
         self.clock
     }
 
-    fn get(&mut self, key: &K) -> Option<Arc<CachedGlyph>> {
+    fn get(&mut self, key: &K) -> Option<Arc<GlyphBitmap>> {
         let now = self.tick();
         let previous = self.entries.get(key).map(|entry| entry.last_used);
         if let Some(previous) = previous {
@@ -140,7 +140,7 @@ impl<K: Eq + Hash + Clone> GlyphCache<K> {
         }
     }
 
-    fn insert(&mut self, key: K, glyph: Arc<CachedGlyph>) -> Arc<CachedGlyph> {
+    fn insert(&mut self, key: K, glyph: Arc<GlyphBitmap>) -> Arc<GlyphBitmap> {
         let now = self.tick();
         if let Some(previous) = self.entries.get(&key).map(|entry| entry.last_used) {
             self.lru_order.remove(&previous);
@@ -253,13 +253,13 @@ impl<K: Eq + Hash + Clone> GlyphCache<K> {
 }
 
 #[derive(Debug)]
-struct CachedGlyph {
-    xmin: i32,
-    ymin: i32,
-    width: usize,
-    height: usize,
-    advance_width: f32,
-    bitmap: Arc<[u8]>,
+pub struct GlyphBitmap {
+    pub xmin: i32,
+    pub ymin: i32,
+    pub width: usize,
+    pub height: usize,
+    pub advance_width: f32,
+    pub bitmap: Arc<[u8]>,
 }
 
 impl FontFace {
@@ -309,7 +309,7 @@ impl FontFace {
             .shape_with_direction(text, pixel_size, direction)
     }
 
-    fn glyph_index(&self, glyph_index: u16, pixel_size: f32) -> Arc<CachedGlyph> {
+    fn glyph_index(&self, glyph_index: u16, pixel_size: f32) -> Arc<GlyphBitmap> {
         let key = (pixel_size.to_bits(), glyph_index);
         {
             let mut cache = self
@@ -323,7 +323,7 @@ impl FontFace {
 
         // Rasterization can be expensive; do not serialize unrelated cache misses.
         let (metrics, bitmap) = self.font.rasterize_indexed(glyph_index, pixel_size);
-        let glyph = Arc::new(CachedGlyph {
+        let glyph = Arc::new(GlyphBitmap {
             xmin: metrics.xmin,
             ymin: metrics.ymin,
             width: metrics.width,
@@ -337,6 +337,23 @@ impl FontFace {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         cache.insert(key, glyph)
+    }
+
+    /// Returns cached raster coverage and metrics for a shaped glyph index.
+    ///
+    /// The returned bitmap is shared with the bounded per-font glyph cache. Its
+    /// coverage values are 8-bit grayscale and its dimensions are tightly packed.
+    /// Invalid pixel sizes are rejected without reaching the font rasterizer.
+    #[must_use]
+    pub fn rasterize_glyph_index(
+        &self,
+        glyph_index: u16,
+        pixel_size: f32,
+    ) -> Option<Arc<GlyphBitmap>> {
+        if !pixel_size.is_finite() || pixel_size <= 0.0 {
+            return None;
+        }
+        Some(self.glyph_index(glyph_index, pixel_size))
     }
 
     /// Returns whether this face contains a glyph for the character.
@@ -464,7 +481,7 @@ impl FontFace {
             .clear();
     }
 
-    fn glyph(&self, character: char, pixel_size: f32) -> Arc<CachedGlyph> {
+    fn glyph(&self, character: char, pixel_size: f32) -> Arc<GlyphBitmap> {
         let key = (pixel_size.to_bits(), character);
         {
             let mut cache = self
@@ -478,7 +495,7 @@ impl FontFace {
 
         // Keep expensive rasterization outside the lock so parallel misses can proceed.
         let (metrics, bitmap) = self.font.rasterize(character, pixel_size);
-        let glyph = Arc::new(CachedGlyph {
+        let glyph = Arc::new(GlyphBitmap {
             xmin: metrics.xmin,
             ymin: metrics.ymin,
             width: metrics.width,
@@ -961,7 +978,7 @@ fn shaped_run_is_safe(shaped: &ShapedText, baseline: Point) -> bool {
 
 fn draw_cached_glyph_clipped(
     target: &mut Framebuffer,
-    glyph: &CachedGlyph,
+    glyph: &GlyphBitmap,
     left: i32,
     top: i32,
     color: Color,
@@ -2857,7 +2874,7 @@ pub fn draw_text_transformed_clipped(
 #[allow(clippy::too_many_arguments)]
 fn draw_affine_glyph(
     target: &mut Framebuffer,
-    glyph: &CachedGlyph,
+    glyph: &GlyphBitmap,
     left: f32,
     top: f32,
     color: Color,
@@ -3201,12 +3218,12 @@ mod tests {
 
     #[test]
     fn glyph_cache_enforces_byte_budget_and_releases_accounting_on_clear() {
-        use super::{CachedGlyph, GlyphCache};
+        use super::{GlyphBitmap, GlyphCache};
         use std::sync::Arc;
 
         let mut cache = GlyphCache::<u8>::with_budget(8);
         let glyph = |size| {
-            Arc::new(CachedGlyph {
+            Arc::new(GlyphBitmap {
                 xmin: 0,
                 ymin: 0,
                 width: size,
@@ -3239,12 +3256,12 @@ mod tests {
 
     #[test]
     fn duplicate_cache_insert_keeps_one_bitmap_and_one_accounting_record() {
-        use super::{CachedGlyph, GlyphCache};
+        use super::{GlyphBitmap, GlyphCache};
         use std::sync::Arc;
 
         let mut cache = GlyphCache::<u8>::with_budget(16);
         let make_glyph = |value| {
-            Arc::new(CachedGlyph {
+            Arc::new(GlyphBitmap {
                 xmin: 0,
                 ymin: 0,
                 width: 2,
@@ -3307,11 +3324,11 @@ mod tests {
 
     #[test]
     fn zero_glyph_cache_budget_never_retains_empty_bitmaps() {
-        use super::{CachedGlyph, GlyphCache};
+        use super::{GlyphBitmap, GlyphCache};
         use std::sync::Arc;
 
         let empty_glyph = || {
-            Arc::new(CachedGlyph {
+            Arc::new(GlyphBitmap {
                 xmin: 0,
                 ymin: 0,
                 width: 0,
@@ -3333,12 +3350,12 @@ mod tests {
 
     #[test]
     fn runtime_glyph_cache_budget_preserves_recent_entries() {
-        use super::{CachedGlyph, GlyphCache};
+        use super::{GlyphBitmap, GlyphCache};
         use std::sync::Arc;
 
         let mut cache = GlyphCache::<u8>::with_budget(12);
         let glyph = || {
-            Arc::new(CachedGlyph {
+            Arc::new(GlyphBitmap {
                 xmin: 0,
                 ymin: 0,
                 width: 2,
@@ -3404,12 +3421,12 @@ mod tests {
 
     #[test]
     fn glyph_cache_lru_index_tracks_hits_insertions_evictions_and_clear() {
-        use super::{CachedGlyph, GlyphCache};
+        use super::{GlyphBitmap, GlyphCache};
         use std::sync::Arc;
 
         let mut cache = GlyphCache::<u8>::with_budget(12);
         let glyph = || {
-            Arc::new(CachedGlyph {
+            Arc::new(GlyphBitmap {
                 xmin: 0,
                 ymin: 0,
                 width: 2,
@@ -3456,12 +3473,12 @@ mod tests {
 
     #[test]
     fn glyph_cache_clock_rebases_without_changing_lru_eviction_order() {
-        use super::{CachedGlyph, GlyphCache};
+        use super::{GlyphBitmap, GlyphCache};
         use std::sync::Arc;
 
         let mut cache = GlyphCache::<u8>::with_budget(3);
         let glyph = || {
-            Arc::new(CachedGlyph {
+            Arc::new(GlyphBitmap {
                 xmin: 0,
                 ymin: 0,
                 width: 1,
@@ -4316,7 +4333,7 @@ mod tests {
 
     #[test]
     fn affine_glyph_renderer_preserves_identity_coverage() {
-        let glyph = super::CachedGlyph {
+        let glyph = super::GlyphBitmap {
             xmin: 0,
             ymin: 1,
             width: 2,
@@ -4342,7 +4359,7 @@ mod tests {
 
     #[test]
     fn affine_glyph_renderer_rotates_glyph_bitmap() {
-        let glyph = super::CachedGlyph {
+        let glyph = super::GlyphBitmap {
             xmin: 0,
             ymin: 1,
             width: 1,
