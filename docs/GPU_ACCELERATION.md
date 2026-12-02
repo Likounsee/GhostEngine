@@ -11,13 +11,13 @@ This document separates source-code implementation from runtime validation. The 
 | Backend foundation, adapter/device setup and off-screen target | 14% | 80% | 11.2 points |
 | Native GPU coverage of 2D commands and geometry | 23% | 67% | 15.41 points |
 | Resource reuse, staging and CPU/GPU transfer efficiency | 14% | 66% | 9.24 points |
-| Presentation, resize lifecycle and device-loss recovery | 14% | 10% | 1.4 points |
+| Presentation, resize lifecycle and device-loss recovery | 14% | 14% | 1.96 points |
 | Correctness tests, pixel parity and CI validation | 14% | 26% | 3.64 points |
 | Physical-device compatibility and repeatable benchmarks | 14% | 0% | 0.0 points |
 | General-purpose WGSL compute pipeline and buffer API | 7% | 98% | 6.86 points |
-| **Total** | **100%** |  | **47.75 points ≈ 48%** |
+| **Total** | **100%** |  | **48.31 points ≈ 48%** |
 
-The compute workstream is now estimated at 98% after adding explicit per-binding read-only/read-write storage access, GPU-context ownership checks and positive/negative validation tests. The overall release estimate remains 48% because presentation, device recovery, broader pixel parity, CI and physical-device validation dominate the remaining work. The workstream scores are engineering judgements from the implementation inventory below. They are not percentages of functions or lines of code. The estimate should move only when code, automated test results or hardware evidence closes one of the listed gaps. In particular, no speedup is implied by the 48% figure.
+The compute workstream is now estimated at 98% after adding explicit per-binding read-only/read-write storage access, GPU-context ownership checks and positive/negative validation tests. The device-loss callback and health snapshot raise the lifecycle workstream from 10% to 14%; automatic recreation, surface presentation and resource restoration remain open. The overall release estimate is now 48.31%, rounded to 48%, because broader presentation, pixel parity, CI and physical-device validation still dominate the remaining work. The workstream scores are engineering judgements from the implementation inventory below. They are not percentages of functions or lines of code. The estimate should move only when code, automated test results or hardware evidence closes one of the listed gaps. In particular, no speedup is implied by the 48% figure.
 
 ### Compute buffer readback and dispatch
 
@@ -41,7 +41,7 @@ Source of truth: `ghostengine/crates/ghostengine/src/gpu.rs` and `display_list.r
 
 | Area | Present in source | Important boundary |
 |---|---|---|
-| Adapter/device initialization | Yes | Adapter metadata and power preference; device-loss recovery is not implemented |
+| Adapter/device initialization | Partial | Adapter metadata and power preference; WGPU device-loss callback and observable health snapshot are implemented. Automatic device recreation and GPU-resource restoration are not implemented |
 | General-purpose compute | Partial | Reusable WGSL compute pipelines use a documented storage-buffer/uniform contract, reusable u32 storage buffers, in-place range writes, automatic one-dimensional workgroup sizing, validated workgroup dimensions, reusable per-buffer GPU readback staging, caller-owned CPU output reuse, asynchronous queue submission and explicit synchronous diagnostic readback. Compute tests cover shader validation, invalid workgroups, partial final workgroups, in-place writes, repeated dispatches, multiple storage buffers, GPU-generated indirect dispatch, validated GPU-to-GPU copies, bind-group cache release and reusable readback; they remain unconfirmed on CI or physical adapters. Typed uniform parameter blocks, multiple storage buffers and per-binding read-only/read-write access modes are supported through an explicit binding layout. Indirect dispatch is implemented for GPU-generated workgroup triplets. Repeated dispatches reuse the last matching bind group, and `release_cached_bind_group()` drops that retained binding set explicitly. `copy_u32_from()` moves validated ranges between distinct GPU buffers without CPU staging; out-of-range and same-buffer copies are rejected. Explicit read-only/read-write storage binding layouts are supported per binding, and buffers/pipelines reject use with a different GPU context before WGPU submission; GPU timing and compute-to-render texture hand-off are not implemented |
 | Off-screen render target | Yes | Resize recreates the color and MSAA attachments while retaining pipelines; zero extents are rejected. Not a complete native window/surface presentation path |
 | Rectangle primitives | Yes | Instanced GPU path |
