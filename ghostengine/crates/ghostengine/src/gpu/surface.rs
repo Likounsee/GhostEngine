@@ -52,11 +52,6 @@ impl fmt::Display for GpuPresentError {
 
 impl Error for GpuPresentError {}
 
-/// Native window surface that presents a GpuOffscreenTarget without CPU readback.
-///
-/// The borrowed constructor requires the window to outlive this value; the
-/// owned constructor retains an Arc to it. Resize after physical drawable-size
-/// changes. A zero-sized resize suspends presentation until restore.
 enum SurfaceWindow<'window> {
     Borrowed(&'window Window),
     Owned(Arc<Window>),
@@ -78,6 +73,11 @@ impl<'window> SurfaceWindow<'window> {
     }
 }
 
+/// Native window surface that presents a GpuOffscreenTarget without CPU readback.
+///
+/// The borrowed constructor requires the window to outlive this value; the
+/// owned constructor retains an Arc to it. Resize after physical drawable-size
+/// changes. A zero-sized resize suspends presentation until restore.
 pub struct GpuSurfaceTarget<'context, 'window> {
     context: GpuContext,
     _context_lifetime: PhantomData<&'context GpuContext>,
