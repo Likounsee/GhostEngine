@@ -7,8 +7,12 @@ use ghostengine::{GpuComputeBuffer, GpuComputePipeline, GpuContext, GpuRequestOp
 
 struct ThreadWake(std::thread::Thread);
 impl Wake for ThreadWake {
-    fn wake(self: Arc<Self>) { self.0.unpark(); }
-    fn wake_by_ref(self: &Arc<Self>) { self.0.unpark(); }
+    fn wake(self: Arc<Self>) {
+        self.0.unpark();
+    }
+    fn wake_by_ref(self: &Arc<Self>) {
+        self.0.unpark();
+    }
 }
 fn block_on<F: Future>(future: F) -> F::Output {
     let waker = Waker::from(Arc::new(ThreadWake(std::thread::current())));
@@ -39,7 +43,12 @@ fn main() {
 }
 "#;
     let argument_writer = block_on(GpuComputePipeline::new_with_storage_bindings(
-        &context, "indirect argument writer", argument_shader, "main", 1, 16,
+        &context,
+        "indirect argument writer",
+        argument_shader,
+        "main",
+        1,
+        16,
     ))?;
 
     let input: Vec<u32> = (0..4096).collect();
@@ -53,9 +62,7 @@ fn main() {
     dimensions[0..4].copy_from_slice(&(input.len().div_ceil(64) as u32).to_le_bytes());
     dimensions[4..8].copy_from_slice(&1_u32.to_le_bytes());
     dimensions[8..12].copy_from_slice(&1_u32.to_le_bytes());
-    argument_writer.dispatch_buffers(
-        &context, &[&indirect_arguments], &dimensions, [1, 1, 1],
-    )?;
+    argument_writer.dispatch_buffers(&context, &[&indirect_arguments], &dimensions, [1, 1, 1])?;
 
     let consumer_shader = r#"
 struct Params { addend: u32, len: u32, };
@@ -69,7 +76,12 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
 }
 "#;
     let consumer = block_on(GpuComputePipeline::new_with_storage_bindings(
-        &context, "indirect compute consumer", consumer_shader, "main", 2, 8,
+        &context,
+        "indirect compute consumer",
+        consumer_shader,
+        "main",
+        2,
+        8,
     ))?;
     let mut parameters = [0_u8; 8];
     parameters[..4].copy_from_slice(&42_u32.to_le_bytes());
@@ -78,13 +90,20 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     // Queue ordering ensures the producer dispatch completes before this
     // indirect command consumes its generated workgroup dimensions.
     consumer.dispatch_buffers_indirect(
-        &context, &[&source, &destination], &parameters, &indirect_arguments, 0,
+        &context,
+        &[&source, &destination],
+        &parameters,
+        &indirect_arguments,
+        0,
     )?;
 
     // Readback is intentionally synchronous and is used here only for verification.
     let output = destination.read_u32(&context)?;
     let expected: Vec<u32> = input.iter().map(|value| value + 42).collect();
     assert_eq!(output, expected);
-    println!("Indirectly dispatched {} values without CPU-side argument readback.", output.len());
+    println!(
+        "Indirectly dispatched {} values without CPU-side argument readback.",
+        output.len()
+    );
     Ok(())
 }
