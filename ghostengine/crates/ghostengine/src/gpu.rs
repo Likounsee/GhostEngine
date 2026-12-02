@@ -4652,6 +4652,55 @@ mod tests {
                 }
             }
         }
+
+        // Ten affine quads exceed the initial nine-quad texture vertex buffer.
+        // This exercises the growth path after the initial allocation has been
+        // made consistent with the declared capacity.
+        let growth_transform = crate::Transform2D::around(
+            center,
+            crate::Transform2D::new(0.94, -0.12, 0.18, 1.03, 0.0, 0.0),
+        );
+        let mut growth_list = crate::DisplayList::new();
+        for _ in 0..10 {
+            assert!(growth_list.push_transform(growth_transform));
+            growth_list.draw_shared_texture(
+                Arc::clone(&texture),
+                crate::Rect::new(2, 2, 4, 4),
+                crate::texture::TextureFilter::Nearest,
+            );
+            assert!(growth_list.pop_transform());
+        }
+        let mut growth_cpu =
+            crate::Framebuffer::new(width, height, crate::Color::TRANSPARENT)
+                .expect("create texture-buffer growth CPU reference");
+        growth_list.replay(&mut growth_cpu);
+        let growth_cpu_rgba: Vec<u8> = growth_cpu
+            .pixels()
+            .iter()
+            .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
+            .collect();
+
+        let mut growth_gpu = GpuOffscreenTarget::new_with_antialiasing(
+            &context,
+            width,
+            height,
+            GpuAntialiasingMode::CpuCoverage,
+        )
+        .expect("create texture-buffer growth GPU target");
+        growth_gpu
+            .render_display_list(&growth_list)
+            .expect("render display list beyond initial texture buffer capacity");
+        let growth_stats = growth_gpu.last_display_list_stats();
+        assert_eq!(growth_stats.texture_quads, 10);
+        assert!(
+            growth_stats.buffer_reallocations >= 1,
+            "ten affine quads must grow the initial nine-quad texture vertex buffer",
+        );
+        assert_eq!(
+            growth_gpu.read_pixels().expect("read texture-buffer growth pixels"),
+            growth_cpu_rgba,
+            "texture vertex buffer growth must preserve CPU/GPU nearest parity",
+        );
     }
 
     #[test]
