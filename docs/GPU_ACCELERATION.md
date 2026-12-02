@@ -14,8 +14,8 @@ This document separates source-code implementation from runtime validation. The 
 | Presentation, resize lifecycle and device-loss recovery | 14% | 10% | 1.4 points |
 | Correctness tests, pixel parity and CI validation | 14% | 23% | 3.22 points |
 | Physical-device compatibility and repeatable benchmarks | 14% | 0% | 0.0 points |
-| General-purpose WGSL compute pipeline and buffer API | 7% | 70% | 4.9 points |
-| **Total** | **100%** |  | **45.09 points ≈ 45%** |
+| General-purpose WGSL compute pipeline and buffer API | 7% | 80% | 5.6 points |
+| **Total** | **100%** |  | **45.79 points ≈ 46%** |
 
 The workstream scores are engineering judgements from the implementation inventory below. They are not percentages of functions or lines of code. The estimate should move only when code, automated test results or hardware evidence closes one of the listed gaps. In particular, no speedup is implied by the 45% figure.
 
@@ -38,7 +38,7 @@ Source of truth: `ghostengine/crates/ghostengine/src/gpu.rs` and `display_list.r
 | Area | Present in source | Important boundary |
 |---|---|---|
 | Adapter/device initialization | Yes | Adapter metadata and power preference; device-loss recovery is not implemented |
-| General-purpose compute | Partial | Reusable WGSL compute pipelines use a documented storage-buffer/uniform contract, reusable u32 storage buffers, in-place range writes, automatic one-dimensional workgroup sizing, validated workgroup dimensions, reusable per-buffer GPU readback staging, caller-owned CPU output reuse, asynchronous queue submission and explicit synchronous diagnostic readback. Compute tests cover shader validation, invalid workgroups, partial final workgroups, in-place writes, repeated dispatches and reusable readback; they remain unconfirmed on CI or physical adapters. Arbitrary resource layouts, multi-buffer bindings, indirect dispatch and GPU timing are not implemented |
+| General-purpose compute | Partial | Reusable WGSL compute pipelines use a documented storage-buffer/uniform contract, reusable u32 storage buffers, in-place range writes, automatic one-dimensional workgroup sizing, validated workgroup dimensions, reusable per-buffer GPU readback staging, caller-owned CPU output reuse, asynchronous queue submission and explicit synchronous diagnostic readback. Compute tests cover shader validation, invalid workgroups, partial final workgroups, in-place writes, repeated dispatches and reusable readback; they remain unconfirmed on CI or physical adapters. Typed uniform parameter blocks and multiple read-write storage buffers are supported through an explicit binding layout. Indirect dispatch, arbitrary read-only/read-write binding layouts and GPU timing are not implemented |
 | Off-screen render target | Yes | Resize recreates the color and MSAA attachments while retaining pipelines; zero extents are rejected. Not a complete native window/surface presentation path |
 | Rectangle primitives | Yes | Instanced GPU path |
 | Triangle geometry | Yes | GPU vertex path |
@@ -58,7 +58,7 @@ Source of truth: `ghostengine/crates/ghostengine/src/gpu.rs` and `display_list.r
 
 ## What “GPU accelerated” means today
 
-The backend executes a meaningful subset of 2D rendering on the GPU and now exposes an initial general-purpose compute path. The compute API supports reusable WGSL pipelines, u32 storage buffers, in-place range updates, automatic 1D workgroup sizing, a per-pipeline reusable uniform buffer, per-buffer reusable GPU readback staging and caller-owned CPU output reuse. Explicit readback remains synchronous. `gpu_compute_demo` shows setup and dispatch; `gpu_compute_bench` compares CPU and GPU end-to-end while checking result parity. Textured draws preserve axis-aligned scale, translation, reflections, rotation and shear using GPU texture meshes; convex polygon clipping interpolates UVs at clip intersections. Shaped identity-transform text runs now build a compact glyph-coverage atlas from cached CPU-rasterized glyph bitmaps and submit it as one ordered GPU texture draw; unchanged atlas content reuses its immutable texture identity. OpenType shaping, bidi ordering and glyph rasterization remain CPU-side, while rotated/scaled/sheared and unshaped compatibility text continues through the retained CPU framebuffer fallback. This is GPU text compositing, not fully native GPU font rasterization. This does **not** mean every GhostEngine operation runs natively on the GPU, nor does it prove that a given workload is faster than the CPU renderer.
+The backend executes a meaningful subset of 2D rendering on the GPU and now exposes an initial general-purpose compute path. The compute API supports reusable WGSL pipelines, multiple u32 storage buffers, caller-defined uniform parameter blocks, in-place range updates, automatic 1D workgroup sizing, a per-pipeline reusable uniform buffer, per-buffer reusable GPU readback staging and caller-owned CPU output reuse. Explicit readback remains synchronous. `gpu_compute_demo` shows the single-buffer path, `gpu_compute_multi_demo` shows separate source/destination buffers, and `gpu_compute_bench` compares CPU and GPU end-to-end while checking result parity. Textured draws preserve axis-aligned scale, translation, reflections, rotation and shear using GPU texture meshes; convex polygon clipping interpolates UVs at clip intersections. Shaped identity-transform text runs now build a compact glyph-coverage atlas from cached CPU-rasterized glyph bitmaps and submit it as one ordered GPU texture draw; unchanged atlas content reuses its immutable texture identity. OpenType shaping, bidi ordering and glyph rasterization remain CPU-side, while rotated/scaled/sheared and unshaped compatibility text continues through the retained CPU framebuffer fallback. This is GPU text compositing, not fully native GPU font rasterization. This does **not** mean every GhostEngine operation runs natively on the GPU, nor does it prove that a given workload is faster than the CPU renderer.
 
 In particular:
 - CPU translation still walks display-list commands and prepares vertex/staging data.
@@ -79,7 +79,7 @@ Both the per-font glyph caches and the GPU texture cache now maintain timestamp-
 
 ### P0 — correctness and lifecycle
 - [ ] Run the WGSL compute dispatch/readback test on an adapter-backed CI runner and at least one physical GPU; fix any WGPU validation or cross-backend issues. A new GitHub Actions matrix now compiles the GPU-enabled examples and runs GPU-enabled unit tests on Ubuntu, Windows and macOS; results are pending.
-- [x] Add compute tests for invalid WGSL, invalid workgroup sizes, partial final workgroups, in-place buffer writes, repeated dispatches and reusable readback/output storage. `gpu_compute_demo` and `gpu_compute_bench` are registered for the `gpu-wgpu` feature; neither example has been executed in this environment.
+- [x] Add compute tests for invalid WGSL, invalid workgroup sizes, partial final workgroups, in-place buffer writes, repeated dispatches and reusable readback/output storage. `gpu_compute_demo`, `gpu_compute_multi_demo` and `gpu_compute_bench` are registered for the `gpu-wgpu` feature; none has been executed in this environment.
 - [ ] Add oversized-buffer and cross-context misuse tests.
 - [x] Expose an explicit CPU-coverage target mode so applications can preserve hard edges for commands that did not request antialiasing; add policy-selection regression coverage. The default target-wide MSAA mode still affects all GPU primitives, so a true mixed per-command AA/MSAA rendering design remains outstanding.
 - [ ] Add pixel-reference tests comparing GPU output with CPU output for each supported primitive, texture mode, gradient, fill rule, clip and supported stroke topology.
@@ -90,7 +90,7 @@ Both the per-font glyph caches and the GPU texture cache now maintain timestamp-
 - [ ] Define and test resource-cache retention/invalidation across target resize and device recreation.
 
 ### P1 — coverage
-- [ ] Extend the compute binding contract to multiple storage buffers and typed parameter blocks; add safe buffer updates without readback.
+- [x] Add multiple read-write storage bindings and caller-sized uniform parameter blocks through `new_with_storage_bindings()` and `dispatch_buffers()`; adapter-backed parity coverage and a dedicated example are authored but not yet run.
 - [ ] Add indirect dispatch and compute-to-render resource hand-off where supported, with explicit synchronization rules.
 - [x] Complete the source-level inventory of every `Command` variant: the GPU translation match is exhaustive at compile time, and each variant has an explicit native-GPU or CPU-prepared/GPU-executed path. Runtime pixel parity and hardware coverage remain separate, incomplete validation gates.
 - [x] Add an ordered GPU glyph-atlas compositing path for shaped identity-transform text; retain the CPU fallback for affine and unshaped text.
