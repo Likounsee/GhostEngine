@@ -4211,7 +4211,10 @@ mod tests {
 
         let mut invalid_region_pixels = Vec::new();
         assert!(matches!(
-            target.read_pixels_region_into(crate::Rect::new(6, 4, 2, 2), &mut invalid_region_pixels),
+            target.read_pixels_region_into(
+                crate::Rect::new(6, 4, 2, 2),
+                &mut invalid_region_pixels,
+            ),
             Err(GpuRenderError::InvalidRectangle)
         ));
         assert!(matches!(
