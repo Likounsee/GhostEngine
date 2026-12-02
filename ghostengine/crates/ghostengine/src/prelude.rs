@@ -34,3 +34,5 @@ pub use crate::gpu::{
     GpuAdapterInfo, GpuColor, GpuContext, GpuDeviceStatus, GpuInitError, GpuOffscreenTarget, GpuPowerPreference,
     GpuRect, GpuRectInstance, GpuRenderError, GpuRequestOptions, GpuStorageAccess,
 };
+#[cfg(feature = "native-window")]
+pub use crate::gpu::{GpuPresentError, GpuPresentStatus, GpuSurfaceTarget};
