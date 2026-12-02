@@ -5495,7 +5495,7 @@ fn gpu_append_shaped_text_run(
 
     // Composite coverage in command/glyph order so overlapping marks retain
     // the same source-over behavior as the CPU glyph renderer.
-    for placement in &placements {
+    for placement in placements.iter() {
         let (x0, y0, x1, y1) = placement.visible;
         for y in y0..y1 {
             let source_y = (y as i64 - i64::from(placement.top)) as usize;
@@ -6673,6 +6673,8 @@ mod tests {
     use super::DisplayList;
     #[cfg(feature = "gpu-wgpu")]
     use crate::rasterizer::Gradient;
+    #[cfg(feature = "gpu-wgpu")]
+    use crate::texture::{TextureDrawScratch, TextureFilter};
     #[cfg(feature = "gpu-wgpu")]
     use crate::Path;
     use crate::{Color, Framebuffer, Point, Rect, StrokeStyle, Transform2D};
