@@ -24,7 +24,7 @@ The general-purpose WGSL compute API is a supporting capability, not the definit
 | Physical-device compatibility and repeatable benchmarks | 10% | 0% | 0.0 points |
 | **Total** | **100%** |  | **54.55 points ≈ 55%** |
 
-The general-purpose WGSL compute API is a supporting capability and is deliberately excluded from this release percentage. Its implementation status remains separately estimated at 98%; that number does not increase the completion estimate for the 2D GPU renderer. The native GPU host, owned GPU render target and owned WGPU surface now form an application-facing source path with resize and redraw scheduling. This raises implementation coverage, but the path is not yet compiled or run on a desktop in this environment. Device/resource recovery, GPU/CPU pixel parity and real hardware validation remain open. These percentages are engineering judgements from the implementation inventory below, not percentages of functions or lines of code. The estimate should move only when code, automated test results or hardware evidence closes one of the listed gaps. In particular, no speedup is implied by the 54.55% figure.
+The general-purpose WGSL compute API is a supporting capability and is deliberately excluded from this release percentage. Its implementation status remains separately estimated at 98%; that number does not increase the completion estimate for the 2D GPU renderer. The native GPU host, owned GPU render target and owned WGPU surface now form an application-facing source path with resize and redraw scheduling. This raises implementation coverage, but the path is not yet compiled or run on a desktop in this environment. Automatic device/resource recreation, GPU/CPU pixel parity and real hardware validation remain open. These percentages are engineering judgements from the implementation inventory below, not percentages of functions or lines of code. The estimate should move only when code, automated test results or hardware evidence closes one of the listed gaps. In particular, no speedup is implied by the 54.55% figure.
 
 ### Compute buffer readback and dispatch
 
@@ -63,7 +63,7 @@ Source of truth: `ghostengine/crates/ghostengine/src/gpu.rs` and `display_list.r
 | Resource reuse | Yes | Persistent vertex/staging storage, texture cache, gradient LUT cache and bounded growth; `release_display_list_staging()` explicitly drops retained CPU staging, translated display-list vectors, path tessellation scratch and antialias coverage scratch between frames and text-atlas placement/pixel scratch plus texture sampling/stroke scratch without clearing GPU resources |
 | CPU fallback | Yes | CPU renderer remains available; selected GPU translation fallbacks still prepare CPU coverage/rectangles before upload |
 | Native GPU presentation | Integrated source path — unvalidated | `DesktopHost::run_gpu_with_config_control` creates a surface-compatible adapter/device, owns a persistent GPU off-screen target and WGPU surface, routes normalized Winit events, resizes both GPU targets, schedules redraws and presents directly without CPU readback. The existing CPU/Softbuffer runner remains available. The new runner and example are not yet compiled or exercised on hardware. |
-| Device-loss recovery | Not established | Resource recreation and recovery behavior need implementation/validation |
+| Device-loss handling | Terminal error path implemented | Render-target and compute operations reject submissions after loss and return the driver reason; automatic context/resource recreation remains open |
 | GPU-vs-CPU image equivalence | Incomplete | Source-level tests exist, but broad rendered-pixel parity on physical devices is not established |
 | Physical GPU benchmarks | Not established | No repeatable physical Windows/Linux/macOS end-to-end benchmark evidence recorded here |
 
@@ -108,7 +108,7 @@ DesktopHost::run_gpu_with_host_events_control(
 )?;
 ```
 
-The existing `DesktopHost::run_with_config_control` CPU/Softbuffer entry point is unchanged and remains the fallback. The GPU host source path has not yet been compiled or run in this environment. Surface/device recovery, GPU/CPU pixel parity, real-device frame pacing and Windows/Linux/macOS hardware validation remain release gates.
+The existing `DesktopHost::run_with_config_control` CPU/Softbuffer entry point is unchanged and remains the fallback. The GPU host source path has not yet been compiled or run in this environment. Automatic device/resource recreation, GPU/CPU pixel parity, real-device frame pacing and Windows/Linux/macOS hardware validation remain release gates.
 
 ## Glyph-cache eviction complexity
 
@@ -127,7 +127,8 @@ Both the per-font glyph caches and the GPU texture cache now maintain timestamp-
 - [x] Expose an explicit CPU-coverage target mode so applications can preserve hard edges for commands that did not request antialiasing; add policy-selection regression coverage. The default target-wide MSAA mode still affects all GPU primitives, so a true mixed per-command AA/MSAA rendering design remains outstanding.
 - [ ] Add pixel-reference tests comparing GPU output with CPU output for each supported primitive, texture mode, gradient, fill rule, clip and supported stroke topology.
 - [ ] Exercise alpha compositing and overlapping geometry, especially native stroke meshes where overdraw can change translucent results.
-- [ ] Implement device-loss detection/recovery or explicitly return a stable terminal backend error and document recreation requirements.
+- [x] Detect device loss and return stable terminal errors from render and compute operations; document context/resource recreation requirements.
+- [ ] Implement automatic context and GPU-resource recreation after device loss.
 - [x] Validate non-zero target dimensions against the device limit before target creation or resize.
 - [ ] Add adapter-backed pixel readback/parity tests, minimized-window policy and target recreation coverage.
 - [ ] Define and test resource-cache retention/invalidation across target resize and device recreation.
