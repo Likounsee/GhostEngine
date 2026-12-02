@@ -80,12 +80,12 @@ In particular:
 
 ## Initial native surface presentation
 
-GpuSurfaceTarget provides the first end-to-end native presentation step for the 2D GPU renderer. It creates a WGPU surface from a Winit Window, selects a supported surface format/present mode/alpha mode, configures the swapchain, handles physical resize and zero-sized minimize/restore, and draws the off-screen target with a fullscreen GPU triangle. The source target is sampled directly; there is no image map, staging readback or CPU framebuffer in the presentation path.
+GpuSurfaceTarget provides the first end-to-end native presentation step for the 2D GPU renderer. It selects an adapter compatible with the supplied Winit Window, creates a WGPU surface, selects a supported surface format/present mode/alpha mode, configures the swapchain, handles physical resize and zero-sized minimize/restore, and draws the off-screen target with a fullscreen GPU triangle. The source target is sampled directly; there is no image map, staging readback or CPU framebuffer in the presentation path.
 
 Enable the gpu-native-window Cargo feature (which enables gpu-wgpu and native-window). The API is intentionally GhostEngine-owned and does not expose WGPU types:
 
 ```rust
-let context = GpuContext::request(GpuRequestOptions::default()).await?;
+let context = GpuContext::request_for_window(GpuRequestOptions::default(), &window).await?;
 let mut offscreen = GpuOffscreenTarget::new(&context, width, height)?;
 let mut surface = GpuSurfaceTarget::new(&context, &window, width, height)?;
 
