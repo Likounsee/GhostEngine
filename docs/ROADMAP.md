@@ -49,7 +49,8 @@ The optional WGPU-backed off-screen renderer already exists and is being extende
 Implemented foundations include adapter/device creation, capability-gated MSAA, persistent GPU buffers, ordered mixed display-list batches, rectangle instances, triangle meshes, cached texture sampling and nine-slice, shader-evaluated gradients, GPU path tessellation, selected native stroke meshes, and CPU fallback paths for unsupported cases. See [GPU_ACCELERATION.md](GPU_ACCELERATION.md) for the source-backed coverage matrix.
 
 ### Remaining GPU exit criteria
-- [ ] Define and validate a stable backend lifecycle, including device loss, resource recreation and shutdown.
+- [x] Observe WGPU device loss through a callback and expose a backend-independent health snapshot.
+- [ ] Define and validate full backend lifecycle recovery, including context recreation, resource restoration and shutdown.
 - [ ] Complete GPU coverage for the supported 2D command/resource model; explicitly document every CPU fallback and its cost.
 - [ ] Resolve antialiasing semantics so explicitly non-antialiased operations are not unintentionally changed by a globally multisampled target.
 - [ ] Reduce measured CPU preparation, allocation and upload overhead without regressing correctness.
