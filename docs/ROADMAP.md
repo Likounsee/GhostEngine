@@ -56,7 +56,7 @@ Implemented foundations include adapter/device creation, capability-gated MSAA, 
 - [ ] Add GPU-vs-CPU pixel/reference tests for supported operations and fallback-equivalence tests for unsupported operations.
 - [ ] Validate texture formats, limits, MSAA and shader behavior through the shared WGPU abstraction on Windows, Linux and macOS where compatible backends are available. Representative integrated/discrete devices are validation targets, not separate vendor-specific implementations.
 - [ ] Add repeatable GPU benchmarks separating translation, upload, submission, synchronization and presentation costs.
-- [x] Add a reusable WGSL compute API with multiple storage buffers, caller-defined uniform blocks and GPU-generated indirect dispatch arguments; adapter-backed tests and examples are authored but await execution.
+- [x] Add a reusable WGSL compute API with multiple storage buffers, caller-defined uniform blocks, explicit per-binding read-only/read-write access and GPU-generated indirect dispatch arguments; adapter-backed tests and examples are authored but await execution.
 - [ ] Implement or explicitly scope native surface presentation; off-screen rendering alone is not a complete application GPU path.
 - [ ] Obtain exact-HEAD CI and real-device validation evidence before making compatibility or performance claims.
 
