@@ -1207,6 +1207,8 @@ pub struct TextureDrawScratch {
     horizontal_samples: Vec<(usize, usize, f32)>,
     horizontal_cache: Vec<[f32; 4]>,
     region_horizontal_cache: Vec<[f32; 4]>,
+    #[cfg(feature = "gpu-wgpu")]
+    gpu_atlas_pixels: Vec<Color>,
     cached_bilinear_key: Option<BilinearCacheKey>,
     cached_region_bilinear_key: Option<RegionBilinearCacheKey>,
 }
@@ -1233,6 +1235,18 @@ impl TextureDrawScratch {
                     .capacity()
                     .saturating_mul(core::mem::size_of::<[f32; 4]>()),
             )
+            .saturating_add({
+                #[cfg(feature = "gpu-wgpu")]
+                {
+                    self.gpu_atlas_pixels
+                        .capacity()
+                        .saturating_mul(core::mem::size_of::<Color>())
+                }
+                #[cfg(not(feature = "gpu-wgpu"))]
+                {
+                    0
+                }
+            })
     }
     /// Clears cached sampling data while retaining reusable allocations.
     pub fn clear(&mut self) {
@@ -1240,6 +1254,8 @@ impl TextureDrawScratch {
         self.horizontal_samples.clear();
         self.horizontal_cache.clear();
         self.region_horizontal_cache.clear();
+        #[cfg(feature = "gpu-wgpu")]
+        self.gpu_atlas_pixels.clear();
         self.cached_bilinear_key = None;
         self.cached_region_bilinear_key = None;
     }
@@ -1250,7 +1266,16 @@ impl TextureDrawScratch {
         self.horizontal_samples.shrink_to_fit();
         self.horizontal_cache.shrink_to_fit();
         self.region_horizontal_cache.shrink_to_fit();
+        #[cfg(feature = "gpu-wgpu")]
+        self.gpu_atlas_pixels.shrink_to_fit();
     }
+
+    /// Returns reusable CPU pixel storage for GPU shaped-text atlas composition.
+    #[cfg(feature = "gpu-wgpu")]
+    pub(crate) fn gpu_atlas_pixels_mut(&mut self) -> &mut Vec<Color> {
+        &mut self.gpu_atlas_pixels
+    }
+
     /// Releases scratch allocations when their logical footprint exceeds budget.
     pub fn trim_to_budget(&mut self, budget_bytes: usize) -> usize {
         let before = self.allocated_bytes();
