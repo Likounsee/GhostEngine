@@ -5,7 +5,7 @@
 //! is performed on this path.
 
 use super::{GpuContext, GpuOffscreenTarget};
-use std::{error::Error, fmt};
+use std::{error::Error, fmt, marker::PhantomData, sync::Arc};
 use winit::window::Window;
 
 /// Result of attempting to present one GPU-rendered frame.
@@ -57,9 +57,31 @@ impl Error for GpuPresentError {}
 /// The window must outlive this value. Resize it when the native window's
 /// physical pixel size changes. A zero-sized resize suspends presentation until
 /// a non-zero size is supplied.
+enum SurfaceWindow<'window> {
+    Borrowed(&'window Window),
+    Owned(Arc<Window>),
+}
+
+impl<'window> SurfaceWindow<'window> {
+    fn create_surface(
+        &self,
+        instance: &wgpu::Instance,
+    ) -> Result<wgpu::Surface<'window>, GpuPresentError> {
+        match self {
+            Self::Borrowed(window) => instance
+                .create_surface(*window)
+                .map_err(|error| GpuPresentError::SurfaceCreation(error.to_string())),
+            Self::Owned(window) => instance
+                .create_surface(Arc::clone(window))
+                .map_err(|error| GpuPresentError::SurfaceCreation(error.to_string())),
+        }
+    }
+}
+
 pub struct GpuSurfaceTarget<'context, 'window> {
-    context: &'context GpuContext,
-    window: &'window Window,
+    context: GpuContext,
+    _context_lifetime: PhantomData<&'context GpuContext>,
+    window: SurfaceWindow<'window>,
     surface: wgpu::Surface<'window>,
     config: wgpu::SurfaceConfiguration,
     width: u32,
@@ -80,15 +102,31 @@ impl<'context, 'window> GpuSurfaceTarget<'context, 'window> {
         width: u32,
         height: u32,
     ) -> Result<Self, GpuPresentError> {
-        validate_dimensions(context, width, height)?;
-        if context.is_device_lost() {
-            return Err(GpuPresentError::DeviceLost);
-        }
-
         let surface = context
             ._instance
             .create_surface(window)
             .map_err(|error| GpuPresentError::SurfaceCreation(error.to_string()))?;
+        Self::create(
+            context.clone(),
+            SurfaceWindow::Borrowed(window),
+            surface,
+            width,
+            height,
+        )
+    }
+
+    fn create(
+        context: GpuContext,
+        window: SurfaceWindow<'window>,
+        surface: wgpu::Surface<'window>,
+        width: u32,
+        height: u32,
+    ) -> Result<Self, GpuPresentError> {
+        validate_dimensions(&context, width, height)?;
+        if context.is_device_lost() {
+            return Err(GpuPresentError::DeviceLost);
+        }
+
         let capabilities = surface.get_capabilities(&context._adapter);
         if capabilities.formats.is_empty() {
             return Err(GpuPresentError::UnsupportedSurface);
@@ -171,10 +209,11 @@ impl<'context, 'window> GpuSurfaceTarget<'context, 'window> {
             mipmap_filter: wgpu::FilterMode::Nearest,
             ..Default::default()
         });
-        let pipeline = create_presentation_pipeline(context, format, &bind_group_layout);
+        let pipeline = create_presentation_pipeline(&context, format, &bind_group_layout);
 
         let target = Self {
             context,
+            _context_lifetime: PhantomData,
             window,
             surface,
             config,
@@ -185,7 +224,7 @@ impl<'context, 'window> GpuSurfaceTarget<'context, 'window> {
             pipeline,
             source_bind_group: None,
         };
-        target.surface.configure(&context._device, &target.config);
+        target.surface.configure(&target.context._device, &target.config);
         Ok(target)
     }
 
@@ -205,7 +244,7 @@ impl<'context, 'window> GpuSurfaceTarget<'context, 'window> {
             self.height = height;
             return Ok(());
         }
-        validate_dimensions(self.context, width, height)?;
+        validate_dimensions(&self.context, width, height)?;
         self.width = width;
         self.height = height;
         self.config.width = width;
@@ -247,11 +286,7 @@ impl<'context, 'window> GpuSurfaceTarget<'context, 'window> {
                 }
             }
             Err(wgpu::SurfaceError::Lost) => {
-                self.surface = self
-                    .context
-                    ._instance
-                    .create_surface(self.window)
-                    .map_err(|error| GpuPresentError::SurfaceCreation(error.to_string()))?;
+                self.surface = self.window.create_surface(&self.context._instance)?;
                 self.surface.configure(&self.context._device, &self.config);
                 match self.surface.get_current_texture() {
                     Ok(frame) => frame,
@@ -329,6 +364,31 @@ impl<'context, 'window> GpuSurfaceTarget<'context, 'window> {
             self.surface.configure(&self.context._device, &self.config);
         }
         Ok(GpuPresentStatus::Presented)
+    }
+}
+
+impl GpuSurfaceTarget<'static, 'static> {
+    /// Creates a surface that owns an Arc to its native window.
+    ///
+    /// The returned target can be stored in a Winit event-loop application
+    /// alongside the window without creating a self-referential struct.
+    pub fn new_owned(
+        context: GpuContext,
+        window: Arc<Window>,
+        width: u32,
+        height: u32,
+    ) -> Result<Self, GpuPresentError> {
+        let surface = context
+            ._instance
+            .create_surface(Arc::clone(&window))
+            .map_err(|error| GpuPresentError::SurfaceCreation(error.to_string()))?;
+        Self::create(
+            context,
+            SurfaceWindow::Owned(window),
+            surface,
+            width,
+            height,
+        )
     }
 }
 
