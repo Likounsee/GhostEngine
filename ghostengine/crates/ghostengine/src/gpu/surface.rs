@@ -257,6 +257,7 @@ impl<'context, 'window> GpuSurfaceTarget<'context, 'window> {
                 }
             }
             Err(wgpu::SurfaceError::OutOfMemory) => return Err(GpuPresentError::OutOfMemory),
+            Err(error) => return Err(GpuPresentError::SurfaceAcquisition(format!("{error:?}"))),
         };
 
         let surface_view = frame.texture.create_view(&wgpu::TextureViewDescriptor::default());
