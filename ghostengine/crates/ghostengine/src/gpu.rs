@@ -3638,26 +3638,59 @@ struct VertexOutput {
         self.sample_count
     }
 
-    /// Reads the resolved target pixels into a newly allocated, tightly packed RGBA8 vector.
+    /// Reads the full resolved target into a newly allocated, tightly packed RGBA8 vector.
     ///
     /// The GPU staging buffer is retained and reused by this target. For repeated
     /// captures, prefer read_pixels_into to also reuse the CPU output allocation.
     /// This operation synchronizes with the GPU and is intended for screenshots,
     /// diagnostics and pixel-reference tests, not for a latency-sensitive frame loop.
     pub fn read_pixels(&self) -> Result<Vec<u8>, GpuRenderError> {
-        let mut pixels = Vec::new();
-        self.read_pixels_into(&mut pixels)?;
-        Ok(pixels)
+        self.read_pixels_region(crate::Rect::new(0, 0, self.width, self.height))
     }
 
-    /// Reads the resolved target into caller-owned, tightly packed row-major RGBA8 storage.
+    /// Reads the full target into caller-owned, tightly packed row-major RGBA8 storage.
     ///
     /// Existing vector capacity is reused when it is large enough. The target also
     /// retains its GPU staging buffer between calls, growing it geometrically only
     /// when a larger target requires more storage.
     pub fn read_pixels_into(&self, pixels: &mut Vec<u8>) -> Result<(), GpuRenderError> {
+        self.read_pixels_region_into(
+            crate::Rect::new(0, 0, self.width, self.height),
+            pixels,
+        )
+    }
+
+    /// Reads a target rectangle into a newly allocated, tightly packed RGBA8 vector.
+    ///
+    /// The rectangle must be non-empty and entirely inside the target. Pixels are
+    /// returned row-major from the rectangle's top-left corner.
+    pub fn read_pixels_region(&self, region: crate::Rect) -> Result<Vec<u8>, GpuRenderError> {
+        let mut pixels = Vec::new();
+        self.read_pixels_region_into(region, &mut pixels)?;
+        Ok(pixels)
+    }
+
+    /// Reads a target rectangle into caller-owned, tightly packed row-major RGBA8 storage.
+    ///
+    /// The rectangle must be non-empty and entirely inside the target. Existing
+    /// output capacity and the target's GPU staging allocation are reused when possible.
+    pub fn read_pixels_region_into(
+        &self,
+        region: crate::Rect,
+        pixels: &mut Vec<u8>,
+    ) -> Result<(), GpuRenderError> {
+        let right = u64::from(region.x) + u64::from(region.width);
+        let bottom = u64::from(region.y) + u64::from(region.height);
+        if region.width == 0
+            || region.height == 0
+            || right > u64::from(self.width)
+            || bottom > u64::from(self.height)
+        {
+            return Err(GpuRenderError::InvalidRectangle);
+        }
+
         let (padded_bytes_per_row, buffer_size, output_size) =
-            readback_buffer_layout(self.width, self.height)?;
+            readback_buffer_layout(region.width, region.height)?;
         let max_buffer_size = self.context._device.limits().max_buffer_size;
         if buffer_size > max_buffer_size {
             return Err(GpuRenderError::BatchTooLarge {
@@ -3699,7 +3732,7 @@ struct VertexOutput {
         let buffer = readback
             .buffer
             .as_ref()
-            .expect("readback buffer is allocated for every non-empty target");
+            .expect("readback buffer is allocated for every non-empty region");
 
         let mut encoder =
             self.context
@@ -3711,7 +3744,11 @@ struct VertexOutput {
             wgpu::TexelCopyTextureInfo {
                 texture: &self._texture,
                 mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
+                origin: wgpu::Origin3d {
+                    x: region.x,
+                    y: region.y,
+                    z: 0,
+                },
                 aspect: wgpu::TextureAspect::All,
             },
             wgpu::TexelCopyBufferInfo {
@@ -3719,12 +3756,12 @@ struct VertexOutput {
                 layout: wgpu::TexelCopyBufferLayout {
                     offset: 0,
                     bytes_per_row: Some(padded_bytes_per_row),
-                    rows_per_image: Some(self.height),
+                    rows_per_image: Some(region.height),
                 },
             },
             wgpu::Extent3d {
-                width: self.width,
-                height: self.height,
+                width: region.width,
+                height: region.height,
                 depth_or_array_layers: 1,
             },
         );
@@ -3752,8 +3789,8 @@ struct VertexOutput {
         let mapped = slice.get_mapped_range();
         let copy_result = copy_readback_rows(
             &mapped,
-            self.width,
-            self.height,
+            region.width,
+            region.height,
             padded_bytes_per_row,
             pixels,
         );
@@ -4156,6 +4193,31 @@ mod tests {
         assert_eq!(reusable_pixels.capacity(), reusable_capacity);
         assert_eq!(reusable_pixels, gpu_pixels);
         assert_eq!(target.readback_stats(), initial_readback_stats);
+
+        // Partial captures copy only the requested rectangle and keep the same
+        // reusable staging allocation rather than reading the complete target.
+        let region = crate::Rect::new(2, 1, 3, 2);
+        let region_pixels = target
+            .read_pixels_region(region)
+            .expect("read a sub-rectangle of the target");
+        let mut expected_region = Vec::new();
+        for y in region.y..region.y + region.height {
+            let row_start = ((y * width + region.x) * 4) as usize;
+            let row_end = row_start + (region.width * 4) as usize;
+            expected_region.extend_from_slice(&gpu_pixels[row_start..row_end]);
+        }
+        assert_eq!(region_pixels, expected_region);
+        assert_eq!(target.readback_stats(), initial_readback_stats);
+
+        let mut invalid_region_pixels = Vec::new();
+        assert!(matches!(
+            target.read_pixels_region_into(crate::Rect::new(6, 4, 2, 2), &mut invalid_region_pixels),
+            Err(GpuRenderError::InvalidRectangle)
+        ));
+        assert!(matches!(
+            target.read_pixels_region_into(crate::Rect::new(0, 0, 0, 1), &mut invalid_region_pixels),
+            Err(GpuRenderError::InvalidRectangle)
+        ));
 
         // Growing the target past the previous row-aligned allocation grows
         // the staging buffer once; subsequent reads at that size must reuse it.
