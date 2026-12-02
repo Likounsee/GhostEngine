@@ -206,7 +206,7 @@ impl GpuContext {
                 status.loss_reason = Some(format!("{reason:?}: {message}"));
             }
         });
-        device.on_uncaptured_error(Arc::new({
+        device.on_uncaptured_error(Box::new({
             let status = Arc::clone(&device_status);
             move |error: wgpu::Error| {
                 let mut status = status
@@ -7168,8 +7168,10 @@ impl GpuComputePipeline {
             });
             *bind_group_cache = Some((key, bind_group));
         }
-        let bind_group = &bind_group_cache.as_ref()
-            .expect("indirect compute bind group cache was populated").1;
+        let bind_group = &bind_group_cache
+            .as_ref()
+            .expect("indirect compute bind group cache was populated")
+            .1;
 
         let mut encoder = context._device.create_command_encoder(
             &wgpu::CommandEncoderDescriptor {
@@ -7182,7 +7184,7 @@ impl GpuComputePipeline {
                 timestamp_writes: None,
             });
             pass.set_pipeline(&self.pipeline);
-            pass.set_bind_group(0, &bind_group, &[]);
+            pass.set_bind_group(0, bind_group, &[]);
             pass.dispatch_workgroups_indirect(&indirect_buffer.buffer, indirect_offset);
         }
         context._queue.submit(Some(encoder.finish()));
