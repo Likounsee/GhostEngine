@@ -71,6 +71,7 @@ impl From<wgpu::AdapterInfo> for GpuAdapterInfo {
 pub enum GpuInitError {
     AdapterUnavailable(String),
     DeviceRequestFailed(String),
+    SurfaceCreation(String),
 }
 
 impl fmt::Display for GpuInitError {
@@ -84,6 +85,9 @@ impl fmt::Display for GpuInitError {
             }
             Self::DeviceRequestFailed(reason) => {
                 write!(formatter, "could not create the GPU device: {reason}")
+            }
+            Self::SurfaceCreation(reason) => {
+                write!(formatter, "could not create a compatible GPU surface: {reason}")
             }
         }
     }
@@ -129,6 +133,31 @@ impl GpuContext {
     /// async runtime or executor.
     pub async fn request(options: GpuRequestOptions) -> Result<Self, GpuInitError> {
         let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
+        Self::request_with_surface(instance, options, None).await
+    }
+
+    /// Requests an adapter that can present to the supplied native window.
+    ///
+    /// Prefer this constructor for windowed GPU rendering: on hybrid-GPU
+    /// systems, adapter selection must account for surface compatibility rather
+    /// than selecting a high-performance adapter that may not drive the window.
+    #[cfg(feature = "native-window")]
+    pub async fn request_for_window(
+        options: GpuRequestOptions,
+        window: &winit::window::Window,
+    ) -> Result<Self, GpuInitError> {
+        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
+        let surface = instance
+            .create_surface(window)
+            .map_err(|error| GpuInitError::SurfaceCreation(error.to_string()))?;
+        Self::request_with_surface(instance, options, Some(&surface)).await
+    }
+
+    async fn request_with_surface(
+        instance: wgpu::Instance,
+        options: GpuRequestOptions,
+        compatible_surface: Option<&wgpu::Surface<'_>>,
+    ) -> Result<Self, GpuInitError> {
         let power_preference = match options.power_preference {
             GpuPowerPreference::HighPerformance => wgpu::PowerPreference::HighPerformance,
             GpuPowerPreference::LowPower => wgpu::PowerPreference::LowPower,
@@ -137,7 +166,7 @@ impl GpuContext {
         let adapter = instance
             .request_adapter(&wgpu::RequestAdapterOptions {
                 power_preference,
-                compatible_surface: None,
+                compatible_surface,
                 force_fallback_adapter: options.force_fallback_adapter,
             })
             .await
