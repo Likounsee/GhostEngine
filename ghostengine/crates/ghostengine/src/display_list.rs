@@ -10934,15 +10934,19 @@ mod tests {
 
         let mut output = Vec::new();
         let mut retained = None;
+        let mut texture_scratch = TextureDrawScratch::default();
         assert!(super::gpu_append_shaped_text_run(
             &list.commands,
             target_bounds,
             &mut output,
             &mut retained,
+            &mut texture_scratch,
         )
         .unwrap());
         assert_eq!(output.len(), 1);
         let first_texture = Arc::clone(&output[0].texture);
+        let first_scratch_bytes = texture_scratch.allocated_bytes();
+        assert!(first_scratch_bytes > 0, "shaped text atlas pixels must be retained in scratch storage");
 
         let mut actual = Framebuffer::new(96, 64, Color::TRANSPARENT).unwrap();
         let draw = &output[0];
@@ -10967,9 +10971,15 @@ mod tests {
             target_bounds,
             &mut output,
             &mut retained,
+            &mut texture_scratch,
         )
         .unwrap());
         assert_eq!(output.len(), 1);
+        assert_eq!(
+            texture_scratch.allocated_bytes(),
+            first_scratch_bytes,
+            "replaying unchanged text must reuse the atlas pixel allocation",
+        );
         assert!(
             Arc::ptr_eq(&first_texture, &output[0].texture),
             "unchanged shaped text must retain its immutable atlas texture",
@@ -10991,6 +11001,7 @@ mod tests {
                 target_bounds,
                 &mut output,
                 &mut retained,
+            &mut texture_scratch,
             )
             .unwrap(),
             "affine text must remain on the CPU compatibility path",
