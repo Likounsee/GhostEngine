@@ -10999,6 +10999,73 @@ mod tests {
 
     #[cfg(feature = "gpu-wgpu")]
     #[test]
+    fn gpu_text_run_after_fully_clipped_command_is_translated_once() {
+        use std::sync::Arc;
+
+        let font = Arc::new(
+            super::FontFace::from_bytes(include_bytes!(
+                "../tests/fixtures/NotoSansHebrew[wdth,wght].ttf"
+            ))
+            .expect("load Hebrew text fixture"),
+        );
+        let mut list = DisplayList::new();
+        list.push_clip(Rect::new(200, 200, 8, 8));
+        list.draw_text(
+            Arc::clone(&font),
+            "hidden",
+            Point::new(200, 208),
+            18.0,
+            Color::WHITE,
+        );
+        list.pop_clip();
+        list.push_clip(Rect::new(6, 4, 54, 28));
+        list.draw_text(
+            font,
+            "שָׁלוֹם עוֹלָם",
+            Point::new(4, 24),
+            18.0,
+            Color::rgba(220, 80, 40, 210),
+        );
+        list.pop_clip();
+
+        let mut rectangles = Vec::new();
+        let mut triangles = Vec::new();
+        let mut textures = Vec::new();
+        let mut gradients = Vec::new();
+        let mut batches = Vec::new();
+        let mut tessellation_scratch = crate::gpu_tessellation::TessellationScratch::default();
+        let mut antialias_scratch = super::GpuAntialiasScratch::default();
+        list.gpu_mixed_batches_into(
+            96,
+            64,
+            false,
+            &mut rectangles,
+            &mut triangles,
+            &mut textures,
+            &mut gradients,
+            &mut batches,
+            &mut tessellation_scratch,
+            &mut antialias_scratch,
+            &mut None,
+            &mut None,
+            &mut None,
+            &mut super::TextureDrawScratch::default(),
+            &mut super::StrokeScratch::default(),
+        )
+        .expect("translate clipped and visible shaped text");
+
+        assert_eq!(
+            textures.len(),
+            1,
+            "the visible shaped-text run must be translated once",
+        );
+        assert!(rectangles.is_empty());
+        assert!(triangles.is_empty());
+        assert!(gradients.is_empty());
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
     fn retained_text_layer_clears_only_the_previous_glyph_bounds() {
         use std::sync::Arc;
 
