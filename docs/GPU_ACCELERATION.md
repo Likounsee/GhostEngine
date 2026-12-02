@@ -4,24 +4,24 @@ This document separates source-code implementation from runtime validation. The 
 
 ## Overall progress estimate
 
-**Current engineering estimate: 47% toward a complete, production-ready GPU acceleration release.** This is a weighted completion estimate based on source inspection, not a measured performance result. It deliberately counts runtime correctness, platform lifecycle and end-to-end validation; merely having GPU code does not complete those gates.
+**Current engineering estimate: 48% toward a complete, production-ready GPU acceleration release.** This is a weighted completion estimate based on source inspection, not a measured performance result. It deliberately counts runtime correctness, platform lifecycle and end-to-end validation; merely having GPU code does not complete those gates.
 
 | Workstream | Weight | Estimated completion | Weighted contribution |
 |---|---:|---:|---:|
 | Backend foundation, adapter/device setup and off-screen target | 14% | 80% | 11.2 points |
 | Native GPU coverage of 2D commands and geometry | 23% | 67% | 15.41 points |
-| Resource reuse, staging and CPU/GPU transfer efficiency | 14% | 64% | 8.96 points |
+| Resource reuse, staging and CPU/GPU transfer efficiency | 14% | 66% | 9.24 points |
 | Presentation, resize lifecycle and device-loss recovery | 14% | 10% | 1.4 points |
-| Correctness tests, pixel parity and CI validation | 14% | 24% | 3.36 points |
+| Correctness tests, pixel parity and CI validation | 14% | 26% | 3.64 points |
 | Physical-device compatibility and repeatable benchmarks | 14% | 0% | 0.0 points |
-| General-purpose WGSL compute pipeline and buffer API | 7% | 90% | 6.3 points |
-| **Total** | **100%** |  | **46.63 points ≈ 47%** |
+| General-purpose WGSL compute pipeline and buffer API | 7% | 95% | 6.65 points |
+| **Total** | **100%** |  | **47.54 points ≈ 48%** |
 
-The workstream scores are engineering judgements from the implementation inventory below. They are not percentages of functions or lines of code. The estimate should move only when code, automated test results or hardware evidence closes one of the listed gaps. In particular, no speedup is implied by the 47% figure.
+The workstream scores are engineering judgements from the implementation inventory below. They are not percentages of functions or lines of code. The estimate should move only when code, automated test results or hardware evidence closes one of the listed gaps. In particular, no speedup is implied by the 48% figure.
 
 ### Compute buffer readback and dispatch
 
-`GpuComputeBuffer` retains a MAP_READ staging allocation for its lifetime and serializes readback access with a mutex. `read_u32_into()` reuses caller-owned output capacity, while `read_u32()` remains a convenience API that allocates its return vector. `GpuComputePipeline::dispatch_1d()` computes the required one-dimensional workgroup count from the buffer length and the caller-provided WGSL workgroup size; the shader must still bounds-check its final partial workgroup. Adapter-backed tests cover invalid WGSL, zero-sized dispatch dimensions, partial final workgroups, in-place writes, repeated dispatches, multiple storage buffers, custom uniform layouts, GPU-generated indirect dispatch arguments and repeated staging/output reuse. The tests have not yet been confirmed by CI. Storage buffers include indirect-command usage so a producer compute pass can write dispatch dimensions without a CPU readback.
+`GpuComputeBuffer` retains a MAP_READ staging allocation for its lifetime and serializes readback access with a mutex. `read_u32_into()` reuses caller-owned output capacity, while `read_u32()` remains a convenience API that allocates its return vector. `GpuComputePipeline::dispatch_1d()` computes the required one-dimensional workgroup count from the buffer length and the caller-provided WGSL workgroup size; the shader must still bounds-check its final partial workgroup. Adapter-backed tests cover invalid WGSL, zero-sized dispatch dimensions, partial final workgroups, in-place writes, repeated dispatches, multiple storage buffers, custom uniform layouts, GPU-generated indirect dispatch arguments, GPU-resident range copies, bind-group cache release and repeated staging/output reuse. The tests have not yet been confirmed by CI. Storage buffers include indirect-command usage so a producer compute pass can write dispatch dimensions without a CPU readback.
 
 ### Off-screen pixel readback
 
@@ -38,7 +38,7 @@ Source of truth: `ghostengine/crates/ghostengine/src/gpu.rs` and `display_list.r
 | Area | Present in source | Important boundary |
 |---|---|---|
 | Adapter/device initialization | Yes | Adapter metadata and power preference; device-loss recovery is not implemented |
-| General-purpose compute | Partial | Reusable WGSL compute pipelines use a documented storage-buffer/uniform contract, reusable u32 storage buffers, in-place range writes, automatic one-dimensional workgroup sizing, validated workgroup dimensions, reusable per-buffer GPU readback staging, caller-owned CPU output reuse, asynchronous queue submission and explicit synchronous diagnostic readback. Compute tests cover shader validation, invalid workgroups, partial final workgroups, in-place writes, repeated dispatches and reusable readback; they remain unconfirmed on CI or physical adapters. Typed uniform parameter blocks and multiple read-write storage buffers are supported through an explicit binding layout. Indirect dispatch is implemented for GPU-generated workgroup triplets. Arbitrary read-only/read-write binding layouts, GPU timing and compute-to-render texture hand-off are not implemented |
+| General-purpose compute | Partial | Reusable WGSL compute pipelines use a documented storage-buffer/uniform contract, reusable u32 storage buffers, in-place range writes, automatic one-dimensional workgroup sizing, validated workgroup dimensions, reusable per-buffer GPU readback staging, caller-owned CPU output reuse, asynchronous queue submission and explicit synchronous diagnostic readback. Compute tests cover shader validation, invalid workgroups, partial final workgroups, in-place writes, repeated dispatches and reusable readback; they remain unconfirmed on CI or physical adapters. Typed uniform parameter blocks and multiple read-write storage buffers are supported through an explicit binding layout. Indirect dispatch is implemented for GPU-generated workgroup triplets. Repeated dispatches reuse the last matching bind group, and `release_cached_bind_group()` drops that retained binding set explicitly. `copy_u32_from()` moves validated ranges between GPU buffers without CPU staging. Arbitrary read-only/read-write binding layouts, GPU timing and compute-to-render texture hand-off are not implemented |
 | Off-screen render target | Yes | Resize recreates the color and MSAA attachments while retaining pipelines; zero extents are rejected. Not a complete native window/surface presentation path |
 | Rectangle primitives | Yes | Instanced GPU path |
 | Triangle geometry | Yes | GPU vertex path |
@@ -58,7 +58,7 @@ Source of truth: `ghostengine/crates/ghostengine/src/gpu.rs` and `display_list.r
 
 ## What “GPU accelerated” means today
 
-The backend executes a meaningful subset of 2D rendering on the GPU and now exposes an initial general-purpose compute path. The compute API supports reusable WGSL pipelines, multiple u32 storage buffers, caller-defined uniform parameter blocks, in-place range updates, automatic 1D workgroup sizing, GPU-generated indirect dispatch, a per-pipeline reusable uniform buffer, per-buffer reusable GPU readback staging and caller-owned CPU output reuse. Explicit readback remains synchronous. `gpu_compute_demo` shows the single-buffer path, `gpu_compute_multi_demo` shows separate source/destination buffers, and `gpu_compute_bench` compares CPU and GPU end-to-end while checking result parity. Textured draws preserve axis-aligned scale, translation, reflections, rotation and shear using GPU texture meshes; convex polygon clipping interpolates UVs at clip intersections. Shaped identity-transform text runs now build a compact glyph-coverage atlas from cached CPU-rasterized glyph bitmaps and submit it as one ordered GPU texture draw; unchanged atlas content reuses its immutable texture identity. OpenType shaping, bidi ordering and glyph rasterization remain CPU-side, while rotated/scaled/sheared and unshaped compatibility text continues through the retained CPU framebuffer fallback. This is GPU text compositing, not fully native GPU font rasterization. This does **not** mean every GhostEngine operation runs natively on the GPU, nor does it prove that a given workload is faster than the CPU renderer.
+The backend executes a meaningful subset of 2D rendering on the GPU and now exposes an initial general-purpose compute path. The compute API supports reusable WGSL pipelines, multiple u32 storage buffers, caller-defined uniform parameter blocks, in-place range updates, automatic 1D workgroup sizing, GPU-generated indirect dispatch, a per-pipeline reusable uniform buffer, a bounded last-used bind-group cache with explicit release, GPU-resident buffer-to-buffer range copies, per-buffer reusable GPU readback staging and caller-owned CPU output reuse. Explicit readback remains synchronous. `gpu_compute_demo` shows the single-buffer path, `gpu_compute_multi_demo` shows separate source/destination buffers, and `gpu_compute_bench` compares CPU and GPU end-to-end while checking result parity. Textured draws preserve axis-aligned scale, translation, reflections, rotation and shear using GPU texture meshes; convex polygon clipping interpolates UVs at clip intersections. Shaped identity-transform text runs now build a compact glyph-coverage atlas from cached CPU-rasterized glyph bitmaps and submit it as one ordered GPU texture draw; unchanged atlas content reuses its immutable texture identity. OpenType shaping, bidi ordering and glyph rasterization remain CPU-side, while rotated/scaled/sheared and unshaped compatibility text continues through the retained CPU framebuffer fallback. This is GPU text compositing, not fully native GPU font rasterization. This does **not** mean every GhostEngine operation runs natively on the GPU, nor does it prove that a given workload is faster than the CPU renderer.
 
 In particular:
 - CPU translation still walks display-list commands and prepares vertex/staging data.
@@ -105,8 +105,9 @@ Both the per-font glyph caches and the GPU texture cache now maintain timestamp-
 ### P1 — performance
 - [x] Reuse one uniform parameter buffer per compute pipeline across dispatches; the bind group is still rebuilt per dispatch and should be profiled before adding a cache.
 - [x] Retain a per-compute-buffer readback staging allocation and allow caller-owned output vector reuse; repeated diagnostic readbacks no longer recreate the GPU staging resource.
+- [x] Add validated GPU-to-GPU range copies with `copy_u32_from()`; source/destination bounds are checked and zero-length copies are no-ops without allocating CPU staging memory.
 - [ ] Add timestamp-query GPU timing when supported, with a CPU wall-clock fallback and explicit capability reporting.
-- [ ] Cache compatible compute bind groups across dispatches where resource identity and parameter-buffer stability permit it; profile the allocation cost first.
+- [x] Cache the most recently used compute bind group by stable buffer identity across direct and indirect dispatches; expose `release_cached_bind_group()` so retained resource references can be dropped explicitly. The cache is intentionally one-entry to bound retention.
 - [ ] Measure CPU translation and staging serialization separately from queue uploads and GPU execution.
 - [ ] Measure cache hit/miss behavior and upload volume for textures and gradient lookup tables.
 - [ ] Profile draw-call count, pipeline switches, buffer growth and command submission.
