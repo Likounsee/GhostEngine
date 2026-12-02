@@ -6907,6 +6907,112 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     }
 
     #[test]
+    fn compute_pipeline_uses_gpu_generated_indirect_dispatch_arguments() {
+        let Some(context) = test_context() else {
+            return;
+        };
+
+        let argument_writer = r#"
+struct Params { x: u32, y: u32, z: u32, _padding: u32, };
+@group(0) @binding(0) var<storage, read_write> arguments: array<u32>;
+@group(0) @binding(1) var<uniform> params: Params;
+@compute @workgroup_size(1)
+fn main() {
+    arguments[0] = params.x;
+    arguments[1] = params.y;
+    arguments[2] = params.z;
+}
+"#;
+        let writer = block_on(GpuComputePipeline::new(
+            &context,
+            "indirect dispatch argument writer",
+            argument_writer,
+            "main",
+        )).expect("compile indirect argument writer");
+
+        let input: Vec<u32> = (0..257).collect();
+        let source = GpuComputeBuffer::from_u32(&context, &input).expect("create source");
+        let destination = GpuComputeBuffer::from_u32(&context, &[0; 257]).expect("create destination");
+        let arguments = GpuComputeBuffer::from_u32(&context, &[0, 0, 0]).expect("create indirect arguments");
+
+        let mut writer_parameters = [0_u8; 8];
+        writer_parameters[..4].copy_from_slice(&5_u32.to_le_bytes());
+        writer_parameters[4..8].copy_from_slice(&1_u32.to_le_bytes());
+        writer.dispatch(&context, &arguments, 0, [1, 1, 1])
+            .expect("initialize indirect argument buffer through storage binding");
+        // Use a dedicated pipeline whose 16-byte uniform layout carries x/y/z.
+        let writer = block_on(GpuComputePipeline::new_with_storage_bindings(
+            &context,
+            "indirect dispatch argument writer with dimensions",
+            argument_writer,
+            "main",
+            1,
+            16,
+        )).expect("compile parameterized indirect argument writer");
+        let mut dimensions = [0_u8; 16];
+        dimensions[0..4].copy_from_slice(&5_u32.to_le_bytes());
+        dimensions[4..8].copy_from_slice(&1_u32.to_le_bytes());
+        dimensions[8..12].copy_from_slice(&1_u32.to_le_bytes());
+        writer.dispatch_buffers(&context, &[&arguments], &dimensions, [1, 1, 1])
+            .expect("write dispatch dimensions on the GPU");
+
+        let consumer_shader = r#"
+struct Params { addend: u32, len: u32, };
+@group(0) @binding(0) var<storage, read_write> source: array<u32>;
+@group(0) @binding(1) var<storage, read_write> destination: array<u32>;
+@group(0) @binding(2) var<uniform> params: Params;
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) id: vec3<u32>) {
+    if (id.x >= params.len) { return; }
+    destination[id.x] = source[id.x] + params.addend;
+}
+"#;
+        let consumer = block_on(GpuComputePipeline::new_with_storage_bindings(
+            &context,
+            "indirect compute consumer",
+            consumer_shader,
+            "main",
+            2,
+            8,
+        )).expect("compile indirect compute consumer");
+        let mut consumer_parameters = [0_u8; 8];
+        consumer_parameters[..4].copy_from_slice(&23_u32.to_le_bytes());
+        consumer_parameters[4..].copy_from_slice(&(input.len() as u32).to_le_bytes());
+
+        assert!(matches!(
+            consumer.dispatch_buffers_indirect(
+                &context,
+                &[&source, &destination],
+                &consumer_parameters,
+                &arguments,
+                2,
+            ),
+            Err(GpuComputeError::InvalidIndirectDispatchRange)
+        ));
+        assert!(matches!(
+            consumer.dispatch_buffers_indirect(
+                &context,
+                &[&source, &destination],
+                &consumer_parameters,
+                &arguments,
+                4,
+            ),
+            Err(GpuComputeError::InvalidIndirectDispatchRange)
+        ));
+        consumer.dispatch_buffers_indirect(
+            &context,
+            &[&source, &destination],
+            &consumer_parameters,
+            &arguments,
+            0,
+        ).expect("dispatch using GPU-generated workgroup dimensions");
+
+        let output = destination.read_u32(&context).expect("read indirect dispatch output");
+        let expected: Vec<u32> = input.iter().map(|value| value + 23).collect();
+        assert_eq!(output, expected);
+    }
+
+    #[test]
     fn compute_pipeline_supports_multiple_storage_buffers_and_custom_parameters() {
         let Some(context) = test_context() else {
             return;
