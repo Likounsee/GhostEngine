@@ -7,8 +7,12 @@ use ghostengine::{GpuComputeBuffer, GpuComputePipeline, GpuContext, GpuRequestOp
 
 struct ThreadWake(std::thread::Thread);
 impl Wake for ThreadWake {
-    fn wake(self: Arc<Self>) { self.0.unpark(); }
-    fn wake_by_ref(self: &Arc<Self>) { self.0.unpark(); }
+    fn wake(self: Arc<Self>) {
+        self.0.unpark();
+    }
+    fn wake_by_ref(self: &Arc<Self>) {
+        self.0.unpark();
+    }
 }
 fn block_on<F: Future>(future: F) -> F::Output {
     let waker = Waker::from(Arc::new(ThreadWake(std::thread::current())));
@@ -45,7 +49,12 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     ))?;
     let values: Vec<u32> = (0..1024).collect();
     let buffer = GpuComputeBuffer::from_u32(&context, &values)?;
-    pipeline.dispatch(&context, &buffer, 42, [values.len().div_ceil(64) as u32, 1, 1])?;
+    pipeline.dispatch(
+        &context,
+        &buffer,
+        42,
+        [values.len().div_ceil(64) as u32, 1, 1],
+    )?;
 
     // Readback intentionally waits for the GPU and is for this demo only.
     let result = buffer.read_u32(&context)?;
