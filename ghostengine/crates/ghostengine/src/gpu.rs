@@ -8,6 +8,9 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 use std::sync::Arc;
 
+const TEXTURE_VERTEX_STRIDE: u64 = 80;
+const INITIAL_TEXTURE_VERTEX_CAPACITY: u64 = 9 * 6 * TEXTURE_VERTEX_STRIDE;
+
 /// Preference used when selecting a compatible graphics adapter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum GpuPowerPreference {
@@ -1795,7 +1798,7 @@ struct VertexOutput {
 
         let texture_vertex_buffer = context._device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("GhostEngine textured quad vertices"),
-            size: 9 * 192,
+            size: INITIAL_TEXTURE_VERTEX_CAPACITY,
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -1834,8 +1837,8 @@ struct VertexOutput {
             gradient_lookup_used_bytes: 0,
             texture_bind_group_layout,
             texture_vertex_buffer,
-            texture_vertex_capacity: 9 * 480,
-            texture_vertex_staging: Vec::with_capacity(9 * 480),
+            texture_vertex_capacity: INITIAL_TEXTURE_VERTEX_CAPACITY,
+            texture_vertex_staging: Vec::with_capacity(INITIAL_TEXTURE_VERTEX_CAPACITY as usize),
             texture_cache: HashMap::new(),
             texture_upload_staging: Vec::new(),
             texture_budget_ids: HashSet::new(),
@@ -2067,7 +2070,6 @@ struct VertexOutput {
 
         const RECT_STRIDE: u64 = 32;
         const TRIANGLE_VERTEX_STRIDE: u64 = 24;
-        const TEXTURE_VERTEX_STRIDE: u64 = 80;
         let max_buffer_size = self.context._device.limits().max_buffer_size;
         let rectangle_bytes = u64::try_from(rectangles.len())
             .ok()
