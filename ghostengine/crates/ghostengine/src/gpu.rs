@@ -6665,16 +6665,11 @@ impl GpuComputePipeline {
         value: u32,
         workgroups: [u32; 3],
     ) -> Result<(), GpuComputeError> {
-        let parameters = [
-            value.to_le_bytes()[0],
-            value.to_le_bytes()[1],
-            value.to_le_bytes()[2],
-            value.to_le_bytes()[3],
-            buffer.element_count.to_le_bytes()[0],
-            buffer.element_count.to_le_bytes()[1],
-            buffer.element_count.to_le_bytes()[2],
-            buffer.element_count.to_le_bytes()[3],
-        ];
+        let value_bytes = value.to_le_bytes();
+        let length_bytes = buffer.element_count.to_le_bytes();
+        let mut parameters = [0_u8; 8];
+        parameters[..4].copy_from_slice(&value_bytes);
+        parameters[4..].copy_from_slice(&length_bytes);
         self.dispatch_buffers(context, &[buffer], &parameters, workgroups)
     }
 
@@ -6825,6 +6820,59 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         updated_input[11] = 1001;
         let expected: Vec<u32> = updated_input.iter().map(|value| value + 10).collect();
         assert_eq!(output, expected);
+
+    #[test]
+    fn compute_pipeline_supports_multiple_storage_buffers_and_custom_parameters() {
+        let context = match block_on(GpuContext::request(GpuRequestOptions::default())) {
+            Ok(context) => context,
+            Err(GpuInitError::AdapterUnavailable(_)) => return,
+            Err(error) => panic!("available GPU adapter could not initialize: {error}"),
+        };
+        let shader = r#"
+struct Params { addend: u32, len: u32, };
+@group(0) @binding(0) var<storage, read_write> source: array<u32>;
+@group(0) @binding(1) var<storage, read_write> destination: array<u32>;
+@group(0) @binding(2) var<uniform> params: Params;
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) id: vec3<u32>) {
+    if (id.x >= params.len) { return; }
+    destination[id.x] = source[id.x] + params.addend;
+}
+"#;
+        let pipeline = block_on(GpuComputePipeline::new_with_storage_bindings(
+            &context,
+            "multi-buffer compute test",
+            shader,
+            "main",
+            2,
+            8,
+        ))
+        .expect("valid multi-buffer WGSL compute pipeline");
+        let input: Vec<u32> = (0..257).collect();
+        let source = GpuComputeBuffer::from_u32(&context, &input).expect("create source buffer");
+        let destination = GpuComputeBuffer::from_u32(&context, &[0; 257]).expect("create destination buffer");
+        let mut parameters = [0_u8; 8];
+        parameters[..4].copy_from_slice(&17_u32.to_le_bytes());
+        parameters[4..].copy_from_slice(&257_u32.to_le_bytes());
+
+        assert!(matches!(
+            pipeline.dispatch_buffers(&context, &[&source], &parameters, [5, 1, 1]),
+            Err(GpuComputeError::InvalidBindingLayout)
+        ));
+        assert!(matches!(
+            pipeline.dispatch_buffers(&context, &[&source, &destination], &parameters[..4], [5, 1, 1]),
+            Err(GpuComputeError::InvalidParameterSize)
+        ));
+        pipeline.dispatch_buffers(
+            &context,
+            &[&source, &destination],
+            &parameters,
+            [5, 1, 1],
+        ).expect("dispatch multi-buffer compute work");
+        let output = destination.read_u32(&context).expect("read destination buffer");
+        let expected: Vec<u32> = input.iter().map(|value| value + 17).collect();
+        assert_eq!(output, expected);
+    }
     }
 
 }
