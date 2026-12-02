@@ -42,4 +42,4 @@ jobs:
         run: cargo test -p ghostengine --lib --features gpu-wgpu --locked
 
       - name: Test native GPU host validation without opening a desktop window
-        run: cargo test -p ghostengine --lib --features gpu-native-window native_gpu_window::tests --locked
+        run: cargo test -p ghostengine --lib --features gpu-native-window --locked native_gpu_window::tests
