@@ -4675,6 +4675,86 @@ mod tests {
     }
 
     #[test]
+    fn shaped_text_glyph_atlas_display_lists_match_cpu_pixels() {
+        struct ThreadWake(std::thread::Thread);
+
+        impl Wake for ThreadWake {
+            fn wake(self: Arc<Self>) {
+                self.0.unpark();
+            }
+
+            fn wake_by_ref(self: &Arc<Self>) {
+                self.0.unpark();
+            }
+        }
+
+        fn block_on<F: Future>(future: F) -> F::Output {
+            let waker = Waker::from(Arc::new(ThreadWake(std::thread::current())));
+            let mut context = Context::from_waker(&waker);
+            let mut future = std::pin::pin!(future);
+            loop {
+                match future.as_mut().poll(&mut context) {
+                    Poll::Ready(output) => return output,
+                    Poll::Pending => std::thread::park(),
+                }
+            }
+        }
+
+        let context = match block_on(GpuContext::request(GpuRequestOptions::default())) {
+            Ok(context) => context,
+            Err(GpuInitError::AdapterUnavailable(_)) => return,
+            Err(error) => panic!("available GPU adapter could not initialize: {error}"),
+        };
+        let font = Arc::new(
+            crate::FontFace::from_bytes(include_bytes!(
+                "../tests/fixtures/NotoSansHebrew[wdth,wght].ttf"
+            ))
+            .expect("load Hebrew text fixture"),
+        );
+        let width = 96;
+        let height = 64;
+        let mut list = crate::DisplayList::new();
+        list.push_clip(crate::Rect::new(6, 4, 54, 28));
+        list.draw_text(
+            font,
+            "שלום עולם",
+            crate::Point::new(4, 24),
+            18.0,
+            crate::Color::rgba(220, 80, 40, 210),
+        );
+        list.pop_clip();
+
+        let mut cpu = crate::Framebuffer::new(width, height, crate::Color::TRANSPARENT)
+            .expect("create CPU text reference");
+        list.replay(&mut cpu);
+        let cpu_pixels = cpu
+            .pixels()
+            .iter()
+            .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
+            .collect::<Vec<_>>();
+
+        let mut target = GpuOffscreenTarget::new_with_antialiasing(
+            &context,
+            width,
+            height,
+            GpuAntialiasingMode::CpuCoverage,
+        )
+        .expect("create shaped text GPU target");
+        target
+            .render_display_list(&list)
+            .expect("render shaped text glyph atlas on GPU");
+        assert!(
+            target.last_display_list_stats().texture_quads > 0,
+            "shaped text should be emitted as GPU texture quads",
+        );
+        assert_bilinear_rgba_matches_cpu(
+            &target.read_pixels().expect("read shaped text GPU pixels"),
+            &cpu_pixels,
+            "shaped text glyph atlas",
+        );
+    }
+
+    #[test]
     fn affine_texture_display_lists_match_cpu_pixels_for_rotation_and_shear() {
         struct ThreadWake(std::thread::Thread);
 
