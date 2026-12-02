@@ -4953,6 +4953,137 @@ mod tests {
     }
 
     #[test]
+    fn affine_gradient_display_lists_match_cpu_pixels_for_rotation_and_shear() {
+        struct ThreadWake(std::thread::Thread);
+
+        impl Wake for ThreadWake {
+            fn wake(self: Arc<Self>) {
+                self.0.unpark();
+            }
+
+            fn wake_by_ref(self: &Arc<Self>) {
+                self.0.unpark();
+            }
+        }
+
+        fn block_on<F: Future>(future: F) -> F::Output {
+            let waker = Waker::from(Arc::new(ThreadWake(std::thread::current())));
+            let mut context = Context::from_waker(&waker);
+            let mut future = std::pin::pin!(future);
+            loop {
+                match future.as_mut().poll(&mut context) {
+                    Poll::Ready(output) => return output,
+                    Poll::Pending => std::thread::park(),
+                }
+            }
+        }
+
+        let context = match block_on(GpuContext::request(GpuRequestOptions::default())) {
+            Ok(context) => context,
+            Err(GpuInitError::AdapterUnavailable(_)) => return,
+            Err(error) => panic!("available GPU adapter could not initialize: {error}"),
+        };
+
+        let make_gradient = |start, end| {
+            crate::Gradient::new(vec![
+                crate::GradientStop {
+                    position: 0.0,
+                    color: start,
+                },
+                crate::GradientStop {
+                    position: 1.0,
+                    color: end,
+                },
+            ])
+            .expect("create affine gradient lookup")
+        };
+        let center = crate::Vector::new(12.0, 9.0);
+        let transforms = [
+            (
+                "rotated gradients",
+                crate::Transform2D::around(center, crate::Transform2D::rotation(0.23)),
+            ),
+            (
+                "sheared gradients",
+                crate::Transform2D::around(
+                    center,
+                    crate::Transform2D::new(1.0, 0.22, -0.16, 1.0, 0.0, 0.0),
+                ),
+            ),
+        ];
+
+        for (context_name, transform) in transforms {
+            let mut list = crate::DisplayList::new();
+            list.push_clip(crate::Rect::new(2, 1, 20, 16));
+            assert!(list.push_transform(transform));
+            list.fill_linear_gradient(
+                crate::Rect::new(0, 0, 8, 18),
+                crate::Vector::new(0.0, 0.0),
+                crate::Vector::new(8.0, 18.0),
+                make_gradient(
+                    crate::Color::rgb(245, 35, 25),
+                    crate::Color::rgb(15, 55, 235),
+                ),
+            );
+            list.fill_radial_gradient(
+                crate::Rect::new(8, 0, 8, 18),
+                crate::Vector::new(12.0, 9.0),
+                8.0,
+                make_gradient(
+                    crate::Color::rgb(20, 225, 85),
+                    crate::Color::rgb(240, 190, 15),
+                ),
+            );
+            list.fill_conic_gradient(
+                crate::Rect::new(16, 0, 8, 18),
+                crate::Vector::new(20.0, 9.0),
+                0.25,
+                make_gradient(
+                    crate::Color::rgb(225, 35, 190),
+                    crate::Color::rgb(15, 210, 220),
+                ),
+            );
+            assert!(list.pop_transform());
+
+            let width = 24;
+            let height = 18;
+            let mut cpu_target =
+                crate::Framebuffer::new(width, height, crate::Color::TRANSPARENT)
+                    .expect("create affine gradient CPU reference");
+            list.replay(&mut cpu_target);
+            let cpu_rgba: Vec<u8> = cpu_target
+                .pixels()
+                .iter()
+                .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
+                .collect();
+
+            let mut gpu_target = GpuOffscreenTarget::new_with_antialiasing(
+                &context,
+                width,
+                height,
+                GpuAntialiasingMode::CpuCoverage,
+            )
+            .expect("create affine gradient GPU target");
+            gpu_target
+                .render_display_list(&list)
+                .expect("render transformed and clipped gradients");
+
+            let stats = gpu_target.last_display_list_stats();
+            assert_eq!(stats.gradient_instances, 3, "{context_name}: gradient count");
+            assert_eq!(
+                stats.gradient_lookup_upload_bytes,
+                (65_536 + 2 * 4_096) * 4,
+                "{context_name}: lookup upload size",
+            );
+            assert_bilinear_rgba_matches_cpu(
+                &gpu_target.read_pixels().expect("read affine gradient GPU pixels"),
+                &cpu_rgba,
+                context_name,
+            );
+        }
+    }
+
+    #[test]
     fn readback_layout_pads_rows_and_keeps_output_tightly_packed() {
         use super::readback_buffer_layout;
 
