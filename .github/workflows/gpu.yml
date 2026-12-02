@@ -11,6 +11,9 @@ jobs:
   gpu-feature:
     name: GPU feature (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: ghostengine
     strategy:
       fail-fast: false
       matrix:
@@ -30,13 +33,13 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libvulkan1 mesa-vulkan-drivers
       - name: Compile GPU-enabled library and examples
-        run: cargo check -p ghostengine --examples --features gpu-wgpu
+        run: cargo check -p ghostengine --examples --features gpu-wgpu --locked
 
       - name: Compile native WGPU surface presentation and all compatible targets
-        run: cargo check -p ghostengine --all-targets --features gpu-native-window
+        run: cargo check -p ghostengine --all-targets --features gpu-native-window --locked
 
       - name: Run GPU-enabled unit tests
-        run: cargo test -p ghostengine --lib --features gpu-wgpu
+        run: cargo test -p ghostengine --lib --features gpu-wgpu --locked
 
       - name: Test native GPU host validation without opening a desktop window
-        run: cargo test -p ghostengine --lib --features gpu-native-window native_gpu_window::tests::gpu_host_rejects_invalid_dimensions_before_gpu_initialization
+        run: cargo test -p ghostengine --lib --features gpu-native-window native_gpu_window::tests --locked
