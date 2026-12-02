@@ -13,9 +13,10 @@ use std::{error::Error, fmt, num::NonZeroU32, sync::Arc, time::Instant};
 use winit::{
     application::ApplicationHandler,
     dpi::PhysicalSize,
-    event::WindowEvent,
+    event::{ElementState, WindowEvent},
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop, OwnedDisplayHandle},
-    window::{Window, WindowAttributes, WindowId},
+    keyboard::{KeyCode, PhysicalKey},
+    window::{Fullscreen, Window, WindowAttributes, WindowId},
 };
 
 /// Errors raised while creating or running a native Winit window.
@@ -234,6 +235,9 @@ impl NativeWindowSurface {
             surface: None,
             surface_size: None,
             drawable_size: (width, height),
+            windowed_size: PhysicalSize::new(width, height),
+            pending_windowed_restore: None,
+            fullscreen: false,
             window: None,
             pending_events: Vec::new(),
             redraw_deadline: None,
@@ -262,6 +266,11 @@ struct NativeApp<F> {
     surface_size: Option<(u32, u32)>,
     /// Last physical drawable size reported by the window system, including zero-sized minimized states.
     drawable_size: (u32, u32),
+    /// Windowed client size restored after leaving borderless fullscreen.
+    windowed_size: PhysicalSize<u32>,
+    /// Retains the restore target across intermediate resize events on fullscreen exit.
+    pending_windowed_restore: Option<PhysicalSize<u32>>,
+    fullscreen: bool,
     window: Option<Arc<Window>>,
     pending_events: Vec<HostEvent>,
     redraw_deadline: Option<Instant>,
@@ -373,6 +382,9 @@ where
         // the framebuffer and the first normalized resize event.
         let actual_size = window.inner_size();
         self.drawable_size = (actual_size.width, actual_size.height);
+        if !self.fullscreen {
+            self.windowed_size = actual_size;
+        }
         if let Err(error) = self.resize_framebuffer(actual_size) {
             self.failure = Some(NativeWindowError::Framebuffer(error));
             event_loop.exit();
@@ -433,6 +445,22 @@ where
             return;
         }
         self.input.process_window_event(&event);
+        if is_f11_press(&event) {
+            if let Some(window) = &self.window {
+                if self.fullscreen {
+                    window.set_fullscreen(None);
+                    self.pending_windowed_restore = Some(self.windowed_size);
+                    let _ = window.request_inner_size(self.windowed_size);
+                    self.fullscreen = false;
+                } else {
+                    self.pending_windowed_restore = None;
+                    self.windowed_size = window.inner_size();
+                    window.set_fullscreen(Some(Fullscreen::Borderless(None)));
+                    self.fullscreen = true;
+                }
+                window.request_redraw();
+            }
+        }
         match event {
             WindowEvent::CloseRequested => {
                 self.pending_events.push(HostEvent::CloseRequested);
@@ -441,6 +469,17 @@ where
                 }
             }
             WindowEvent::Resized(size) => {
+                if !self.fullscreen && size.width != 0 && size.height != 0 {
+                    if let Some(restore_size) = reconcile_windowed_size(
+                        &mut self.windowed_size,
+                        &mut self.pending_windowed_restore,
+                        size,
+                    ) {
+                        if let Some(window) = &self.window {
+                            let _ = window.request_inner_size(restore_size);
+                        }
+                    }
+                }
                 if let Err(error) = self.sync_drawable_size(size) {
                     self.failure = Some(NativeWindowError::Framebuffer(error));
                     event_loop.exit();
@@ -540,6 +579,37 @@ where
     }
 }
 
+/// Detects a non-repeating physical F11 press for the native fullscreen shortcut.
+fn is_f11_press(event: &WindowEvent) -> bool {
+    matches!(
+        event,
+        WindowEvent::KeyboardInput { event, .. }
+            if event.state == ElementState::Pressed
+                && !event.repeat
+                && matches!(event.physical_key, PhysicalKey::Code(KeyCode::F11))
+    )
+}
+
+/// Keeps intermediate fullscreen-exit resize events from overwriting the saved window size.
+fn reconcile_windowed_size(
+    windowed_size: &mut PhysicalSize<u32>,
+    pending_restore: &mut Option<PhysicalSize<u32>>,
+    observed_size: PhysicalSize<u32>,
+) -> Option<PhysicalSize<u32>> {
+    if let Some(restore_size) = *pending_restore {
+        if observed_size == restore_size {
+            *windowed_size = observed_size;
+            *pending_restore = None;
+            None
+        } else {
+            Some(restore_size)
+        }
+    } else {
+        *windowed_size = observed_size;
+        None
+    }
+}
+
 /// The legacy input-only callback cannot inspect lifecycle events, so
 /// native close requests must terminate it automatically.
 fn legacy_close_requested(events: &[HostEvent]) -> bool {
@@ -576,8 +646,13 @@ fn pack_softbuffer_pixel(color: Color) -> u32 {
 
 #[cfg(test)]
 mod tests {
-    use super::pack_softbuffer_pixel;
+    use super::{is_f11_press, pack_softbuffer_pixel, reconcile_windowed_size};
     use crate::{Color, Framebuffer};
+    use winit::{
+        dpi::PhysicalSize,
+        event::ElementState,
+        keyboard::{KeyCode, PhysicalKey},
+    };
 
     #[test]
     fn resize_preserves_top_left_pixels_and_clears_new_area() {
@@ -644,6 +719,60 @@ mod tests {
             actual: 3,
         };
         assert!(presentation.source().is_none());
+    }
+
+    #[test]
+    fn f11_toggles_only_on_a_non_repeating_physical_key_press() {
+        assert!(super::is_f11_press(&WindowEvent::KeyboardInput {
+            device_id: unsafe { std::mem::zeroed() },
+            event: winit::event::KeyEvent {
+                physical_key: PhysicalKey::Code(KeyCode::F11),
+                logical_key: winit::keyboard::Key::Named(winit::keyboard::NamedKey::F11),
+                text: None,
+                location: winit::keyboard::KeyLocation::Standard,
+                state: ElementState::Pressed,
+                repeat: false,
+                ..unsafe { std::mem::zeroed() }
+            },
+            is_synthetic: false,
+        }));
+    }
+
+    #[test]
+    fn fullscreen_exit_keeps_the_saved_window_size_until_restored() {
+        let saved = PhysicalSize::new(1600, 900);
+        let mut windowed_size = saved;
+        let mut pending_restore = Some(saved);
+        for intermediate in [
+            PhysicalSize::new(2560, 1440),
+            PhysicalSize::new(1920, 1080),
+            PhysicalSize::new(1280, 720),
+        ] {
+            assert_eq!(
+                reconcile_windowed_size(&mut windowed_size, &mut pending_restore, intermediate),
+                Some(saved)
+            );
+            assert_eq!(windowed_size, saved);
+            assert_eq!(pending_restore, Some(saved));
+        }
+        assert_eq!(
+            reconcile_windowed_size(&mut windowed_size, &mut pending_restore, saved),
+            None
+        );
+        assert_eq!(windowed_size, saved);
+        assert_eq!(pending_restore, None);
+    }
+
+    #[test]
+    fn ordinary_window_resize_updates_the_saved_window_size() {
+        let mut windowed_size = PhysicalSize::new(1280, 720);
+        let mut pending_restore = None;
+        let resized = PhysicalSize::new(1920, 1080);
+        assert_eq!(
+            reconcile_windowed_size(&mut windowed_size, &mut pending_restore, resized),
+            None
+        );
+        assert_eq!(windowed_size, resized);
     }
 
     #[test]
