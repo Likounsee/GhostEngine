@@ -93,6 +93,13 @@ pub use effects::{
 pub use focus::FocusManager;
 pub use framebuffer::{Framebuffer, FramebufferError};
 pub use geometry::{Point, Rect, Vector};
+#[cfg(feature = "gpu-wgpu")]
+pub use gpu::{
+    GpuAdapterInfo, GpuComputeBuffer, GpuComputeError, GpuComputePipeline, GpuContext,
+    GpuDeviceStatus, GpuInitError, GpuPowerPreference, GpuRequestOptions, GpuStorageAccess,
+};
+#[cfg(all(feature = "gpu-wgpu", feature = "native-window"))]
+pub use gpu::{GpuPresentError, GpuPresentStatus, GpuSurfaceTarget};
 pub use headless::{HeadlessHost, HeadlessHostError};
 pub use host::{
     current_host_platform, HostBackend, HostCapabilities, HostError, HostEvent, HostPlatform,
@@ -199,13 +206,6 @@ pub use texture_atlas::{
     TextureAtlasBuilder, TextureAtlasError,
 };
 pub use texture_cache::{TextureCache, TextureCacheError, TextureCacheStats, TextureHandle};
-#[cfg(feature = "gpu-wgpu")]
-pub use gpu::{
-    GpuAdapterInfo, GpuComputeBuffer, GpuComputeError, GpuComputePipeline, GpuContext,
-    GpuDeviceStatus, GpuInitError, GpuPowerPreference, GpuRequestOptions, GpuStorageAccess,
-};
-#[cfg(all(feature = "gpu-wgpu", feature = "native-window"))]
-pub use gpu::{GpuPresentError, GpuPresentStatus, GpuSurfaceTarget};
 pub use transform::Transform2D;
 pub use ui::{
     draw_button, draw_button_aa, draw_checkbox, draw_combo_box, draw_divider, draw_label,
