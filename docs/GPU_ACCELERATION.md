@@ -14,8 +14,8 @@ This document separates source-code implementation from runtime validation. The 
 | Presentation, resize lifecycle and device-loss recovery | 14% | 10% | 1.4 points |
 | Correctness tests, pixel parity and CI validation | 14% | 23% | 3.22 points |
 | Physical-device compatibility and repeatable benchmarks | 14% | 0% | 0.0 points |
-| General-purpose WGSL compute pipeline and buffer API | 7% | 50% | 3.5 points |
-| **Total** | **100%** |  | **43.27 points ≈ 43%** |
+| General-purpose WGSL compute pipeline and buffer API | 7% | 55% | 3.85 points |
+| **Total** | **100%** |  | **43.62 points ≈ 44%** |
 
 The workstream scores are engineering judgements from the implementation inventory below. They are not percentages of functions or lines of code. The estimate should move only when code, automated test results or hardware evidence closes one of the listed gaps. In particular, no speedup is implied by the 43% figure.
 
@@ -53,7 +53,7 @@ Source of truth: `ghostengine/crates/ghostengine/src/gpu.rs` and `display_list.r
 
 ## What “GPU accelerated” means today
 
-The backend executes a meaningful subset of 2D rendering on the GPU and now exposes an initial general-purpose compute path. The compute API supports reusable WGSL pipelines, u32 storage buffers, in-place range updates, workgroup dispatch and explicit synchronous readback; `gpu_compute_demo` shows the complete setup and dispatch flow. Textured draws preserve axis-aligned scale, translation, reflections, rotation and shear using GPU texture meshes; convex polygon clipping interpolates UVs at clip intersections. Shaped identity-transform text runs now build a compact glyph-coverage atlas from cached CPU-rasterized glyph bitmaps and submit it as one ordered GPU texture draw; unchanged atlas content reuses its immutable texture identity. OpenType shaping, bidi ordering and glyph rasterization remain CPU-side, while rotated/scaled/sheared and unshaped compatibility text continues through the retained CPU framebuffer fallback. This is GPU text compositing, not fully native GPU font rasterization. This does **not** mean every GhostEngine operation runs natively on the GPU, nor does it prove that a given workload is faster than the CPU renderer.
+The backend executes a meaningful subset of 2D rendering on the GPU and now exposes an initial general-purpose compute path. The compute API supports reusable WGSL pipelines, u32 storage buffers, in-place range updates, workgroup dispatch, a per-pipeline reusable uniform buffer and explicit synchronous readback. `gpu_compute_demo` shows setup and dispatch; `gpu_compute_bench` compares CPU and GPU end-to-end while checking result parity. Textured draws preserve axis-aligned scale, translation, reflections, rotation and shear using GPU texture meshes; convex polygon clipping interpolates UVs at clip intersections. Shaped identity-transform text runs now build a compact glyph-coverage atlas from cached CPU-rasterized glyph bitmaps and submit it as one ordered GPU texture draw; unchanged atlas content reuses its immutable texture identity. OpenType shaping, bidi ordering and glyph rasterization remain CPU-side, while rotated/scaled/sheared and unshaped compatibility text continues through the retained CPU framebuffer fallback. This is GPU text compositing, not fully native GPU font rasterization. This does **not** mean every GhostEngine operation runs natively on the GPU, nor does it prove that a given workload is faster than the CPU renderer.
 
 In particular:
 - CPU translation still walks display-list commands and prepares vertex/staging data.
@@ -74,7 +74,7 @@ Both the per-font glyph caches and the GPU texture cache now maintain timestamp-
 
 ### P0 — correctness and lifecycle
 - [ ] Run the WGSL compute dispatch/readback test on an adapter-backed CI runner and at least one physical GPU; fix any WGPU validation or cross-backend issues.
-- [ ] Add compute tests for invalid WGSL, oversized buffers, repeated dispatches and buffer reuse. The `gpu_compute_demo` example is registered for the `gpu-wgpu` feature.
+- [ ] Add compute tests for invalid WGSL, oversized buffers, repeated dispatches and buffer reuse. `gpu_compute_demo` and `gpu_compute_bench` are registered for the `gpu-wgpu` feature; neither example has been executed in this environment.
 - [x] Expose an explicit CPU-coverage target mode so applications can preserve hard edges for commands that did not request antialiasing; add policy-selection regression coverage. The default target-wide MSAA mode still affects all GPU primitives, so a true mixed per-command AA/MSAA rendering design remains outstanding.
 - [ ] Add pixel-reference tests comparing GPU output with CPU output for each supported primitive, texture mode, gradient, fill rule, clip and supported stroke topology.
 - [ ] Exercise alpha compositing and overlapping geometry, especially native stroke meshes where overdraw can change translucent results.
@@ -96,7 +96,7 @@ Both the per-font glyph caches and the GPU texture cache now maintain timestamp-
 - [ ] Establish whether native window/surface presentation belongs in this backend or in a separate host integration layer.
 
 ### P1 — performance
-- [ ] Reuse compute dispatch parameter buffers and bind groups across repeated workloads; measure allocation and submission overhead before changing the design.
+- [x] Reuse one uniform parameter buffer per compute pipeline across dispatches; the bind group is still rebuilt per dispatch and should be profiled before adding a cache.
 - [ ] Add timestamp-query GPU timing when supported, with a CPU wall-clock fallback and explicit capability reporting.
 - [ ] Measure CPU translation and staging serialization separately from queue uploads and GPU execution.
 - [ ] Measure cache hit/miss behavior and upload volume for textures and gradient lookup tables.
