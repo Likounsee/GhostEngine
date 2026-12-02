@@ -113,7 +113,7 @@ jobs:
 
       - name: Run the complete all-feature test suite
         working-directory: ghostengine
-        run: cargo test --workspace --all-targets --all-features
+        run: cargo test --workspace --all-targets --all-features -- --test-threads=1
 
       - name: Test scalar fallback without default features
         working-directory: ghostengine
@@ -311,7 +311,7 @@ jobs:
 
       - name: Run tests with all optional features
         working-directory: ghostengine
-        run: cargo test --workspace --all-targets --all-features
+        run: cargo test --workspace --all-targets --all-features -- --test-threads=1
 
       - name: Run first CPU image example
         working-directory: ghostengine
