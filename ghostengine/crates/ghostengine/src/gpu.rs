@@ -4714,6 +4714,17 @@ mod tests {
         let width = 96;
         let height = 64;
         let mut list = crate::DisplayList::new();
+        // An invisible leading command must not cause the visible text run to
+        // be translated twice when the display-list cursor reaches its second item.
+        list.push_clip(crate::Rect::new(200, 200, 8, 8));
+        list.draw_text(
+            Arc::clone(&font),
+            "hidden",
+            crate::Point::new(200, 208),
+            18.0,
+            crate::Color::WHITE,
+        );
+        list.pop_clip();
         list.push_clip(crate::Rect::new(6, 4, 54, 28));
         list.draw_text(
             Arc::clone(&font),
@@ -4752,9 +4763,10 @@ mod tests {
         target
             .render_display_list(&list)
             .expect("render shaped text glyph atlas on GPU");
-        assert!(
-            target.last_display_list_stats().texture_quads > 0,
-            "shaped text should be emitted as GPU texture quads",
+        assert_eq!(
+            target.last_display_list_stats().texture_quads,
+            1,
+            "the visible text run must be emitted exactly once after an invisible leading command",
         );
         assert_bilinear_rgba_matches_cpu(
             &target.read_pixels().expect("read shaped text GPU pixels"),
