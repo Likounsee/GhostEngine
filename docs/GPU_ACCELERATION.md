@@ -4,23 +4,23 @@ This document separates source-code implementation from runtime validation. The 
 
 ## Overall progress estimate
 
-**Current engineering estimate: 42% toward a complete, production-ready GPU acceleration path.** This is a weighted completion estimate based on source inspection, not a measured performance result. It deliberately counts runtime correctness, platform lifecycle and end-to-end validation; merely having GPU code does not complete those gates.
+**Current engineering estimate: 43% toward a complete, production-ready GPU acceleration path.** This is a weighted completion estimate based on source inspection, not a measured performance result. It deliberately counts runtime correctness, platform lifecycle and end-to-end validation; merely having GPU code does not complete those gates.
 
 | Workstream | Weight | Estimated completion | Weighted contribution |
 |---|---:|---:|---:|
 | Backend foundation, adapter/device setup and off-screen target | 15% | 80% | 12.0 points |
 | Native GPU coverage of 2D commands and geometry | 25% | 67% | 16.75 points |
-| Resource reuse, staging and CPU/GPU transfer efficiency | 15% | 58% | 8.70 points |
+| Resource reuse, staging and CPU/GPU transfer efficiency | 15% | 61% | 9.15 points |
 | Presentation, resize lifecycle and device-loss recovery | 15% | 10% | 1.5 points |
-| Correctness tests, pixel parity and CI validation | 15% | 21% | 3.15 points |
+| Correctness tests, pixel parity and CI validation | 15% | 23% | 3.45 points |
 | Physical-device compatibility and repeatable benchmarks | 15% | 0% | 0.0 points |
-| **Total** | **100%** |  | **42.10 points ≈ 42%** |
+| **Total** | **100%** |  | **42.85 points ≈ 43%** |
 
-The workstream scores are engineering judgements from the implementation inventory below. They are not percentages of functions or lines of code. The estimate should move only when code, automated test results or hardware evidence closes one of the listed gaps. In particular, no speedup is implied by the 42% figure.
+The workstream scores are engineering judgements from the implementation inventory below. They are not percentages of functions or lines of code. The estimate should move only when code, automated test results or hardware evidence closes one of the listed gaps. In particular, no speedup is implied by the 43% figure.
 
 ### Off-screen pixel readback
 
-`GpuOffscreenTarget::read_pixels()` returns the resolved target as tightly packed, row-major RGBA8 bytes. The implementation copies the target into a MAP_READ staging buffer, pads each GPU copy row to `COPY_BYTES_PER_ROW_ALIGNMENT`, waits for the submitted copy, then strips row padding into the returned byte vector. This is a synchronous diagnostic/readback API: it stalls until the copy is complete and should not be used in a latency-sensitive frame loop. Pure layout tests cover narrow rows, aligned rows, padding, zero dimensions and arithmetic overflow. An adapter-backed test now renders an opaque integer-aligned rectangle, reads the target back and compares every RGBA pixel against a CPU `Framebuffer` reference; it skips when no compatible adapter is available. This establishes exact parity for that narrow rectangle case only. Triangles, textures, gradients, fractional geometry, transparency, antialiasing and broader display-list scenes still require dedicated CPU-vs-GPU reference comparisons.
+`GpuOffscreenTarget::read_pixels()` returns the resolved target as tightly packed, row-major RGBA8 bytes. `read_pixels_into()` reuses caller-owned CPU output capacity, while `read_pixels_region()` and `read_pixels_region_into()` copy only a validated, non-empty in-bounds rectangle. The target retains a row-aligned MAP_READ staging buffer across captures and grows it geometrically when a larger target or region requires more space; `readback_stats()` exposes its retained capacity and growth count. Each GPU copy row is padded to `COPY_BYTES_PER_ROW_ALIGNMENT`, then row padding is stripped from the returned bytes. These are synchronous diagnostic/readback APIs: they wait for the submitted copy and should not be used in a latency-sensitive frame loop. Adapter-backed regression coverage checks full-target readback, reusable CPU/GPU allocations, staging-buffer reuse and growth after resize, exact rectangular extraction, and rejection of empty/out-of-bounds regions. The test skips when no compatible adapter is available. This establishes exact parity for the existing rectangle fixture only. Triangles, textures, gradients, fractional geometry, transparency, antialiasing and broader display-list scenes still require dedicated CPU-vs-GPU reference comparisons.
 
 ### Runtime instrumentation
 
