@@ -11,14 +11,8 @@ use std::error::Error;
 fn main() -> Result<(), Box<dyn Error>> {
     let mut display_list = DisplayList::new();
     display_list.clear_color(Color::rgb(18, 22, 32));
-    display_list.fill_rect(
-        Rect::new(80, 72, 480, 280),
-        Color::rgb(48, 132, 224),
-    );
-    display_list.fill_rect(
-        Rect::new(112, 104, 180, 96),
-        Color::rgb(232, 176, 72),
-    );
+    display_list.fill_rect(Rect::new(80, 72, 480, 280), Color::rgb(48, 132, 224));
+    display_list.fill_rect(Rect::new(112, 104, 180, 96), Color::rgb(232, 176, 72));
 
     DesktopHost::run_gpu_with_host_events_control(
         "GhostEngine — native GPU renderer",
