@@ -11,8 +11,12 @@ use ghostengine::{GpuComputeBuffer, GpuComputePipeline, GpuContext, GpuRequestOp
 
 struct ThreadWake(std::thread::Thread);
 impl Wake for ThreadWake {
-    fn wake(self: Arc<Self>) { self.0.unpark(); }
-    fn wake_by_ref(self: &Arc<Self>) { self.0.unpark(); }
+    fn wake(self: Arc<Self>) {
+        self.0.unpark();
+    }
+    fn wake_by_ref(self: &Arc<Self>) {
+        self.0.unpark();
+    }
 }
 fn block_on<F: Future>(future: F) -> F::Output {
     let waker = Waker::from(Arc::new(ThreadWake(std::thread::current())));
@@ -42,7 +46,12 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     data[id.x] += params.value;
 }
 "#;
-    let pipeline = block_on(GpuComputePipeline::new(&context, "compute benchmark", shader, "main"))?;
+    let pipeline = block_on(GpuComputePipeline::new(
+        &context,
+        "compute benchmark",
+        shader,
+        "main",
+    ))?;
     let input = vec![0_u32; ELEMENTS];
     let buffer = GpuComputeBuffer::from_u32(&context, &input)?;
     let groups = ELEMENTS.div_ceil(64) as u32;
@@ -50,7 +59,9 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     let cpu_start = Instant::now();
     let mut cpu = input.clone();
     for _ in 0..ITERATIONS {
-        for value in &mut cpu { *value += 1; }
+        for value in &mut cpu {
+            *value += 1;
+        }
     }
     let cpu_elapsed = cpu_start.elapsed();
 
