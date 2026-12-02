@@ -6481,6 +6481,7 @@ impl GpuComputeBuffer {
 pub struct GpuComputePipeline {
     pipeline: wgpu::ComputePipeline,
     bind_group_layout: wgpu::BindGroupLayout,
+    parameter_buffer: Mutex<wgpu::Buffer>,
 }
 impl GpuComputePipeline {
     /// Compiles WGSL and returns validation errors rather than silently accepting them.
@@ -6521,7 +6522,17 @@ impl GpuComputePipeline {
         if let Some(error) = context._device.pop_error_scope().await {
             return Err(GpuComputeError::ShaderValidation(error.to_string()));
         }
-        Ok(Self { pipeline, bind_group_layout })
+        let parameter_buffer = context._device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("GhostEngine reusable compute parameters"),
+            size: 8,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        Ok(Self {
+            pipeline,
+            bind_group_layout,
+            parameter_buffer: Mutex::new(parameter_buffer),
+        })
     }
 
     /// Submits compute work without a CPU readback. Use the same GpuContext
@@ -6532,16 +6543,14 @@ impl GpuComputePipeline {
         if workgroups.iter().any(|&count| count == 0 || count > max_groups) {
             return Err(GpuComputeError::InvalidWorkgroups);
         }
-        let uniform = context._device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("GhostEngine compute dispatch parameters"),
-            size: 8, usage: wgpu::BufferUsages::UNIFORM, mapped_at_creation: true,
-        });
-        {
-            let mut mapped = uniform.slice(..).get_mapped_range_mut();
-            mapped[0..4].copy_from_slice(&value.to_le_bytes());
-            mapped[4..8].copy_from_slice(&buffer.element_count.to_le_bytes());
-        }
-        uniform.unmap();
+        // Keep one small uniform allocation per pipeline. Holding the lock
+        // through submission prevents concurrent dispatches from overwriting
+        // parameters before their command buffers enter the queue.
+        let uniform = self.parameter_buffer.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut parameters = [0_u8; 8];
+        parameters[0..4].copy_from_slice(&value.to_le_bytes());
+        parameters[4..8].copy_from_slice(&buffer.element_count.to_le_bytes());
+        context._queue.write_buffer(&uniform, 0, &parameters);
         let bind_group = context._device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("GhostEngine compute dispatch bindings"),
             layout: &self.bind_group_layout,
@@ -6620,11 +6629,12 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         assert!(matches!(buffer.write_u32(&context, 256, &[1, 2]), Err(GpuComputeError::InvalidBufferRange)));
         assert!(matches!(pipeline.dispatch(&context, &buffer, 9, [0, 1, 1]), Err(GpuComputeError::InvalidWorkgroups)));
         pipeline.dispatch(&context, &buffer, 9, [5, 1, 1]).expect("dispatch compute work");
+        pipeline.dispatch(&context, &buffer, 1, [5, 1, 1]).expect("reuse pipeline for second dispatch");
         let output = buffer.read_u32(&context).expect("read compute result");
         let mut updated_input = input.clone();
         updated_input[10] = 1000;
         updated_input[11] = 1001;
-        let expected: Vec<u32> = updated_input.iter().map(|value| value + 9).collect();
+        let expected: Vec<u32> = updated_input.iter().map(|value| value + 10).collect();
         assert_eq!(output, expected);
     }
 
