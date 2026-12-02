@@ -4125,16 +4125,15 @@ impl GpuOffscreenTarget<'static> {
 #[cfg(test)]
 mod tests {
     use std::future::Future;
-    use std::sync::{Arc, Mutex};
+    use std::sync::Arc;
     use std::task::{Context, Poll, Wake, Waker};
 
     use super::{
         gpu_device_limits, next_gpu_buffer_capacity, select_msaa_sample_count,
         select_msaa_sample_count_for_mode, texture_sampling_bounds, texture_sampling_edges,
         validate_display_list_batches, viewport_uniform_bytes, GpuAntialiasingMode, GpuColor,
-        GpuComputeBuffer, GpuComputeError, GpuComputePipeline, GpuContext, GpuDeviceStatus,
-        GpuDisplayListBatch, GpuFrameStats, GpuInitError, GpuOffscreenTarget, GpuRect,
-        GpuRectInstance, GpuRenderError, GpuRequestOptions, GpuStorageAccess, GpuTriangle,
+        GpuContext, GpuDisplayListBatch, GpuFrameStats, GpuInitError, GpuOffscreenTarget,
+        GpuRect, GpuRectInstance, GpuRenderError, GpuRequestOptions, GpuTriangle,
     };
 
     fn assert_bilinear_rgba_matches_cpu(gpu: &[u8], cpu: &[u8], context: &str) {
