@@ -2448,6 +2448,7 @@ impl DisplayList {
                             target_bounds,
                             textures,
                             retained_text_texture,
+                            text_texture_scratch,
                         )? {
                             gpu_append_cpu_rasterized_text_run(
                                 text_commands,
@@ -5349,6 +5350,7 @@ fn gpu_append_shaped_text_run(
     target_bounds: Rect,
     output: &mut Vec<crate::gpu::GpuTextureDraw>,
     retained_text_texture: &mut Option<Arc<Texture>>,
+    texture_scratch: &mut TextureDrawScratch,
 ) -> Result<bool, crate::gpu::GpuRenderError> {
     struct Placement {
         glyph: Arc<crate::GlyphBitmap>,
@@ -5481,7 +5483,8 @@ fn gpu_append_shaped_text_run(
         .ok_or(crate::gpu::GpuRenderError::AllocationFailed {
             requested_bytes: usize::MAX,
         })?;
-    let mut pixels = Vec::new();
+    let pixels = texture_scratch.gpu_atlas_pixels_mut();
+    pixels.clear();
     pixels.try_reserve_exact(pixel_count).map_err(|_| {
         crate::gpu::GpuRenderError::AllocationFailed {
             requested_bytes: pixel_count.saturating_mul(core::mem::size_of::<Color>()),
@@ -5528,8 +5531,14 @@ fn gpu_append_shaped_text_run(
         Arc::clone(cached)
     } else {
         Arc::new(
-            Texture::new(width, height, pixels)
-                .map_err(|_| crate::gpu::GpuRenderError::InvalidRectangle)?,
+            Texture::try_from_pixels(width, height, pixels).map_err(|error| match error {
+                crate::texture::TextureError::AllocationFailed => {
+                    crate::gpu::GpuRenderError::AllocationFailed {
+                        requested_bytes: pixel_count.saturating_mul(core::mem::size_of::<Color>()),
+                    }
+                }
+                _ => crate::gpu::GpuRenderError::InvalidRectangle,
+            })?,
         )
     };
     *retained_text_texture = Some(Arc::clone(&texture));
