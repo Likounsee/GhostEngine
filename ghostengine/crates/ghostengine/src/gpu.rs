@@ -16,6 +16,7 @@ pub use surface::{GpuPresentError, GpuPresentStatus, GpuSurfaceTarget};
 
 static NEXT_COMPUTE_BUFFER_ID: AtomicU64 = AtomicU64::new(1);
 static NEXT_GPU_CONTEXT_ID: AtomicU64 = AtomicU64::new(1);
+static NEXT_GPU_TARGET_ID: AtomicU64 = AtomicU64::new(1);
 
 const TEXTURE_VERTEX_STRIDE: u64 = 80;
 const INITIAL_TEXTURE_VERTEX_CAPACITY: u64 = 9 * 6 * TEXTURE_VERTEX_STRIDE;
@@ -1181,6 +1182,8 @@ fn trim_display_list_cpu_workspace(
 /// primitive pipeline. The target stays on the GPU; no CPU readback is done.
 pub struct GpuOffscreenTarget<'a> {
     context: &'a GpuContext,
+    target_id: u64,
+    texture_generation: u64,
     _texture: wgpu::Texture,
     view: wgpu::TextureView,
     _multisample_texture: Option<wgpu::Texture>,
@@ -1923,6 +1926,8 @@ struct VertexOutput {
 
         Ok(Self {
             context,
+            target_id: NEXT_GPU_TARGET_ID.fetch_add(1, Ordering::Relaxed),
+            texture_generation: 1,
             _texture: texture,
             view,
             _multisample_texture: multisample_texture,
@@ -3692,6 +3697,7 @@ struct VertexOutput {
 
         self._texture = texture;
         self.view = view;
+        self.texture_generation = self.texture_generation.wrapping_add(1);
         self._multisample_texture = multisample_texture;
         self.multisample_view = multisample_view;
         self.width = width;
