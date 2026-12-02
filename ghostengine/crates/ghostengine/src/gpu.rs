@@ -4935,6 +4935,21 @@ mod tests {
             &cpu_rgba,
             "mixed gradient kinds",
         );
+
+        // The same lookup Arcs should hit the persistent atlas on the next
+        // frame instead of uploading the three tables again.
+        gpu_target
+            .render_display_list(&list)
+            .expect("render mixed gradients from the retained lookup cache");
+        let cached_stats = gpu_target.last_display_list_stats();
+        assert_eq!(cached_stats.gradient_instances, 3);
+        assert_eq!(cached_stats.gradient_lookup_upload_bytes, 0);
+        assert_eq!(cached_stats.buffer_reallocations, 0);
+        assert_bilinear_rgba_matches_cpu(
+            &gpu_target.read_pixels().expect("read cached gradient GPU pixels"),
+            &cpu_rgba,
+            "cached mixed gradient kinds",
+        );
     }
 
     #[test]
