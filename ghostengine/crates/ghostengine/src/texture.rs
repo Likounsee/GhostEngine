@@ -1282,7 +1282,7 @@ impl TextureDrawScratch {
         self.cached_bilinear_key = None;
         self.cached_region_bilinear_key = None;
     }
-    /// Drops all retained texture-sampling allocations and cache keys.
+    /// Drops all retained texture-sampling, GPU atlas allocations and cache keys.
     pub fn release(&mut self) {
         self.clear();
         self.nearest_columns.shrink_to_fit();
