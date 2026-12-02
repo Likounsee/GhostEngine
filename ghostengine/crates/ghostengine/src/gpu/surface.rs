@@ -56,7 +56,9 @@ impl fmt::Display for GpuPresentError {
                 formatter.write_str("the GPU ran out of memory while presenting a frame")
             }
             Self::DeviceLost => {
-                formatter.write_str("the GPU device was lost; recreate the GPU context and its resources")
+                formatter.write_str(
+                    "the GPU device was lost; recreate the GPU context and its resources",
+                )
             }
             Self::ContextMismatch => {
                 formatter.write_str("the off-screen target belongs to a different GPU context")
@@ -312,8 +314,12 @@ impl<'context, 'window> GpuSurfaceTarget<'context, 'window> {
                     Err(wgpu::SurfaceError::Timeout)
                     | Err(wgpu::SurfaceError::Outdated)
                     | Err(wgpu::SurfaceError::Lost) => return Ok(GpuPresentStatus::Skipped),
-                    Err(wgpu::SurfaceError::OutOfMemory) => return Err(GpuPresentError::OutOfMemory),
-                    Err(error) => return Err(GpuPresentError::SurfaceAcquisition(format!("{error:?}"))),
+                    Err(wgpu::SurfaceError::OutOfMemory) => {
+                        return Err(GpuPresentError::OutOfMemory);
+                    }
+                    Err(error) => {
+                        return Err(GpuPresentError::SurfaceAcquisition(format!("{error:?}")));
+                    }
                 }
             }
             Err(wgpu::SurfaceError::OutOfMemory) => return Err(GpuPresentError::OutOfMemory),
