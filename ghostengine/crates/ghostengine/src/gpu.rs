@@ -6,7 +6,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 const TEXTURE_VERTEX_STRIDE: u64 = 80;
 const INITIAL_TEXTURE_VERTEX_CAPACITY: u64 = 9 * 6 * TEXTURE_VERTEX_STRIDE;
@@ -506,6 +506,22 @@ pub struct GpuFrameStats {
     pub texture_cache_evictions: u64,
     /// Number of GPU buffers recreated to grow their capacity this frame.
     pub buffer_reallocations: u64,
+}
+
+/// Reusable GPU-to-CPU readback buffer metrics for an off-screen target.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct GpuReadbackStats {
+    /// Capacity of the retained staging buffer, including row-alignment padding.
+    pub buffer_capacity_bytes: u64,
+    /// Number of times the staging buffer has been created or grown.
+    pub buffer_reallocations: u64,
+}
+
+#[derive(Default)]
+struct GpuReadbackBuffer {
+    buffer: Option<wgpu::Buffer>,
+    capacity_bytes: u64,
+    reallocations: u64,
 }
 
 /// Errors returned while creating or using a GPU render target.
@@ -1133,6 +1149,8 @@ pub struct GpuOffscreenTarget<'a> {
     // Ordered ranges let rectangles and tessellated paths share one render pass.
     display_list_batches: Vec<GpuDisplayListBatch>,
     last_display_list_stats: GpuFrameStats,
+    // Retain a staging allocation across screenshots and diagnostic reads.
+    readback_buffer: Mutex<GpuReadbackBuffer>,
     display_list_antialias_scratch: crate::display_list::GpuAntialiasScratch,
     // Retain CPU text compatibility resources across ordered text runs/frames.
     display_list_text_layer: Option<crate::Framebuffer>,
@@ -1865,6 +1883,7 @@ struct VertexOutput {
             display_list_rectangles: Vec::new(),
             display_list_batches: Vec::new(),
             last_display_list_stats: GpuFrameStats::default(),
+            readback_buffer: Mutex::new(GpuReadbackBuffer::default()),
             display_list_antialias_scratch: crate::display_list::GpuAntialiasScratch::default(),
             display_list_text_layer: None,
             display_list_text_texture: None,
@@ -3619,14 +3638,35 @@ struct VertexOutput {
         self.sample_count
     }
 
-    /// Reads the resolved target pixels into tightly packed, row-major RGBA8 bytes.
+    /// Reads the resolved target pixels into a newly allocated, tightly packed RGBA8 vector.
     ///
+    /// The GPU staging buffer is retained and reused by this target. For repeated
+    /// captures, prefer read_pixels_into to also reuse the CPU output allocation.
     /// This operation synchronizes with the GPU and is intended for screenshots,
     /// diagnostics and pixel-reference tests, not for a latency-sensitive frame loop.
     pub fn read_pixels(&self) -> Result<Vec<u8>, GpuRenderError> {
+        let mut pixels = Vec::new();
+        self.read_pixels_into(&mut pixels)?;
+        Ok(pixels)
+    }
+
+    /// Reads the resolved target into caller-owned, tightly packed row-major RGBA8 storage.
+    ///
+    /// Existing vector capacity is reused when it is large enough. The target also
+    /// retains its GPU staging buffer between calls, growing it geometrically only
+    /// when a larger target requires more storage.
+    pub fn read_pixels_into(&self, pixels: &mut Vec<u8>) -> Result<(), GpuRenderError> {
         let (padded_bytes_per_row, buffer_size, output_size) =
             readback_buffer_layout(self.width, self.height)?;
-        let mut pixels = Vec::new();
+        let max_buffer_size = self.context._device.limits().max_buffer_size;
+        if buffer_size > max_buffer_size {
+            return Err(GpuRenderError::BatchTooLarge {
+                requested_bytes: buffer_size,
+                limit_bytes: max_buffer_size,
+            });
+        }
+
+        pixels.clear();
         pixels
             .try_reserve_exact(output_size)
             .map_err(|_| GpuRenderError::AllocationFailed {
@@ -3634,12 +3674,33 @@ struct VertexOutput {
             })?;
         pixels.resize(output_size, 0);
 
-        let buffer = self.context._device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("GhostEngine off-screen pixel readback"),
-            size: buffer_size,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
+        let mut readback = self
+            .readback_buffer
+            .lock()
+            .map_err(|_| GpuRenderError::ReadbackFailed(
+                "readback staging buffer lock was poisoned".to_owned(),
+            ))?;
+        if readback.capacity_bytes < buffer_size {
+            let new_capacity = next_gpu_buffer_capacity(
+                readback.capacity_bytes,
+                buffer_size,
+                max_buffer_size,
+            )?;
+            let buffer = self.context._device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("GhostEngine reusable off-screen pixel readback"),
+                size: new_capacity,
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                mapped_at_creation: false,
+            });
+            readback.buffer = Some(buffer);
+            readback.capacity_bytes = new_capacity;
+            readback.reallocations = readback.reallocations.saturating_add(1);
+        }
+        let buffer = readback
+            .buffer
+            .as_ref()
+            .expect("readback buffer is allocated for every non-empty target");
+
         let mut encoder =
             self.context
                 ._device
@@ -3654,7 +3715,7 @@ struct VertexOutput {
                 aspect: wgpu::TextureAspect::All,
             },
             wgpu::TexelCopyBufferInfo {
-                buffer: &buffer,
+                buffer,
                 layout: wgpu::TexelCopyBufferLayout {
                     offset: 0,
                     bytes_per_row: Some(padded_bytes_per_row),
@@ -3669,7 +3730,7 @@ struct VertexOutput {
         );
         let _submission = self.context._queue.submit(Some(encoder.finish()));
 
-        let slice = buffer.slice(..);
+        let slice = buffer.slice(..buffer_size);
         let (sender, receiver) = std::sync::mpsc::channel();
         slice.map_async(wgpu::MapMode::Read, move |result| {
             let _ = sender.send(result);
@@ -3677,10 +3738,16 @@ struct VertexOutput {
         // wgpu 24 exposes the blocking poll policy as Maintain::Wait.
         // Its return value reports queue state; it is not a fallible Result.
         let _queue_empty = self.context._device.poll(wgpu::Maintain::Wait);
-        receiver
+        let map_result = receiver
             .recv()
-            .map_err(|error| GpuRenderError::ReadbackFailed(error.to_string()))?
-            .map_err(|error| GpuRenderError::ReadbackFailed(error.to_string()))?;
+            .map_err(|error| GpuRenderError::ReadbackFailed(error.to_string()))
+            .and_then(|result| {
+                result.map_err(|error| GpuRenderError::ReadbackFailed(error.to_string()))
+            });
+        if let Err(error) = map_result {
+            buffer.unmap();
+            return Err(error);
+        }
 
         let mapped = slice.get_mapped_range();
         let copy_result = copy_readback_rows(
@@ -3688,12 +3755,25 @@ struct VertexOutput {
             self.width,
             self.height,
             padded_bytes_per_row,
-            &mut pixels,
+            pixels,
         );
         drop(mapped);
         buffer.unmap();
         copy_result?;
-        Ok(pixels)
+        Ok(())
+    }
+
+    /// Returns capacity and growth counters for the retained readback staging buffer.
+    #[must_use]
+    pub fn readback_stats(&self) -> GpuReadbackStats {
+        let readback = self
+            .readback_buffer
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        GpuReadbackStats {
+            buffer_capacity_bytes: readback.capacity_bytes,
+            buffer_reallocations: readback.reallocations,
+        }
     }
 
     /// Clears the target and draws one solid rectangle on the GPU.
@@ -4057,6 +4137,43 @@ mod tests {
             .render_rects(&gpu_rectangles, GpuColor::from(clear))
             .expect("render batched readback test rectangles");
         let gpu_pixels = target.read_pixels().expect("read rendered target");
+        let initial_readback_stats = target.readback_stats();
+        assert_eq!(initial_readback_stats.buffer_reallocations, 1);
+        assert!(initial_readback_stats.buffer_capacity_bytes >= 256 * u64::from(height));
+
+        // Repeated captures reuse both the GPU staging allocation and the
+        // caller-owned CPU vector's allocation.
+        let mut reusable_pixels = Vec::new();
+        target
+            .read_pixels_into(&mut reusable_pixels)
+            .expect("read into reusable pixel storage");
+        let reusable_capacity = reusable_pixels.capacity();
+        let reusable_pointer = reusable_pixels.as_ptr();
+        target
+            .read_pixels_into(&mut reusable_pixels)
+            .expect("repeat read into reusable pixel storage");
+        assert_eq!(reusable_pixels.as_ptr(), reusable_pointer);
+        assert_eq!(reusable_pixels.capacity(), reusable_capacity);
+        assert_eq!(reusable_pixels, gpu_pixels);
+        assert_eq!(target.readback_stats(), initial_readback_stats);
+
+        // Growing the target past the previous row-aligned allocation grows
+        // the staging buffer once; subsequent reads at that size must reuse it.
+        target.resize(65, 3).expect("resize readback target");
+        target
+            .render_rects(&[], GpuColor::from(clear))
+            .expect("clear resized readback target");
+        target
+            .read_pixels_into(&mut reusable_pixels)
+            .expect("read resized target into reusable storage");
+        let grown_stats = target.readback_stats();
+        assert_eq!(grown_stats.buffer_reallocations, 2);
+        assert!(grown_stats.buffer_capacity_bytes >= 512 * 3);
+        assert_eq!(reusable_pixels.len(), 65 * 3 * 4);
+        target
+            .read_pixels_into(&mut reusable_pixels)
+            .expect("repeat read after readback buffer growth");
+        assert_eq!(target.readback_stats(), grown_stats);
 
         let mut cpu_target = crate::Framebuffer::new(width, height, clear)
             .expect("create CPU reference framebuffer");
