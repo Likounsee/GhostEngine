@@ -2342,9 +2342,8 @@ struct VertexOutput {
         self.gradient_lookup_cache
             .try_reserve(missing_lookup_count)
             .map_err(|_| GpuRenderError::AllocationFailed {
-                requested_bytes: self
-                    missing_lookup_count
-                        .saturating_mul(core::mem::size_of::<(usize, GpuGradientLookupCacheEntry)>()),
+                requested_bytes: missing_lookup_count
+                    .saturating_mul(core::mem::size_of::<(usize, GpuGradientLookupCacheEntry)>()),
             })?;
 
         let old_lookup_bytes = self.gradient_lookup_used_bytes;
