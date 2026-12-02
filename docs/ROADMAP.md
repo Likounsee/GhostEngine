@@ -63,16 +63,16 @@ Implemented foundations include adapter/device creation, capability-gated MSAA, 
 
 No GPU support or performance claim is complete until it works on real hardware and passes correctness tests. The CPU renderer remains a supported fallback; enabling the optional GPU feature must not make it mandatory.
 
-## 3. 3D rendering — after hardware acceleration
+## 3. 3D rendering — separate future project
 
-Start 3D only after the GPU foundation is working and validated. Reuse the established resource, command and backend architecture.
+3D is explicitly out of scope for the current GPU-acceleration milestone. Do not divert the 2D GPU work to build 3D infrastructure.
 
-- 3D vectors, matrices, transforms, meshes and vertex/index buffers.
-- Cameras, projections and view transforms.
-- Homogeneous clipping, viewport mapping and triangle setup.
-- Depth buffer and perspective-correct interpolation.
-- Texture sampling, materials, shaders and basic lighting.
-- Deterministic test scenes and real-device validation; CPU reference/fallback where practical.
+When 3D development begins, keep two distinct paths:
+
+- **CPU 3D reference path:** a deliberately modest implementation for correctness, debugging and machines without a supported GPU path. It is not the performance target.
+- **Native 3D GPU backend:** a GhostEngine-owned graphics architecture and backend, designed and implemented independently. The future 3D renderer must not use WGPU; it may reuse general concepts and lessons, but not the current WGPU renderer as its rendering backend.
+
+The future 3D scope may include meshes, vertex/index buffers, cameras, projections, clipping, depth, perspective-correct interpolation, materials, shaders and lighting. Its API, backend design, platform strategy and validation plan must be specified in a separate milestone after 2D GPU acceleration is complete.
 
 ## Integration targets
 
@@ -85,11 +85,12 @@ Each integration must use the public API, not private renderer internals.
 
 ## Execution order
 
-1. Finish and harden **GhostEngine 2D V1**.
-2. Implement and validate **hardware/GPU acceleration**.
-3. Begin **3D rendering** on top of the GPU/resource architecture.
+1. Continue the active **2D GPU acceleration** track: make the GPU execute the actual 2D rendering workload and produce the final render target, then complete presentation, correctness, performance and hardware validation.
+2. Keep the CPU 2D renderer available as a fallback and pixel-correctness reference; it must not silently remain the main rendering path when GPU rendering is selected.
+3. Complete and harden the overall **GhostEngine 2D V1** release, including its CPU/headless and native-host acceptance criteria.
+4. Only then begin the separate **3D** milestone, with a modest CPU reference implementation and a separately designed, GhostEngine-owned GPU backend that does not use WGPU.
 
-There is no 2D V2 phase and no separate software-3D phase before GPU acceleration. Do not start 3D while 2D V1 acceptance criteria remain unmet. Never mark a milestone complete based on scaffolding alone.
+WGPU is the implementation technology for the current 2D GPU-acceleration track only. It is not a commitment to use WGPU for the future 3D renderer. There is no 2D V2 phase. Never mark a milestone complete based on scaffolding alone.
 
 ## 1.1 V1 execution checklist
 
