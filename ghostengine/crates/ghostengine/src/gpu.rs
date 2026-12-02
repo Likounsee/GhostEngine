@@ -6678,16 +6678,30 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         assert_eq!(buffer.len(), 257);
         assert_eq!(buffer.byte_size(), 257 * 4);
         buffer.write_u32(&context, 10, &[1000, 1001]).expect("update existing GPU buffer range");
-        assert!(matches!(buffer.write_u32(&context, 256, &[1, 2]), Err(GpuComputeError::InvalidBufferRange)));
-        assert!(matches!(pipeline.dispatch(&context, &buffer, 9, [0, 1, 1]), Err(GpuComputeError::InvalidWorkgroups)));
+        buffer.write_u32(&context, 257, &[]).expect("empty updates are no-ops");
+        assert!(matches!(
+            buffer.write_u32(&context, 256, &[1, 2]),
+            Err(GpuComputeError::InvalidBufferRange)
+        ));
+        assert!(matches!(
+            pipeline.dispatch(&context, &buffer, 9, [0, 1, 1]),
+            Err(GpuComputeError::InvalidWorkgroups)
+        ));
+        assert!(matches!(
+            pipeline.dispatch_1d(&context, &buffer, 9, 0),
+            Err(GpuComputeError::InvalidWorkgroups)
+        ));
         pipeline.dispatch_1d(&context, &buffer, 9, 64).expect("dispatch compute work with automatically rounded workgroups");
         pipeline.dispatch_1d(&context, &buffer, 1, 64).expect("reuse pipeline for second dispatch");
         let output = buffer.read_u32(&context).expect("read compute result");
         let mut reused_output = Vec::with_capacity(257);
+        let output_capacity = reused_output.capacity();
         buffer.read_u32_into(&context, &mut reused_output).expect("reuse CPU readback output");
         assert_eq!(reused_output, output);
+        assert_eq!(reused_output.capacity(), output_capacity);
         buffer.read_u32_into(&context, &mut reused_output).expect("reuse staging and output a second time");
         assert_eq!(reused_output, output);
+        assert_eq!(reused_output.capacity(), output_capacity);
         let mut updated_input = input.clone();
         updated_input[10] = 1000;
         updated_input[11] = 1001;
