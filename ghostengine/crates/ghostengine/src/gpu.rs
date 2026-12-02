@@ -6923,13 +6923,6 @@ fn main() {
     arguments[2] = params.z;
 }
 "#;
-        let writer = block_on(GpuComputePipeline::new(
-            &context,
-            "indirect dispatch argument writer",
-            argument_writer,
-            "main",
-        )).expect("compile indirect argument writer");
-
         let input: Vec<u32> = (0..257).collect();
         let source = GpuComputeBuffer::from_u32(&context, &input).expect("create source");
         let destination = GpuComputeBuffer::from_u32(&context, &[0; 257]).expect("create destination");
