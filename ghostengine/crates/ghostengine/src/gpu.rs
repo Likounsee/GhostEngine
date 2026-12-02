@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 static NEXT_COMPUTE_BUFFER_ID: AtomicU64 = AtomicU64::new(1);
+static NEXT_GPU_CONTEXT_ID: AtomicU64 = AtomicU64::new(1);
 
 const TEXTURE_VERTEX_STRIDE: u64 = 80;
 const INITIAL_TEXTURE_VERTEX_CAPACITY: u64 = 9 * 6 * TEXTURE_VERTEX_STRIDE;
@@ -90,6 +91,7 @@ impl std::error::Error for GpuInitError {}
 /// and queue. GPU resources and pipelines are created from this context;
 /// DisplayList rendering currently supports a defined subset of 2D commands.
 pub struct GpuContext {
+    id: u64,
     // Keep the instance and adapter alive for the lifetime of the context.
     _instance: wgpu::Instance,
     _adapter: wgpu::Adapter,
@@ -142,6 +144,7 @@ impl GpuContext {
             .map_err(|error| GpuInitError::DeviceRequestFailed(error.to_string()))?;
 
         Ok(Self {
+            id: NEXT_GPU_CONTEXT_ID.fetch_add(1, Ordering::Relaxed),
             _instance: instance,
             _adapter: adapter,
             _device: device,
@@ -6363,6 +6366,7 @@ pub enum GpuStorageAccess {
 /// Errors returned by the reusable compute pipeline.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GpuComputeError {
+    ContextMismatch,
     EmptyBuffer,
     InvalidBufferRange,
     BufferTooLarge { requested_bytes: u64, limit_bytes: u64 },
@@ -6377,6 +6381,7 @@ pub enum GpuComputeError {
 impl fmt::Display for GpuComputeError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::ContextMismatch => formatter.write_str("GPU compute resource belongs to a different GPU context"),
             Self::EmptyBuffer => formatter.write_str("GPU compute buffers must contain at least one u32"),
             Self::InvalidBufferRange => formatter.write_str("GPU compute buffer update range is outside the allocated storage buffer"),
             Self::BufferTooLarge { requested_bytes, limit_bytes } => write!(formatter, "GPU compute buffer size {requested_bytes} exceeds the device limit of {limit_bytes}"),
@@ -6397,6 +6402,7 @@ impl std::error::Error for GpuComputeError {}
 /// not for a latency-sensitive frame loop.
 pub struct GpuComputeBuffer {
     id: u64,
+    context_id: u64,
     buffer: wgpu::Buffer,
     readback_buffer: Mutex<wgpu::Buffer>,
     element_count: u32,
@@ -6436,6 +6442,7 @@ impl GpuComputeBuffer {
         });
         Ok(Self {
             id: NEXT_COMPUTE_BUFFER_ID.fetch_add(1, Ordering::Relaxed),
+            context_id: context.id,
             buffer,
             readback_buffer: Mutex::new(readback_buffer),
             element_count: values.len() as u32,
@@ -6458,6 +6465,9 @@ impl GpuComputeBuffer {
     /// Queue writes are ordered before later compute submissions on the same
     /// queue. Empty updates are accepted as no-ops.
     pub fn write_u32(&self, context: &GpuContext, element_offset: u32, values: &[u32]) -> Result<(), GpuComputeError> {
+        if self.context_id != context.id {
+            return Err(GpuComputeError::ContextMismatch);
+        }
         if values.is_empty() {
             return Ok(());
         }
@@ -6494,6 +6504,9 @@ impl GpuComputeBuffer {
         destination_element_offset: u32,
         element_count: u32,
     ) -> Result<(), GpuComputeError> {
+        if self.context_id != context.id || source.context_id != context.id {
+            return Err(GpuComputeError::ContextMismatch);
+        }
         if element_count == 0 {
             return Ok(());
         }
@@ -6550,6 +6563,9 @@ impl GpuComputeBuffer {
         context: &GpuContext,
         output: &mut Vec<u32>,
     ) -> Result<(), GpuComputeError> {
+        if self.context_id != context.id {
+            return Err(GpuComputeError::ContextMismatch);
+        }
         let staging = self.readback_buffer.lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut encoder = context._device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -6582,6 +6598,7 @@ impl GpuComputeBuffer {
 /// struct with value:u32 and len:u32, in that order. The shader must bounds-check
 /// global invocation IDs against len.
 pub struct GpuComputePipeline {
+    context_id: u64,
     pipeline: wgpu::ComputePipeline,
     bind_group_layout: wgpu::BindGroupLayout,
     parameter_buffer: Mutex<wgpu::Buffer>,
@@ -6739,6 +6756,7 @@ impl GpuComputePipeline {
             mapped_at_creation: false,
         });
         Ok(Self {
+            context_id: context.id,
             pipeline,
             bind_group_layout,
             parameter_buffer: Mutex::new(parameter_buffer),
@@ -6801,6 +6819,9 @@ impl GpuComputePipeline {
         parameters: &[u8],
         workgroups: [u32; 3],
     ) -> Result<(), GpuComputeError> {
+        if self.context_id != context.id || buffers.iter().any(|buffer| buffer.context_id != context.id) {
+            return Err(GpuComputeError::ContextMismatch);
+        }
         if buffers.len() != self.storage_binding_count as usize {
             return Err(GpuComputeError::InvalidBindingLayout);
         }
@@ -6893,6 +6914,12 @@ impl GpuComputePipeline {
         indirect_buffer: &GpuComputeBuffer,
         indirect_offset: u64,
     ) -> Result<(), GpuComputeError> {
+        if self.context_id != context.id
+            || buffers.iter().any(|buffer| buffer.context_id != context.id)
+            || indirect_buffer.context_id != context.id
+        {
+            return Err(GpuComputeError::ContextMismatch);
+        }
         if buffers.len() != self.storage_binding_count as usize {
             return Err(GpuComputeError::InvalidBindingLayout);
         }
@@ -7061,6 +7088,50 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         updated_input[11] = 1001;
         let expected: Vec<u32> = updated_input.iter().map(|value| *value + 10).collect();
         assert_eq!(output, expected);
+    }
+
+    #[test]
+    fn compute_resources_reject_a_different_gpu_context() {
+        let Some(context) = test_context() else {
+            return;
+        };
+        let Some(other_context) = test_context() else {
+            return;
+        };
+        let shader = r#"
+struct Params { value: u32, len: u32, };
+@group(0) @binding(0) var<storage, read_write> data: array<u32>;
+@group(0) @binding(1) var<uniform> params: Params;
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) id: vec3<u32>) {
+    if (id.x >= params.len) { return; }
+    data[id.x] += params.value;
+}
+"#;
+        let pipeline = block_on(GpuComputePipeline::new(
+            &context, "context ownership test", shader, "main",
+        )).expect("create pipeline");
+        let buffer = GpuComputeBuffer::from_u32(&context, &[1, 2, 3, 4])
+            .expect("create context-owned buffer");
+        let other_buffer = GpuComputeBuffer::from_u32(&other_context, &[0, 0, 0, 0])
+            .expect("create buffer on second context");
+
+        assert!(matches!(
+            buffer.write_u32(&other_context, 0, &[9]),
+            Err(GpuComputeError::ContextMismatch)
+        ));
+        assert!(matches!(
+            buffer.read_u32(&other_context),
+            Err(GpuComputeError::ContextMismatch)
+        ));
+        assert!(matches!(
+            other_buffer.copy_u32_from(&context, &buffer, 0, 0, 1),
+            Err(GpuComputeError::ContextMismatch)
+        ));
+        assert!(matches!(
+            pipeline.dispatch(&other_context, &buffer, 1, [1, 1, 1]),
+            Err(GpuComputeError::ContextMismatch)
+        ));
     }
 
     #[test]
