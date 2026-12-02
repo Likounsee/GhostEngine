@@ -56,7 +56,6 @@ impl NativeWindowSurface {
             initial_size: PhysicalSize::new(config.width, config.height),
             resizable: config.resizable,
             gpu_options,
-            gpu_context: None,
             offscreen: None,
             surface: None,
             input: NativeInputAdapter::new(),
@@ -106,7 +105,6 @@ struct NativeGpuApp<F> {
     initial_size: PhysicalSize<u32>,
     resizable: bool,
     gpu_options: GpuRequestOptions,
-    gpu_context: Option<GpuContext>,
     offscreen: Option<GpuOffscreenTarget<'static>>,
     surface: Option<GpuSurfaceTarget<'static, 'static>>,
     input: NativeInputAdapter,
@@ -162,7 +160,6 @@ where
         }
 
         self.drawable_size = (size.width, size.height);
-        self.gpu_context = Some(context);
         self.offscreen = Some(offscreen);
         self.surface = Some(surface);
         self.window = Some(window.clone());
@@ -419,5 +416,25 @@ where
             }
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::NativeWindowSurface;
+    use crate::{GpuRequestOptions, HostError, HostRunControl, HostWindowConfig};
+
+    #[test]
+    fn gpu_host_rejects_invalid_dimensions_before_gpu_initialization() {
+        let result = NativeWindowSurface::run_gpu_with_config_control(
+            HostWindowConfig::new("invalid GPU host", 0, 480),
+            GpuRequestOptions::default(),
+            |_, _, _| Ok(HostRunControl::Wait),
+        );
+
+        assert!(matches!(
+            result,
+            Err(crate::NativeWindowError::Host(HostError::InvalidDimensions))
+        ));
     }
 }
