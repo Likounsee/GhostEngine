@@ -44,7 +44,7 @@ Finish one complete, reliable and reusable 2D engine. There is **no separate 2D 
 
 ## 2. Hardware acceleration — active 2D development track
 
-The optional WGPU-backed 2D renderer already executes supported display-list work into a GPU-resident off-screen target. An initial native WGPU surface presentation API now blits that target to a Winit window without CPU readback (behind the gpu-native-window feature). This source implementation is not yet compiled, integrated into DesktopHost/Softbuffer, or validated on real hardware. This is an active implementation phase, not a claim that GPU acceleration is complete. Keep the CPU renderer fully supported as fallback and correctness reference.
+The optional WGPU-backed 2D renderer already executes supported display-list work into a GPU-resident off-screen target. `DesktopHost::run_gpu_with_config_control` now provides an integrated Winit event-loop path: it selects a surface-compatible adapter, owns a persistent GPU target and WGPU surface, forwards normalized events, handles resize/minimize/restore and presents without CPU readback (behind `gpu-native-window`). The original CPU/Softbuffer host remains unchanged as fallback. A runnable GPU window example is included. This source implementation still requires CI compilation and real-device validation. This is an active implementation phase, not a claim that GPU acceleration is complete.
 
 Implemented foundations include adapter/device creation, capability-gated MSAA, persistent GPU buffers, ordered mixed display-list batches, rectangle instances, triangle meshes, cached texture sampling and nine-slice, shader-evaluated gradients, GPU path tessellation, selected native stroke meshes, and CPU fallback paths for unsupported cases. See [GPU_ACCELERATION.md](GPU_ACCELERATION.md) for the source-backed coverage matrix.
 
@@ -58,7 +58,7 @@ Implemented foundations include adapter/device creation, capability-gated MSAA, 
 - [ ] Validate texture formats, limits, MSAA and shader behavior through the shared WGPU abstraction on Windows, Linux and macOS where compatible backends are available. Representative integrated/discrete devices are validation targets, not separate vendor-specific implementations.
 - [ ] Add repeatable GPU benchmarks separating translation, upload, submission, synchronization and presentation costs.
 - [x] Add a reusable WGSL compute API with multiple storage buffers, caller-defined uniform blocks, explicit per-binding read-only/read-write access, GPU-context ownership checks, partial-range readback and GPU-generated indirect dispatch arguments; adapter-backed tests and examples are authored but await execution.
-- [ ] Integrate and validate the initial GpuSurfaceTarget surface path with the supported desktop host or a documented application-owned Winit loop; off-screen rendering alone is not a complete application GPU path.
+- [ ] Compile and run the integrated DesktopHost GPU path on Windows, Linux (X11 and Wayland) and macOS where available; add surface lifecycle and GPU-vs-CPU pixel-parity tests.
 - [ ] Obtain exact-HEAD CI and real-device validation evidence before making compatibility or performance claims.
 
 No GPU support or performance claim is complete until it works on real hardware and passes correctness tests. The CPU renderer remains a supported fallback; enabling the optional GPU feature must not make it mandatory.
