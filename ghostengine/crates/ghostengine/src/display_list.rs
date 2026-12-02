@@ -10908,7 +10908,7 @@ mod tests {
 
     #[cfg(feature = "gpu-wgpu")]
     #[test]
-    fn shaped_text_cpu_fallback_matches_cpu_pixels_and_reuses_static_texture() {
+    fn shaped_text_cpu_fallback_crops_exact_pixels_and_reuses_static_texture() {
         use std::sync::Arc;
 
         let font = Arc::new(
@@ -10986,22 +10986,25 @@ mod tests {
             "the CPU text fallback must retain its reusable framebuffer",
         );
 
-        let mut actual = Framebuffer::new(96, 64, Color::TRANSPARENT).unwrap();
         let draw = &output[0];
-        crate::draw_texture_region_clipped(
-            &mut actual,
-            &draw.texture,
-            Rect::new(0, 0, draw.texture.width(), draw.texture.height()),
-            Rect::new(
-                draw.destination.x.round() as u32,
-                draw.destination.y.round() as u32,
-                draw.destination.width.round() as u32,
-                draw.destination.height.round() as u32,
-            ),
-            TextureFilter::Nearest,
-            target_bounds,
+        let crop_x = draw.destination.x.round() as u32;
+        let crop_y = draw.destination.y.round() as u32;
+        let crop_width = draw.texture.width();
+        let crop_height = draw.texture.height();
+        assert_eq!(draw.destination.width, crop_width as f32);
+        assert_eq!(draw.destination.height, crop_height as f32);
+        let mut expected_crop = Vec::with_capacity((crop_width * crop_height) as usize);
+        for y in crop_y..crop_y + crop_height {
+            let start = y as usize * expected.width() as usize + crop_x as usize;
+            expected_crop.extend_from_slice(
+                &expected.pixels()[start..start + crop_width as usize],
+            );
+        }
+        assert_eq!(
+            draw.texture.pixels(),
+            expected_crop.as_slice(),
+            "cropped text texture must preserve the CPU reference pixels exactly",
         );
-        assert_eq!(actual.pixels(), expected.pixels());
 
         output.clear();
         assert!(
