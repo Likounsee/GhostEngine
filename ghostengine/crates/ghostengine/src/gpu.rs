@@ -4823,6 +4823,121 @@ mod tests {
     }
 
     #[test]
+    fn mixed_gradient_kinds_match_cpu_pixels_and_grow_gpu_buffers() {
+        struct ThreadWake(std::thread::Thread);
+
+        impl Wake for ThreadWake {
+            fn wake(self: Arc<Self>) {
+                self.0.unpark();
+            }
+
+            fn wake_by_ref(self: &Arc<Self>) {
+                self.0.unpark();
+            }
+        }
+
+        fn block_on<F: Future>(future: F) -> F::Output {
+            let waker = Waker::from(Arc::new(ThreadWake(std::thread::current())));
+            let mut context = Context::from_waker(&waker);
+            let mut future = std::pin::pin!(future);
+            loop {
+                match future.as_mut().poll(&mut context) {
+                    Poll::Ready(output) => return output,
+                    Poll::Pending => std::thread::park(),
+                }
+            }
+        }
+
+        let context = match block_on(GpuContext::request(GpuRequestOptions::default())) {
+            Ok(context) => context,
+            Err(GpuInitError::AdapterUnavailable(_)) => return,
+            Err(error) => panic!("available GPU adapter could not initialize: {error}"),
+        };
+
+        let make_gradient = |start, end| {
+            crate::Gradient::new(vec![
+                crate::GradientStop {
+                    position: 0.0,
+                    color: start,
+                },
+                crate::GradientStop {
+                    position: 1.0,
+                    color: end,
+                },
+            ])
+            .expect("create gradient lookup")
+        };
+        let linear = make_gradient(
+            crate::Color::rgb(245, 35, 25),
+            crate::Color::rgb(15, 55, 235),
+        );
+        let radial = make_gradient(
+            crate::Color::rgb(20, 225, 85),
+            crate::Color::rgb(240, 190, 15),
+        );
+        let conic = make_gradient(
+            crate::Color::rgb(225, 35, 190),
+            crate::Color::rgb(15, 210, 220),
+        );
+
+        let width = 18;
+        let height = 10;
+        let mut list = crate::DisplayList::new();
+        list.fill_linear_gradient(
+            crate::Rect::new(0, 0, 6, 10),
+            crate::Vector::new(0.0, 0.0),
+            crate::Vector::new(6.0, 10.0),
+            linear,
+        );
+        list.fill_radial_gradient(
+            crate::Rect::new(6, 0, 6, 10),
+            crate::Vector::new(9.0, 5.0),
+            4.5,
+            radial,
+        );
+        list.fill_conic_gradient(
+            crate::Rect::new(12, 0, 6, 10),
+            crate::Vector::new(15.0, 5.0),
+            0.25,
+            conic,
+        );
+
+        let mut cpu_target =
+            crate::Framebuffer::new(width, height, crate::Color::TRANSPARENT)
+                .expect("create mixed gradient CPU reference");
+        list.replay(&mut cpu_target);
+        let cpu_rgba: Vec<u8> = cpu_target
+            .pixels()
+            .iter()
+            .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
+            .collect();
+
+        let mut gpu_target = GpuOffscreenTarget::new_with_antialiasing(
+            &context,
+            width,
+            height,
+            GpuAntialiasingMode::CpuCoverage,
+        )
+        .expect("create mixed gradient GPU target");
+        gpu_target
+            .render_display_list(&list)
+            .expect("render mixed linear, radial, and conic gradients");
+
+        let stats = gpu_target.last_display_list_stats();
+        assert_eq!(stats.gradient_instances, 3);
+        assert_eq!(stats.gradient_lookup_upload_bytes, (65_536 + 2 * 4_096) * 4);
+        assert!(
+            stats.buffer_reallocations >= 2,
+            "three mixed gradients must grow both instance and lookup buffers",
+        );
+        assert_bilinear_rgba_matches_cpu(
+            &gpu_target.read_pixels().expect("read mixed gradient GPU pixels"),
+            &cpu_rgba,
+            "mixed gradient kinds",
+        );
+    }
+
+    #[test]
     fn readback_layout_pads_rows_and_keeps_output_tightly_packed() {
         use super::readback_buffer_layout;
 
