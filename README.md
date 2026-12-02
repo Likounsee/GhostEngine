@@ -41,6 +41,11 @@ The operating system still has to display the final image. In V1, applications c
 
 GPU acceleration is an active, optional 2D development track. The current backend supports off-screen rendering, ordered display-list batches, rectangles, triangles, sampled textures, GPU gradient evaluation, path tessellation and selected native stroke meshes, with CPU-generated fallbacks for unsupported cases. It is not yet a complete or production-validated GPU renderer. The CPU path remains supported; enabling `gpu-wgpu` is optional. See [the GPU acceleration status](docs/GPU_ACCELERATION.md) for implemented coverage, limitations and validation gates.
 
+### General-purpose GPU compute
+
+The optional `gpu-wgpu` feature also exposes reusable WGSL compute pipelines. The API supports single- and multi-buffer storage bindings, caller-defined uniform parameter blocks, in-place `u32` buffer updates, one-dimensional dispatch sizing, reusable readback staging and caller-owned CPU output buffers. See the [single-buffer demo](ghostengine/crates/ghostengine/examples/gpu_compute_demo.rs), [multi-buffer demo](ghostengine/crates/ghostengine/examples/gpu_compute_multi_demo.rs) and [CPU/GPU parity benchmark](ghostengine/crates/ghostengine/examples/gpu_compute_bench.rs). Readback examples are synchronous diagnostics, not frame-loop APIs. The compute path is under active development and has not yet been validated across physical GPU vendors.
+
+
 ## Performance and efficiency
 
 Performance is a core requirement, not a later polish step.
