@@ -6762,12 +6762,28 @@ mod compute_pipeline_tests {
         }
     }
 
+    fn test_context() -> Option<GpuContext> {
+        match block_on(GpuContext::request(GpuRequestOptions::default())) {
+            Ok(context) => Some(context),
+            Err(GpuInitError::AdapterUnavailable(_)) => {
+                let fallback = GpuRequestOptions {
+                    force_fallback_adapter: true,
+                    ..GpuRequestOptions::default()
+                };
+                match block_on(GpuContext::request(fallback)) {
+                    Ok(context) => Some(context),
+                    Err(GpuInitError::AdapterUnavailable(_)) => None,
+                    Err(error) => panic!("fallback GPU adapter could not initialize: {error}"),
+                }
+            }
+            Err(error) => panic!("GPU adapter could not initialize: {error}"),
+        }
+    }
+
     #[test]
     fn compute_pipeline_dispatches_and_reads_back_non_multiple_workgroup_length() {
-        let context = match block_on(GpuContext::request(GpuRequestOptions::default())) {
-            Ok(context) => context,
-            Err(GpuInitError::AdapterUnavailable(_)) => return,
-            Err(error) => panic!("available GPU adapter could not initialize: {error}"),
+        let Some(context) = test_context() else {
+            return;
         };
         let shader = r#"
 struct Params { value: u32, len: u32, };
@@ -6824,10 +6840,8 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
 
     #[test]
     fn compute_pipeline_supports_multiple_storage_buffers_and_custom_parameters() {
-        let context = match block_on(GpuContext::request(GpuRequestOptions::default())) {
-            Ok(context) => context,
-            Err(GpuInitError::AdapterUnavailable(_)) => return,
-            Err(error) => panic!("available GPU adapter could not initialize: {error}"),
+        let Some(context) = test_context() else {
+            return;
         };
         let shader = r#"
 struct Params { addend: u32, len: u32, };
