@@ -12,20 +12,19 @@ The general-purpose WGSL compute API is a supporting capability, not the definit
 
 ## Overall progress estimate
 
-**Current engineering estimate: 48.6% toward a complete, production-ready GPU acceleration release.** This is a weighted completion estimate based on source inspection, not a measured performance result. It deliberately counts runtime correctness, platform lifecycle and end-to-end validation; merely having GPU code does not complete those gates.
+**Current engineering estimate: 50.35% toward a complete, production-ready 2D GPU acceleration release.** This is a weighted completion estimate based on source inspection, not a measured performance result. It counts the actual 2D render path, presentation, correctness and hardware validation. The general-purpose compute API is tracked separately because a highly complete compute utility is not the same as a complete GPU renderer.
 
 | Workstream | Weight | Estimated completion | Weighted contribution |
 |---|---:|---:|---:|
-| Backend foundation, adapter/device setup and off-screen target | 14% | 80% | 11.2 points |
-| Native GPU coverage of 2D commands and geometry | 23% | 67% | 15.41 points |
-| Resource reuse, staging and CPU/GPU transfer efficiency | 14% | 68% | 9.52 points |
-| Presentation, resize lifecycle and device-loss recovery | 14% | 14% | 1.96 points |
-| Correctness tests, pixel parity and CI validation | 14% | 26% | 3.64 points |
-| Physical-device compatibility and repeatable benchmarks | 14% | 0% | 0.0 points |
-| General-purpose WGSL compute pipeline and buffer API | 7% | 98% | 6.86 points |
-| **Total** | **100%** |  | **48.59 points ≈ 49%** |
+| Backend foundation, adapter/device setup and off-screen target | 15% | 80% | 12.0 points |
+| Native GPU coverage of 2D commands and geometry | 35% | 67% | 23.45 points |
+| Resource reuse, staging and CPU/GPU transfer efficiency | 15% | 68% | 10.2 points |
+| Presentation, resize lifecycle and device-loss recovery | 15% | 14% | 2.1 points |
+| Correctness tests, pixel parity and CI validation | 10% | 26% | 2.6 points |
+| Physical-device compatibility and repeatable benchmarks | 10% | 0% | 0.0 points |
+| **Total** | **100%** |  | **50.35 points ≈ 50%** |
 
-The compute workstream is now estimated at 98% after adding explicit per-binding read-only/read-write storage access, GPU-context ownership checks and positive/negative validation tests. The device-loss callback, uncaptured-error reporting and health snapshot raise the lifecycle workstream from 10% to 14%; automatic recreation, surface presentation and resource restoration remain open. The overall release estimate is now 48.59%, rounded to 49%, because broader presentation, pixel parity, CI and physical-device validation still dominate the remaining work. The workstream scores are engineering judgements from the implementation inventory below. They are not percentages of functions or lines of code. The estimate should move only when code, automated test results or hardware evidence closes one of the listed gaps. In particular, no speedup is implied by the 48% figure.
+The general-purpose WGSL compute API is a supporting capability and is deliberately excluded from this release percentage. Its implementation status remains separately estimated at 98%; that number does not increase the completion estimate for the 2D GPU renderer. The device-loss callback, uncaptured-error reporting and health snapshot are implemented, but automatic recreation, native surface presentation and resource restoration remain open. These percentages are engineering judgements from the implementation inventory below, not percentages of functions or lines of code. The estimate should move only when code, automated test results or hardware evidence closes one of the listed gaps. In particular, no speedup is implied by the 50.35% figure.
 
 ### Compute buffer readback and dispatch
 
