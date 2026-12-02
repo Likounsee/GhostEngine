@@ -4704,6 +4704,112 @@ mod tests {
     }
 
     #[test]
+    fn radial_gradient_batches_grow_vertex_and_lookup_buffers_with_cpu_parity() {
+        struct ThreadWake(std::thread::Thread);
+
+        impl Wake for ThreadWake {
+            fn wake(self: Arc<Self>) {
+                self.0.unpark();
+            }
+
+            fn wake_by_ref(self: &Arc<Self>) {
+                self.0.unpark();
+            }
+        }
+
+        fn block_on<F: Future>(future: F) -> F::Output {
+            let waker = Waker::from(Arc::new(ThreadWake(std::thread::current())));
+            let mut context = Context::from_waker(&waker);
+            let mut future = std::pin::pin!(future);
+            loop {
+                match future.as_mut().poll(&mut context) {
+                    Poll::Ready(output) => return output,
+                    Poll::Pending => std::thread::park(),
+                }
+            }
+        }
+
+        let context = match block_on(GpuContext::request(GpuRequestOptions::default())) {
+            Ok(context) => context,
+            Err(GpuInitError::AdapterUnavailable(_)) => return,
+            Err(error) => panic!("available GPU adapter could not initialize: {error}"),
+        };
+
+        let first_gradient = crate::Gradient::new(vec![
+            crate::GradientStop {
+                position: 0.0,
+                color: crate::Color::rgb(245, 35, 25),
+            },
+            crate::GradientStop {
+                position: 1.0,
+                color: crate::Color::rgb(15, 55, 235),
+            },
+        ])
+        .expect("create first radial gradient lookup");
+        let second_gradient = crate::Gradient::new(vec![
+            crate::GradientStop {
+                position: 0.0,
+                color: crate::Color::rgb(20, 225, 85),
+            },
+            crate::GradientStop {
+                position: 1.0,
+                color: crate::Color::rgb(240, 190, 15),
+            },
+        ])
+        .expect("create second radial gradient lookup");
+
+        let width = 12;
+        let height = 10;
+        let mut list = crate::DisplayList::new();
+        list.fill_radial_gradient(
+            crate::Rect::new(0, 0, 6, 10),
+            crate::Vector::new(3.0, 5.0),
+            4.5,
+            first_gradient,
+        );
+        list.fill_radial_gradient(
+            crate::Rect::new(6, 0, 6, 10),
+            crate::Vector::new(9.0, 5.0),
+            4.5,
+            second_gradient,
+        );
+
+        let mut cpu_target =
+            crate::Framebuffer::new(width, height, crate::Color::TRANSPARENT)
+                .expect("create radial gradient CPU reference");
+        list.replay(&mut cpu_target);
+        let cpu_rgba: Vec<u8> = cpu_target
+            .pixels()
+            .iter()
+            .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
+            .collect();
+
+        let mut gpu_target = GpuOffscreenTarget::new_with_antialiasing(
+            &context,
+            width,
+            height,
+            GpuAntialiasingMode::CpuCoverage,
+        )
+        .expect("create radial gradient GPU target");
+        gpu_target
+            .render_display_list(&list)
+            .expect("render two radial gradients with distinct lookup tables");
+
+        let stats = gpu_target.last_display_list_stats();
+        assert_eq!(stats.gradient_instances, 2);
+        assert_eq!(stats.gradient_lookup_upload_bytes, 2 * 65_536 * 4);
+        assert!(
+            stats.buffer_reallocations >= 2,
+            "two radial gradients must grow both the instance and lookup buffers",
+        );
+        assert_bilinear_rgba_matches_cpu(
+            &gpu_target.read_pixels().expect("read radial gradient GPU pixels"),
+            &cpu_rgba,
+            "radial gradient buffer growth",
+        );
+    }
+
+    #[test]
     fn readback_layout_pads_rows_and_keeps_output_tightly_packed() {
         use super::readback_buffer_layout;
 
