@@ -6759,6 +6759,9 @@ impl GpuComputePipeline {
         if parameters.len() != self.parameter_size {
             return Err(GpuComputeError::InvalidParameterSize);
         }
+        if buffers.iter().any(|buffer| std::ptr::eq(*buffer, indirect_buffer)) {
+            return Err(GpuComputeError::InvalidBindingLayout);
+        }
         let indirect_end = indirect_offset.checked_add(12)
             .ok_or(GpuComputeError::InvalidIndirectDispatchRange)?;
         if indirect_offset % 4 != 0 || indirect_end > indirect_buffer.byte_size {
@@ -6967,6 +6970,16 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         consumer_parameters[..4].copy_from_slice(&23_u32.to_le_bytes());
         consumer_parameters[4..].copy_from_slice(&(input.len() as u32).to_le_bytes());
 
+        assert!(matches!(
+            consumer.dispatch_buffers_indirect(
+                &context,
+                &[&arguments, &destination],
+                &consumer_parameters,
+                &arguments,
+                0,
+            ),
+            Err(GpuComputeError::InvalidBindingLayout)
+        ));
         assert!(matches!(
             consumer.dispatch_buffers_indirect(
                 &context,
