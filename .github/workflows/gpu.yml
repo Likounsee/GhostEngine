@@ -40,9 +40,11 @@ jobs:
       - name: Compile native WGPU surface presentation and all compatible targets
         run: cargo check -p ghostengine --all-targets --features gpu-native-window --locked
 
+      # GPU tests each create and destroy a WGPU device. Serial execution avoids
+      # stressing software Vulkan drivers with concurrent adapter/device lifetimes.
       - name: Run GPU-enabled unit tests
-        run: cargo test -p ghostengine --lib --features gpu-wgpu --locked
+        run: cargo test -p ghostengine --lib --features gpu-wgpu --locked -- --test-threads=1
 
       - name: Test native GPU host validation without opening a desktop window
         run: |
-          cargo test -p ghostengine --lib --features gpu-native-window --locked native_gpu_window::tests
+          cargo test -p ghostengine --lib --features gpu-native-window --locked native_gpu_window::tests -- --test-threads=1
