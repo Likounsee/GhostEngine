@@ -430,4 +430,18 @@ mod tests {
             Err(crate::NativeWindowError::Host(HostError::InvalidDimensions))
         ));
     }
+
+    #[test]
+    fn gpu_host_rejects_unrepresentable_framebuffer_size_before_gpu_initialization() {
+        let result = NativeWindowSurface::run_gpu_with_config_control(
+            HostWindowConfig::new("oversized GPU host", u32::MAX, u32::MAX),
+            GpuRequestOptions::default(),
+            |_, _, _| Ok(HostRunControl::Wait),
+        );
+
+        assert!(matches!(
+            result,
+            Err(crate::NativeWindowError::Host(HostError::SizeOverflow))
+        ));
+    }
 }
