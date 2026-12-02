@@ -201,6 +201,8 @@ pub use gpu::{
     GpuAdapterInfo, GpuComputeBuffer, GpuComputeError, GpuComputePipeline, GpuContext,
     GpuDeviceStatus, GpuInitError, GpuPowerPreference, GpuRequestOptions, GpuStorageAccess,
 };
+#[cfg(all(feature = "gpu-wgpu", feature = "native-window"))]
+pub use gpu::{GpuPresentError, GpuPresentStatus, GpuSurfaceTarget};
 pub use transform::Transform2D;
 pub use ui::{
     draw_button, draw_button_aa, draw_checkbox, draw_combo_box, draw_divider, draw_label,
