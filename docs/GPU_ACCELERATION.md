@@ -19,7 +19,11 @@ This document separates source-code implementation from runtime validation. The 
 
 The workstream scores are engineering judgements from the implementation inventory below. They are not percentages of functions or lines of code. The estimate should move only when code, automated test results or hardware evidence closes one of the listed gaps. In particular, no speedup is implied by the 45% figure.
 
-### Compute buffer readback and dispatch\n\n`GpuComputeBuffer` retains a MAP_READ staging allocation for its lifetime and serializes readback access with a mutex. `read_u32_into()` reuses caller-owned output capacity, while `read_u32()` remains a convenience API that allocates its return vector. `GpuComputePipeline::dispatch_1d()` computes the required one-dimensional workgroup count from the buffer length and the caller-provided WGSL workgroup size; the shader must still bounds-check its final partial workgroup. Adapter-backed tests cover invalid WGSL, zero-sized dispatch dimensions, partial final workgroups, in-place writes, repeated dispatches and repeated staging/output reuse. The tests have not yet been confirmed by CI.\n\n### Off-screen pixel readback
+### Compute buffer readback and dispatch
+
+`GpuComputeBuffer` retains a MAP_READ staging allocation for its lifetime and serializes readback access with a mutex. `read_u32_into()` reuses caller-owned output capacity, while `read_u32()` remains a convenience API that allocates its return vector. `GpuComputePipeline::dispatch_1d()` computes the required one-dimensional workgroup count from the buffer length and the caller-provided WGSL workgroup size; the shader must still bounds-check its final partial workgroup. Adapter-backed tests cover invalid WGSL, zero-sized dispatch dimensions, partial final workgroups, in-place writes, repeated dispatches and repeated staging/output reuse. The tests have not yet been confirmed by CI.
+
+### Off-screen pixel readback
 
 `GpuOffscreenTarget::read_pixels()` returns the resolved target as tightly packed, row-major RGBA8 bytes. `read_pixels_into()` reuses caller-owned CPU output capacity, while `read_pixels_region()` and `read_pixels_region_into()` copy only a validated, non-empty in-bounds rectangle. The target retains a row-aligned MAP_READ staging buffer across captures and grows it geometrically when a larger target or region requires more space; `readback_stats()` exposes its retained capacity and growth count. Each GPU copy row is padded to `COPY_BYTES_PER_ROW_ALIGNMENT`, then row padding is stripped from the returned bytes. These are synchronous diagnostic/readback APIs: they wait for the submitted copy and should not be used in a latency-sensitive frame loop. Adapter-backed regression coverage checks full-target readback, reusable CPU/GPU allocations, staging-buffer reuse and growth after resize, exact rectangular extraction, and rejection of empty/out-of-bounds regions. The test skips when no compatible adapter is available. This establishes exact parity for the existing rectangle fixture only. Triangles, textures, gradients, fractional geometry, transparency, antialiasing and broader display-list scenes still require dedicated CPU-vs-GPU reference comparisons.
 
@@ -75,7 +79,8 @@ Both the per-font glyph caches and the GPU texture cache now maintain timestamp-
 
 ### P0 — correctness and lifecycle
 - [ ] Run the WGSL compute dispatch/readback test on an adapter-backed CI runner and at least one physical GPU; fix any WGPU validation or cross-backend issues. A new GitHub Actions matrix now compiles the GPU-enabled examples and runs GPU-enabled unit tests on Ubuntu, Windows and macOS; results are pending.
-- [x] Add compute tests for invalid WGSL, invalid workgroup sizes, partial final workgroups, in-place buffer writes, repeated dispatches and reusable readback/output storage. `gpu_compute_demo` and `gpu_compute_bench` are registered for the `gpu-wgpu` feature; neither example has been executed in this environment.\n- [ ] Add oversized-buffer and cross-context misuse tests.
+- [x] Add compute tests for invalid WGSL, invalid workgroup sizes, partial final workgroups, in-place buffer writes, repeated dispatches and reusable readback/output storage. `gpu_compute_demo` and `gpu_compute_bench` are registered for the `gpu-wgpu` feature; neither example has been executed in this environment.
+- [ ] Add oversized-buffer and cross-context misuse tests.
 - [x] Expose an explicit CPU-coverage target mode so applications can preserve hard edges for commands that did not request antialiasing; add policy-selection regression coverage. The default target-wide MSAA mode still affects all GPU primitives, so a true mixed per-command AA/MSAA rendering design remains outstanding.
 - [ ] Add pixel-reference tests comparing GPU output with CPU output for each supported primitive, texture mode, gradient, fill rule, clip and supported stroke topology.
 - [ ] Exercise alpha compositing and overlapping geometry, especially native stroke meshes where overdraw can change translucent results.
@@ -97,7 +102,8 @@ Both the per-font glyph caches and the GPU texture cache now maintain timestamp-
 - [ ] Establish whether native window/surface presentation belongs in this backend or in a separate host integration layer.
 
 ### P1 — performance
-- [x] Reuse one uniform parameter buffer per compute pipeline across dispatches; the bind group is still rebuilt per dispatch and should be profiled before adding a cache.\n- [x] Retain a per-compute-buffer readback staging allocation and allow caller-owned output vector reuse; repeated diagnostic readbacks no longer recreate the GPU staging resource.
+- [x] Reuse one uniform parameter buffer per compute pipeline across dispatches; the bind group is still rebuilt per dispatch and should be profiled before adding a cache.
+- [x] Retain a per-compute-buffer readback staging allocation and allow caller-owned output vector reuse; repeated diagnostic readbacks no longer recreate the GPU staging resource.
 - [ ] Add timestamp-query GPU timing when supported, with a CPU wall-clock fallback and explicit capability reporting.
 - [ ] Measure CPU translation and staging serialization separately from queue uploads and GPU execution.
 - [ ] Measure cache hit/miss behavior and upload volume for textures and gradient lookup tables.
