@@ -37,3 +37,6 @@ jobs:
 
       - name: Run GPU-enabled unit tests
         run: cargo test -p ghostengine --lib --features gpu-wgpu
+
+      - name: Test native GPU host validation without opening a desktop window
+        run: cargo test -p ghostengine --lib --features gpu-native-window native_gpu_window::tests::gpu_host_rejects_invalid_dimensions_before_gpu_initialization
