@@ -5376,6 +5376,12 @@ fn gpu_append_shaped_text_run(
             || *pixel_size <= 0.0
             || !shaped.advance_x.is_finite()
             || !shaped.advance_y.is_finite()
+            // Combining-mark placement has not yet reached pixel parity in the
+            // direct atlas builder. Keep those runs on the proven CPU fallback.
+            || shaped
+                .glyphs
+                .iter()
+                .any(|glyph| glyph.x_offset != 0.0 || glyph.y_offset != 0.0)
         {
             return Ok(false);
         }
@@ -10939,15 +10945,31 @@ mod tests {
 
         let mut output = Vec::new();
         let mut retained = None;
+        let mut text_layer = None;
+        let mut text_layer_dirty_bounds = None;
         let mut texture_scratch = TextureDrawScratch::default();
-        assert!(super::gpu_append_shaped_text_run(
+        let mut stroke_scratch = super::StrokeScratch::default();
+        assert!(!super::gpu_append_shaped_text_run(
             &list.commands,
             target_bounds,
             &mut output,
             &mut retained,
             &mut texture_scratch,
         )
-        .unwrap());
+        .unwrap(), "combining marks must use the CPU-compatible text path");
+        super::gpu_append_cpu_rasterized_text_run(
+            &list.commands,
+            96,
+            64,
+            target_bounds,
+            &mut output,
+            &mut text_layer,
+            &mut text_layer_dirty_bounds,
+            &mut retained,
+            &mut texture_scratch,
+            &mut stroke_scratch,
+        )
+        .unwrap();
         assert_eq!(output.len(), 1);
         let first_texture = Arc::clone(&output[0].texture);
         let first_scratch_bytes = texture_scratch.allocated_bytes();
@@ -10974,14 +10996,27 @@ mod tests {
         assert_eq!(actual.pixels(), expected.pixels());
 
         output.clear();
-        assert!(super::gpu_append_shaped_text_run(
+        assert!(!super::gpu_append_shaped_text_run(
             &list.commands,
             target_bounds,
             &mut output,
             &mut retained,
             &mut texture_scratch,
         )
-        .unwrap());
+        .unwrap(), "combining marks must use the CPU-compatible text path");
+        super::gpu_append_cpu_rasterized_text_run(
+            &list.commands,
+            96,
+            64,
+            target_bounds,
+            &mut output,
+            &mut text_layer,
+            &mut text_layer_dirty_bounds,
+            &mut retained,
+            &mut texture_scratch,
+            &mut stroke_scratch,
+        )
+        .unwrap();
         assert_eq!(output.len(), 1);
         assert_eq!(
             texture_scratch.allocated_bytes(),
@@ -11000,14 +11035,27 @@ mod tests {
             "a zero scratch budget must release the retained atlas pixels",
         );
         assert_eq!(texture_scratch.allocated_bytes(), 0);
-        assert!(super::gpu_append_shaped_text_run(
+        assert!(!super::gpu_append_shaped_text_run(
             &list.commands,
             target_bounds,
             &mut output,
             &mut retained,
             &mut texture_scratch,
         )
-        .unwrap());
+        .unwrap(), "combining marks must use the CPU-compatible text path");
+        super::gpu_append_cpu_rasterized_text_run(
+            &list.commands,
+            96,
+            64,
+            target_bounds,
+            &mut output,
+            &mut text_layer,
+            &mut text_layer_dirty_bounds,
+            &mut retained,
+            &mut texture_scratch,
+            &mut stroke_scratch,
+        )
+        .unwrap();
         assert!(
             Arc::ptr_eq(&first_texture, &output[0].texture),
             "rebuilding the CPU atlas must preserve the unchanged retained texture",
