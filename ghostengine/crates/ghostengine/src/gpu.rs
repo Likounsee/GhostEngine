@@ -495,7 +495,7 @@ pub struct GpuFrameStats {
     /// Raw RGBA8 pixel bytes uploaded for texture-cache misses this frame.
     /// This excludes row padding and GPU resource allocation overhead.
     pub texture_cache_upload_bytes: u64,
-    /// Logical CPU bytes retained by the reusable text fallback workspace after this frame.
+    /// Logical CPU bytes retained by text fallback and shaped-atlas scratch after this frame.
     /// This is a retained-memory snapshot, not bytes allocated during this frame.
     pub cpu_text_workspace_bytes: u64,
     /// Number of texture draw requests that reused an already cached resource.
@@ -1915,8 +1915,8 @@ struct VertexOutput {
 
     /// Returns logical CPU bytes retained by the display-list text fallback.
     ///
-    /// This includes the reusable full-target text framebuffer and the texture
-    /// and stroke rasterization workspaces. It excludes FontFace glyph caches,
+    /// This includes the reusable text framebuffer, shaped-glyph atlas buffers,
+    /// and texture/stroke rasterization workspaces. It excludes FontFace glyph caches,
     /// allocator metadata and GPU allocations. Inspect FontFace::glyph_cache_stats
     /// and configure those independent caches through set_glyph_cache_budget.
     #[must_use]
@@ -1966,7 +1966,7 @@ struct VertexOutput {
     /// Reduces retained CPU text workspace to the supplied logical byte budget.
     ///
     /// The full-target framebuffer is dropped when it alone exceeds the budget.
-    /// Remaining budget is then shared by texture and stroke scratch storage.
+    /// Remaining budget is shared by glyph-atlas, texture and stroke scratch storage.
     /// This is an explicit memory-pressure operation; normal rendering keeps
     /// allocations reusable to avoid repeated allocation churn.
     pub fn trim_display_list_cpu_workspace_to_budget(&mut self, budget_bytes: usize) -> usize {
