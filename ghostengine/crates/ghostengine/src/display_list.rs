@@ -6671,7 +6671,7 @@ mod tests {
     #[cfg(feature = "gpu-wgpu")]
     use crate::rasterizer::Gradient;
     #[cfg(feature = "gpu-wgpu")]
-    use crate::texture::{TextureDrawScratch, TextureFilter};
+    use crate::texture::TextureDrawScratch;
     #[cfg(feature = "gpu-wgpu")]
     use crate::Path;
     use crate::{Color, Framebuffer, Point, Rect, StrokeStyle, Transform2D};
