@@ -1204,6 +1204,7 @@ pub enum TextureDrawError {
 
 /// Reusable GPU glyph placement retained alongside texture composition storage.
 #[cfg(feature = "gpu-wgpu")]
+#[derive(Debug)]
 pub(crate) struct GpuAtlasGlyphPlacement {
     pub(crate) glyph: Arc<crate::text::GlyphBitmap>,
     pub(crate) left: i32,
@@ -1295,16 +1296,12 @@ impl TextureDrawScratch {
         }
     }
 
-    /// Returns reusable CPU pixel storage for GPU shaped-text atlas composition.
+    /// Borrows both reusable buffers for GPU shaped-text atlas composition.
     #[cfg(feature = "gpu-wgpu")]
-    pub(crate) fn gpu_atlas_pixels_mut(&mut self) -> &mut Vec<Color> {
-        &mut self.gpu_atlas_pixels
-    }
-
-    /// Returns reusable glyph placement storage for GPU shaped-text composition.
-    #[cfg(feature = "gpu-wgpu")]
-    pub(crate) fn gpu_atlas_placements_mut(&mut self) -> &mut Vec<GpuAtlasGlyphPlacement> {
-        &mut self.gpu_atlas_placements
+    pub(crate) fn gpu_atlas_scratch_mut(
+        &mut self,
+    ) -> (&mut Vec<GpuAtlasGlyphPlacement>, &mut Vec<Color>) {
+        (&mut self.gpu_atlas_placements, &mut self.gpu_atlas_pixels)
     }
 
     /// Releases scratch allocations when their logical footprint exceeds budget.
