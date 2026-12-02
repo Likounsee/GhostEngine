@@ -199,7 +199,7 @@ pub use texture_cache::{TextureCache, TextureCacheError, TextureCacheStats, Text
 #[cfg(feature = "gpu-wgpu")]
 pub use gpu::{
     GpuAdapterInfo, GpuComputeBuffer, GpuComputeError, GpuComputePipeline, GpuContext,
-    GpuInitError, GpuPowerPreference, GpuRequestOptions,
+    GpuInitError, GpuPowerPreference, GpuRequestOptions, GpuStorageAccess,
 };
 pub use transform::Transform2D;
 pub use ui::{
