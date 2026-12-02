@@ -28,5 +28,8 @@ jobs:
       - name: Compile GPU-enabled library and examples
         run: cargo check -p ghostengine --examples --features gpu-wgpu
 
+      - name: Compile native WGPU surface presentation and all compatible targets
+        run: cargo check -p ghostengine --all-targets --features gpu-native-window
+
       - name: Run GPU-enabled unit tests
         run: cargo test -p ghostengine --lib --features gpu-wgpu
