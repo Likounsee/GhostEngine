@@ -54,9 +54,9 @@ impl Error for GpuPresentError {}
 
 /// Native window surface that presents a GpuOffscreenTarget without CPU readback.
 ///
-/// The window must outlive this value. Resize it when the native window's
-/// physical pixel size changes. A zero-sized resize suspends presentation until
-/// a non-zero size is supplied.
+/// The borrowed constructor requires the window to outlive this value; the
+/// owned constructor retains an Arc to it. Resize after physical drawable-size
+/// changes. A zero-sized resize suspends presentation until restore.
 enum SurfaceWindow<'window> {
     Borrowed(&'window Window),
     Owned(Arc<Window>),
@@ -290,7 +290,9 @@ impl<'context, 'window> GpuSurfaceTarget<'context, 'window> {
                 self.surface.configure(&self.context._device, &self.config);
                 match self.surface.get_current_texture() {
                     Ok(frame) => frame,
-                    Err(wgpu::SurfaceError::Timeout) => return Ok(GpuPresentStatus::Skipped),
+                    Err(wgpu::SurfaceError::Timeout)
+                    | Err(wgpu::SurfaceError::Outdated)
+                    | Err(wgpu::SurfaceError::Lost) => return Ok(GpuPresentStatus::Skipped),
                     Err(wgpu::SurfaceError::OutOfMemory) => return Err(GpuPresentError::OutOfMemory),
                     Err(error) => return Err(GpuPresentError::SurfaceAcquisition(format!("{error:?}"))),
                 }
