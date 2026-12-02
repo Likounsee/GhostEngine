@@ -23,7 +23,6 @@ pub enum GpuPresentStatus {
 pub enum GpuPresentError {
     InvalidDimensions { width: u32, height: u32 },
     UnsupportedSurface,
-    NoSurfaceFormats,
     NoPresentModes,
     NoAlphaModes,
     SurfaceCreation(String),
@@ -40,7 +39,6 @@ impl fmt::Display for GpuPresentError {
                 write!(formatter, "GPU surface dimensions must be non-zero and supported (got {width}x{height})")
             }
             Self::UnsupportedSurface => formatter.write_str("the selected GPU adapter cannot present to this window"),
-            Self::NoSurfaceFormats => formatter.write_str("the native surface exposes no compatible texture formats"),
             Self::NoPresentModes => formatter.write_str("the native surface exposes no presentation modes"),
             Self::NoAlphaModes => formatter.write_str("the native surface exposes no alpha modes"),
             Self::SurfaceCreation(reason) => write!(formatter, "could not create the native GPU surface: {reason}"),
@@ -93,7 +91,7 @@ impl<'context, 'window> GpuSurfaceTarget<'context, 'window> {
             .map_err(|error| GpuPresentError::SurfaceCreation(error.to_string()))?;
         let capabilities = surface.get_capabilities(&context._adapter);
         if capabilities.formats.is_empty() {
-            return Err(GpuPresentError::NoSurfaceFormats);
+            return Err(GpuPresentError::UnsupportedSurface);
         }
         if capabilities.present_modes.is_empty() {
             return Err(GpuPresentError::NoPresentModes);
@@ -111,7 +109,7 @@ impl<'context, 'window> GpuSurfaceTarget<'context, 'window> {
             .copied()
             .find(|format| !format.is_srgb())
             .or_else(|| capabilities.formats.iter().copied().find(|format| format.is_srgb()))
-            .ok_or(GpuPresentError::NoSurfaceFormats)?;
+            .ok_or(GpuPresentError::UnsupportedSurface)?;
         let present_mode = if capabilities
             .present_modes
             .contains(&wgpu::PresentMode::Fifo)
@@ -241,7 +239,9 @@ impl<'context, 'window> GpuSurfaceTarget<'context, 'window> {
                 self.surface.configure(&self.context._device, &self.config);
                 match self.surface.get_current_texture() {
                     Ok(frame) => frame,
-                    Err(wgpu::SurfaceError::Timeout) => return Ok(GpuPresentStatus::Skipped),
+                    Err(wgpu::SurfaceError::Timeout)
+                    | Err(wgpu::SurfaceError::Outdated)
+                    | Err(wgpu::SurfaceError::Lost) => return Ok(GpuPresentStatus::Skipped),
                     Err(wgpu::SurfaceError::OutOfMemory) => return Err(GpuPresentError::OutOfMemory),
                     Err(error) => return Err(GpuPresentError::SurfaceAcquisition(format!("{error:?}"))),
                 }
