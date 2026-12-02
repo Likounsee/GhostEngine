@@ -5183,9 +5183,8 @@ mod tests {
             second_gradient,
         );
 
-        let mut cpu_target =
-            crate::Framebuffer::new(width, height, crate::Color::TRANSPARENT)
-                .expect("create radial gradient CPU reference");
+        let mut cpu_target = crate::Framebuffer::new(width, height, crate::Color::TRANSPARENT)
+            .expect("create radial gradient CPU reference");
         list.replay(&mut cpu_target);
         let cpu_rgba: Vec<u8> = cpu_target
             .pixels()
@@ -5212,7 +5211,9 @@ mod tests {
             "two radial gradients must grow both the instance and lookup buffers",
         );
         assert_bilinear_rgba_matches_cpu(
-            &gpu_target.read_pixels().expect("read radial gradient GPU pixels"),
+            &gpu_target
+                .read_pixels()
+                .expect("read radial gradient GPU pixels"),
             &cpu_rgba,
             "radial gradient buffer growth",
         );
@@ -5298,9 +5299,8 @@ mod tests {
             conic,
         );
 
-        let mut cpu_target =
-            crate::Framebuffer::new(width, height, crate::Color::TRANSPARENT)
-                .expect("create mixed gradient CPU reference");
+        let mut cpu_target = crate::Framebuffer::new(width, height, crate::Color::TRANSPARENT)
+            .expect("create mixed gradient CPU reference");
         list.replay(&mut cpu_target);
         let cpu_rgba: Vec<u8> = cpu_target
             .pixels()
@@ -5327,7 +5327,9 @@ mod tests {
             "three mixed gradients must grow both instance and lookup buffers",
         );
         assert_bilinear_rgba_matches_cpu(
-            &gpu_target.read_pixels().expect("read mixed gradient GPU pixels"),
+            &gpu_target
+                .read_pixels()
+                .expect("read mixed gradient GPU pixels"),
             &cpu_rgba,
             "mixed gradient kinds",
         );
@@ -5342,7 +5344,9 @@ mod tests {
         assert_eq!(cached_stats.gradient_lookup_upload_bytes, 0);
         assert_eq!(cached_stats.buffer_reallocations, 0);
         assert_bilinear_rgba_matches_cpu(
-            &gpu_target.read_pixels().expect("read cached gradient GPU pixels"),
+            &gpu_target
+                .read_pixels()
+                .expect("read cached gradient GPU pixels"),
             &cpu_rgba,
             "cached mixed gradient kinds",
         );
@@ -5460,9 +5464,8 @@ mod tests {
 
             let width = 24;
             let height = 18;
-            let mut cpu_target =
-                crate::Framebuffer::new(width, height, crate::Color::TRANSPARENT)
-                    .expect("create affine gradient CPU reference");
+            let mut cpu_target = crate::Framebuffer::new(width, height, crate::Color::TRANSPARENT)
+                .expect("create affine gradient CPU reference");
             list.replay(&mut cpu_target);
             let cpu_rgba: Vec<u8> = cpu_target
                 .pixels()
@@ -5482,14 +5485,19 @@ mod tests {
                 .expect("render transformed and clipped gradients");
 
             let stats = gpu_target.last_display_list_stats();
-            assert_eq!(stats.gradient_instances, 4, "{context_name}: gradient count");
+            assert_eq!(
+                stats.gradient_instances, 4,
+                "{context_name}: gradient count"
+            );
             assert_eq!(
                 stats.gradient_lookup_upload_bytes,
                 (2 * 65_536 + 2 * 4_096) * 4,
                 "{context_name}: lookup upload size",
             );
             assert_bilinear_rgba_matches_cpu(
-                &gpu_target.read_pixels().expect("read affine gradient GPU pixels"),
+                &gpu_target
+                    .read_pixels()
+                    .expect("read affine gradient GPU pixels"),
                 &cpu_rgba,
                 context_name,
             );
