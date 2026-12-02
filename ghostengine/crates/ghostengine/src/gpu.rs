@@ -4525,69 +4525,83 @@ mod tests {
             ),
         ];
 
+        // Each clip intersects the transformed quads instead of merely
+        // surrounding them. The cases exercise every edge and a multi-edge
+        // intersection while keeping the same affine batch/parity fixture.
+        let clip_cases = [
+            (crate::Rect::new(4, 0, 8, 10), "left edge"),
+            (crate::Rect::new(0, 0, 4, 10), "right edge"),
+            (crate::Rect::new(0, 4, 12, 6), "top edge"),
+            (crate::Rect::new(0, 0, 12, 4), "bottom edge"),
+            (crate::Rect::new(4, 4, 8, 6), "multiple edges"),
+        ];
+
         for (transform, label) in cases {
-            for filter in [
-                crate::texture::TextureFilter::Nearest,
-                crate::texture::TextureFilter::Bilinear,
-            ] {
-                let mut list = crate::DisplayList::new();
-                list.push_clip(crate::Rect::new(1, 1, 9, 8));
-                assert!(list.push_transform(transform));
-                list.draw_shared_texture(
-                    Arc::clone(&texture),
-                    crate::Rect::new(2, 2, 4, 4),
-                    filter,
-                );
-                assert!(list.pop_transform());
+            for (clip, clip_label) in clip_cases {
+                for filter in [
+                    crate::texture::TextureFilter::Nearest,
+                    crate::texture::TextureFilter::Bilinear,
+                ] {
+                    let mut list = crate::DisplayList::new();
+                    list.push_clip(clip);
+                    assert!(list.push_transform(transform));
+                    list.draw_shared_texture(
+                        Arc::clone(&texture),
+                        crate::Rect::new(2, 2, 4, 4),
+                        filter,
+                    );
+                    assert!(list.pop_transform());
 
-                // Keep both transformed draws in one texture batch. Their
-                // inverse mappings differ, so every vertex must retain the
-                // parameters belonging to its own draw.
-                let second_transform = crate::Transform2D::around(
-                    center,
-                    crate::Transform2D::new(0.92, -0.18, 0.12, 1.04, 0.0, 0.0),
-                );
-                assert!(list.push_transform(second_transform));
-                list.draw_shared_texture(
-                    Arc::clone(&texture),
-                    crate::Rect::new(4, 3, 4, 4),
-                    filter,
-                );
-                assert!(list.pop_transform());
+                    // Keep both transformed draws in one texture batch. Their
+                    // inverse mappings differ, so every vertex must retain the
+                    // parameters belonging to its own draw.
+                    let second_transform = crate::Transform2D::around(
+                        center,
+                        crate::Transform2D::new(0.92, -0.18, 0.12, 1.04, 0.0, 0.0),
+                    );
+                    assert!(list.push_transform(second_transform));
+                    list.draw_shared_texture(
+                        Arc::clone(&texture),
+                        crate::Rect::new(4, 3, 4, 4),
+                        filter,
+                    );
+                    assert!(list.pop_transform());
 
-                let mut cpu_target =
-                    crate::Framebuffer::new(width, height, crate::Color::TRANSPARENT)
-                        .expect("create affine CPU reference target");
-                list.replay(&mut cpu_target);
-                let cpu_rgba: Vec<u8> = cpu_target
-                    .pixels()
-                    .iter()
-                    .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
-                    .collect();
+                    let mut cpu_target =
+                        crate::Framebuffer::new(width, height, crate::Color::TRANSPARENT)
+                            .expect("create affine CPU reference target");
+                    list.replay(&mut cpu_target);
+                    let cpu_rgba: Vec<u8> = cpu_target
+                        .pixels()
+                        .iter()
+                        .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
+                        .collect();
 
-                let mut gpu_target = GpuOffscreenTarget::new_with_antialiasing(
-                    &context,
-                    width,
-                    height,
-                    GpuAntialiasingMode::CpuCoverage,
-                )
-                .expect("create affine GPU parity target");
-                gpu_target
-                    .render_display_list(&list)
-                    .expect("render affine GPU texture display list");
-                let gpu_rgba = gpu_target
-                    .read_pixels()
-                    .expect("read affine GPU texture pixels");
+                    let mut gpu_target = GpuOffscreenTarget::new_with_antialiasing(
+                        &context,
+                        width,
+                        height,
+                        GpuAntialiasingMode::CpuCoverage,
+                    )
+                    .expect("create affine GPU parity target");
+                    gpu_target
+                        .render_display_list(&list)
+                        .expect("render affine GPU texture display list");
+                    let gpu_rgba = gpu_target
+                        .read_pixels()
+                        .expect("read affine GPU texture pixels");
 
-                match filter {
-                    crate::texture::TextureFilter::Nearest => {
-                        assert_eq!(
-                            gpu_rgba, cpu_rgba,
-                            "{label}: nearest GPU pixels must match the CPU renderer",
-                        );
-                    }
-                    crate::texture::TextureFilter::Bilinear => {
-                        assert_bilinear_rgba_matches_cpu(&gpu_rgba, &cpu_rgba, label);
+                    let context = format!("{label} ({clip_label})");
+                    match filter {
+                        crate::texture::TextureFilter::Nearest => {
+                            assert_eq!(
+                                gpu_rgba, cpu_rgba,
+                                "{context}: nearest GPU pixels must match the CPU renderer",
+                            );
+                        }
+                        crate::texture::TextureFilter::Bilinear => {
+                            assert_bilinear_rgba_matches_cpu(&gpu_rgba, &cpu_rgba, &context);
+                        }
                     }
                 }
             }
