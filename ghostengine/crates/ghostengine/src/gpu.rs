@@ -7195,10 +7195,13 @@ impl GpuComputePipeline {
 #[cfg(test)]
 mod compute_pipeline_tests {
     use std::future::Future;
-    use std::sync::Arc;
+    use std::sync::{Arc, Mutex};
     use std::task::{Context, Poll, Wake, Waker};
 
-    use super::{GpuComputeBuffer, GpuComputeError, GpuComputePipeline, GpuContext, GpuInitError, GpuRequestOptions, GpuStorageAccess};
+    use super::{
+        GpuComputeBuffer, GpuComputeError, GpuComputePipeline, GpuContext, GpuDeviceStatus,
+        GpuInitError, GpuRequestOptions, GpuStorageAccess,
+    };
 
     struct ThreadWake(std::thread::Thread);
     impl Wake for ThreadWake {
