@@ -10904,15 +10904,25 @@ mod tests {
             .unwrap(),
         );
         let target_bounds = Rect::new(0, 0, 96, 64);
+        let transformed_font = Arc::clone(&font);
         let mut list = DisplayList::new();
         list.push_clip(Rect::new(6, 4, 54, 28));
         assert!(font.rasterize_glyph_index(1, 0.0).is_none());
         list.draw_text(
-            font,
-            "שלום עולם",
+            Arc::clone(&font),
+            "שָׁלוֹם עוֹלָם",
             Point::new(4, 24),
             18.0,
             Color::rgba(220, 80, 40, 210),
+        );
+        list.pop_clip();
+        list.push_clip(Rect::new(8, 30, 64, 28));
+        list.draw_text(
+            font,
+            "שלום",
+            Point::new(8, 54),
+            14.0,
+            Color::rgba(40, 110, 230, 190),
         );
         list.pop_clip();
 
@@ -10960,6 +10970,27 @@ mod tests {
         assert!(
             Arc::ptr_eq(&first_texture, &output[0].texture),
             "unchanged shaped text must retain its immutable atlas texture",
+        );
+
+        let mut transformed = DisplayList::new();
+        assert!(transformed.push_transform(Transform2D::rotation(0.2)));
+        transformed.draw_text(
+            transformed_font,
+            "שלום",
+            Point::new(8, 30),
+            16.0,
+            Color::WHITE,
+        );
+        transformed.pop_transform();
+        assert!(
+            !super::gpu_append_shaped_text_run(
+                &transformed.commands,
+                target_bounds,
+                &mut output,
+                &mut retained,
+            )
+            .unwrap(),
+            "affine text must remain on the CPU compatibility path",
         );
     }
 
