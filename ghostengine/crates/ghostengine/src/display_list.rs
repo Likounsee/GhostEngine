@@ -5422,11 +5422,17 @@ fn gpu_append_shaped_text_run(
             if glyph.width > 0 && glyph.height > 0 && color.a != 0 {
                 let glyph_left = left.round() as i32;
                 let glyph_top = top.round() as i32;
-                let x0 = i64::from(glyph_left).max(i64::from(effective_clip.x)).max(0);
+                let x0 = i64::from(glyph_left)
+                    .max(i64::from(effective_clip.x))
+                    .max(0);
                 let y0 = i64::from(glyph_top).max(i64::from(effective_clip.y)).max(0);
                 let x1 = (i64::from(glyph_left) + glyph.width as i64)
-                    .min(i64::from(effective_clip.x.saturating_add(effective_clip.width)))
-                    .min(i64::from(target_bounds.x.saturating_add(target_bounds.width)));
+                    .min(i64::from(
+                        effective_clip.x.saturating_add(effective_clip.width),
+                    ))
+                    .min(i64::from(
+                        target_bounds.x.saturating_add(target_bounds.width),
+                    ));
                 let y1 = (i64::from(glyph_top) + glyph.height as i64)
                     .min(i64::from(effective_clip.y.saturating_add(effective_clip.height)))
                     .min(i64::from(target_bounds.y.saturating_add(target_bounds.height)));
@@ -5473,11 +5479,11 @@ fn gpu_append_shaped_text_run(
     };
     let width = right - left;
     let height = bottom - top;
-    let pixel_count = (width as usize)
-        .checked_mul(height as usize)
-        .ok_or(crate::gpu::GpuRenderError::AllocationFailed {
+    let pixel_count = (width as usize).checked_mul(height as usize).ok_or(
+        crate::gpu::GpuRenderError::AllocationFailed {
             requested_bytes: usize::MAX,
-        })?;
+        },
+    )?;
     pixels.clear();
     pixels.try_reserve_exact(pixel_count).map_err(|_| {
         crate::gpu::GpuRenderError::AllocationFailed {
@@ -5494,15 +5500,13 @@ fn gpu_append_shaped_text_run(
             let source_y = (y as i64 - i64::from(placement.top)) as usize;
             for x in x0..x1 {
                 let source_x = (x as i64 - i64::from(placement.left)) as usize;
-                let coverage = placement.glyph.bitmap
-                    [source_y * placement.glyph.width + source_x];
-                let alpha = ((u16::from(placement.color.a) * u16::from(coverage) + 127) / 255)
-                    as u8;
+                let coverage = placement.glyph.bitmap[source_y * placement.glyph.width + source_x];
+                let alpha =
+                    ((u16::from(placement.color.a) * u16::from(coverage) + 127) / 255) as u8;
                 if alpha == 0 {
                     continue;
                 }
-                let destination_index =
-                    ((y - top) as usize) * width as usize + (x - left) as usize;
+                let destination_index = ((y - top) as usize) * width as usize + (x - left) as usize;
                 let foreground = Color::rgba(
                     placement.color.r,
                     placement.color.g,
@@ -5514,14 +5518,9 @@ fn gpu_append_shaped_text_run(
         }
     }
 
-    let texture = if let Some(cached) = retained_text_texture
-        .as_ref()
-        .filter(|cached| {
-            cached.width() == width
-                && cached.height() == height
-                && cached.pixels() == pixels.as_slice()
-        })
-    {
+    let texture = if let Some(cached) = retained_text_texture.as_ref().filter(|cached| {
+        cached.width() == width && cached.height() == height && cached.pixels() == pixels.as_slice()
+    }) {
         Arc::clone(cached)
     } else {
         Arc::new(
