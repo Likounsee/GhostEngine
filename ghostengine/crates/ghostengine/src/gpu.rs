@@ -4716,11 +4716,20 @@ mod tests {
         let mut list = crate::DisplayList::new();
         list.push_clip(crate::Rect::new(6, 4, 54, 28));
         list.draw_text(
-            font,
-            "שלום עולם",
+            Arc::clone(&font),
+            "שָׁלוֹם עוֹלָם",
             crate::Point::new(4, 24),
             18.0,
             crate::Color::rgba(220, 80, 40, 210),
+        );
+        list.pop_clip();
+        list.push_clip(crate::Rect::new(8, 30, 64, 28));
+        list.draw_text(
+            font,
+            "שלום",
+            crate::Point::new(8, 54),
+            14.0,
+            crate::Color::rgba(40, 110, 230, 190),
         );
         list.pop_clip();
 
