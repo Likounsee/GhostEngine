@@ -7,8 +7,12 @@ use ghostengine::{GpuComputeBuffer, GpuComputePipeline, GpuContext, GpuRequestOp
 
 struct ThreadWake(std::thread::Thread);
 impl Wake for ThreadWake {
-    fn wake(self: Arc<Self>) { self.0.unpark(); }
-    fn wake_by_ref(self: &Arc<Self>) { self.0.unpark(); }
+    fn wake(self: Arc<Self>) {
+        self.0.unpark();
+    }
+    fn wake_by_ref(self: &Arc<Self>) {
+        self.0.unpark();
+    }
 }
 fn block_on<F: Future>(future: F) -> F::Output {
     let waker = Waker::from(Arc::new(ThreadWake(std::thread::current())));
@@ -65,6 +69,9 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     let output = destination.read_u32(&context)?;
     assert_eq!(output[0], 42);
     assert_eq!(output[1023], 1065);
-    println!("Processed {} values into a separate GPU buffer.", output.len());
+    println!(
+        "Processed {} values into a separate GPU buffer.",
+        output.len()
+    );
     Ok(())
 }
