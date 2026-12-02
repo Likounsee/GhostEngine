@@ -5434,8 +5434,12 @@ fn gpu_append_shaped_text_run(
                         target_bounds.x.saturating_add(target_bounds.width),
                     ));
                 let y1 = (i64::from(glyph_top) + glyph.height as i64)
-                    .min(i64::from(effective_clip.y.saturating_add(effective_clip.height)))
-                    .min(i64::from(target_bounds.y.saturating_add(target_bounds.height)));
+                    .min(i64::from(
+                        effective_clip.y.saturating_add(effective_clip.height),
+                    ))
+                    .min(i64::from(
+                        target_bounds.y.saturating_add(target_bounds.height),
+                    ));
                 if x1 > x0 && y1 > y0 {
                     let visible = (x0 as u32, y0 as u32, x1 as u32, y1 as u32);
                     bounds = Some(match bounds {
@@ -5449,12 +5453,9 @@ fn gpu_append_shaped_text_run(
                     });
                     placements.try_reserve(1).map_err(|_| {
                         crate::gpu::GpuRenderError::AllocationFailed {
-                            requested_bytes: placements
-                                .len()
-                                .saturating_add(1)
-                                .saturating_mul(core::mem::size_of::<
-                                    crate::texture::GpuAtlasGlyphPlacement,
-                                >()),
+                            requested_bytes: placements.len().saturating_add(1).saturating_mul(
+                                core::mem::size_of::<crate::texture::GpuAtlasGlyphPlacement>(),
+                            ),
                         }
                     })?;
                     placements.push(crate::texture::GpuAtlasGlyphPlacement {
