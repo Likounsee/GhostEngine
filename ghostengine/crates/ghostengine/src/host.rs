@@ -9,6 +9,9 @@ use crate::{Framebuffer, InputState};
 use std::time::Duration;
 
 /// Requested properties for a desktop host window.
+///
+/// The native desktop host provides a built-in F11 shortcut for borderless
+/// fullscreen and restores the previous windowed client size when exiting it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HostWindowConfig {
     pub title: String,
