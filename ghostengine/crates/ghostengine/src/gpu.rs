@@ -2282,6 +2282,7 @@ struct VertexOutput {
         // per-frame transfers; when its budget is exhausted it is rebuilt from the
         // tables referenced by the current frame. Cached Arcs prevent pointer reuse.
         let mut missing_lookup_bytes = 0_u64;
+        let mut missing_lookup_count = 0_usize;
         for (lookup_id, lookup) in &self.gradient_required_lookups {
             if !self.gradient_lookup_cache.contains_key(lookup_id) {
                 let bytes = u64::try_from(lookup.len())
@@ -2297,6 +2298,7 @@ struct VertexOutput {
                         limit_bytes: max_storage_bytes,
                     },
                 )?;
+                missing_lookup_count += 1;
             }
         }
         // The adapter's storage binding limit is the hard upper bound; avoid
@@ -2305,6 +2307,7 @@ struct VertexOutput {
         if self.gradient_lookup_used_bytes.saturating_add(missing_lookup_bytes) > cache_budget {
             self.gradient_lookup_cache.clear();
             self.gradient_lookup_used_bytes = 0;
+            missing_lookup_count = self.gradient_required_lookups.len();
             missing_lookup_bytes = self.gradient_required_lookups.values().try_fold(0_u64, |total, lookup| {
                 let bytes = u64::try_from(lookup.len())
                     .ok()
@@ -2337,12 +2340,11 @@ struct VertexOutput {
         // allocation must not leave a lookup marked as uploaded when no GPU
         // write has happened yet.
         self.gradient_lookup_cache
-            .try_reserve(self.gradient_required_lookups.len())
+            .try_reserve(missing_lookup_count)
             .map_err(|_| GpuRenderError::AllocationFailed {
                 requested_bytes: self
-                    .gradient_required_lookups
-                    .len()
-                    .saturating_mul(core::mem::size_of::<(usize, GpuGradientLookupCacheEntry)>()),
+                    missing_lookup_count
+                        .saturating_mul(core::mem::size_of::<(usize, GpuGradientLookupCacheEntry)>()),
             })?;
 
         let old_lookup_bytes = self.gradient_lookup_used_bytes;
