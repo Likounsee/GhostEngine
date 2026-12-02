@@ -13,7 +13,8 @@ This document separates source-code implementation from runtime validation. The 
 | Resource reuse, staging and CPU/GPU transfer efficiency | 14% | 61% | 8.54 points |
 | Presentation, resize lifecycle and device-loss recovery | 14% | 10% | 1.4 points |
 | Correctness tests, pixel parity and CI validation | 14% | 23% | 3.22 points |
-| Physical-device compatibility and repeatable benchmarks | 14% | 0% | 0.0 points |\n| General-purpose WGSL compute pipeline and buffer API | 7% | 50% | 3.5 points |
+| Physical-device compatibility and repeatable benchmarks | 14% | 0% | 0.0 points 
+| General-purpose WGSL compute pipeline and buffer API | 7% | 50% | 3.5 points |
 | **Total** | **100%** |  | **43.27 points ≈ 43%** |
 
 The workstream scores are engineering judgements from the implementation inventory below. They are not percentages of functions or lines of code. The estimate should move only when code, automated test results or hardware evidence closes one of the listed gaps. In particular, no speedup is implied by the 43% figure.
