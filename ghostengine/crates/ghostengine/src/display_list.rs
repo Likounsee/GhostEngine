@@ -10974,6 +10974,11 @@ mod tests {
         )
         .unwrap();
         assert_eq!(output.len(), 1);
+        assert_eq!(
+            text_layer.as_ref().unwrap().pixels(),
+            expected.pixels(),
+            "CPU fallback replay must match direct display-list replay before cropping",
+        );
         let first_texture = Arc::clone(&output[0].texture);
         let first_layer_bytes = text_layer.as_ref().map_or(0, Framebuffer::allocated_bytes);
         assert!(
