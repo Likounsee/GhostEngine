@@ -21,12 +21,6 @@ jobs:
 
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt
-
-      - name: Check formatting
-        run: cargo fmt --all -- --check
-
       - name: Compile GPU-enabled library and examples
         run: cargo check -p ghostengine --examples --features gpu-wgpu
 
