@@ -6343,3 +6343,193 @@ mod display_list_workspace_tests {
         assert_eq!(released, before);
     }
 }
+
+
+/// Errors returned by the reusable compute pipeline.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GpuComputeError {
+    EmptyBuffer,
+    BufferTooLarge { requested_bytes: u64, limit_bytes: u64 },
+    InvalidWorkgroups,
+    ShaderValidation(String),
+    ReadbackFailed(String),
+}
+impl fmt::Display for GpuComputeError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::EmptyBuffer => formatter.write_str("GPU compute buffers must contain at least one u32"),
+            Self::BufferTooLarge { requested_bytes, limit_bytes } => write!(formatter, "GPU compute buffer size {requested_bytes} exceeds the device limit of {limit_bytes}"),
+            Self::InvalidWorkgroups => formatter.write_str("GPU compute workgroup dimensions must be non-zero and within device limits"),
+            Self::ShaderValidation(reason) => write!(formatter, "GPU compute shader validation failed: {reason}"),
+            Self::ReadbackFailed(reason) => write!(formatter, "GPU compute readback failed: {reason}"),
+        }
+    }
+}
+impl std::error::Error for GpuComputeError {}
+
+/// GPU-resident u32 storage buffer for compute workloads.
+/// Reading it back is synchronous and intended for diagnostics and CPU/GPU hand-off,
+/// not for a latency-sensitive frame loop.
+pub struct GpuComputeBuffer {
+    buffer: wgpu::Buffer,
+    element_count: u32,
+    byte_size: u64,
+}
+impl GpuComputeBuffer {
+    /// Uploads a non-empty slice into a reusable storage buffer.
+    pub fn from_u32(context: &GpuContext, values: &[u32]) -> Result<Self, GpuComputeError> {
+        if values.is_empty() { return Err(GpuComputeError::EmptyBuffer); }
+        let byte_size = (values.len() as u64).checked_mul(4).ok_or(GpuComputeError::BufferTooLarge {
+            requested_bytes: u64::MAX,
+            limit_bytes: u64::from(context._device.limits().max_storage_buffer_binding_size),
+        })?;
+        let limits = context._device.limits();
+        let limit = u64::from(limits.max_storage_buffer_binding_size).min(limits.max_buffer_size);
+        if byte_size > limit || values.len() > u32::MAX as usize {
+            return Err(GpuComputeError::BufferTooLarge { requested_bytes: byte_size, limit_bytes: limit });
+        }
+        let buffer = context._device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("GhostEngine compute storage buffer"),
+            size: byte_size,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: true,
+        });
+        {
+            let mut mapped = buffer.slice(..).get_mapped_range_mut();
+            for (chunk, value) in mapped.chunks_exact_mut(4).zip(values.iter()) {
+                chunk.copy_from_slice(&value.to_le_bytes());
+            }
+        }
+        buffer.unmap();
+        Ok(Self { buffer, element_count: values.len() as u32, byte_size })
+    }
+    /// Number of u32 elements retained by this buffer.
+    #[must_use]
+    pub const fn len(&self) -> u32 { self.element_count }
+    /// Returns whether this buffer contains no elements.
+    #[must_use]
+    pub const fn is_empty(&self) -> bool { self.element_count == 0 }
+    /// Number of bytes allocated for this storage buffer.
+    #[must_use]
+    pub const fn byte_size(&self) -> u64 { self.byte_size }
+
+    /// Reads the complete storage buffer into caller-owned CPU memory.
+    /// This submits a copy and waits for mapping; do not call it in a real-time frame loop.
+    pub fn read_u32(&self, context: &GpuContext) -> Result<Vec<u32>, GpuComputeError> {
+        let staging = context._device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("GhostEngine compute readback staging"),
+            size: self.byte_size,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = context._device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("GhostEngine compute readback encoder"),
+        });
+        encoder.copy_buffer_to_buffer(&self.buffer, 0, &staging, 0, self.byte_size);
+        context._queue.submit(Some(encoder.finish()));
+        let slice = staging.slice(..);
+        let (sender, receiver) = std::sync::mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |result| { let _ = sender.send(result); });
+        let _queue_state = context._device.poll(wgpu::Maintain::Wait);
+        receiver.recv().map_err(|error| GpuComputeError::ReadbackFailed(error.to_string()))?
+            .map_err(|error| GpuComputeError::ReadbackFailed(error.to_string()))?;
+        let mapped = slice.get_mapped_range();
+        let values = mapped.chunks_exact(4)
+            .map(|bytes| u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
+            .collect();
+        drop(mapped);
+        staging.unmap();
+        Ok(values)
+    }
+}
+
+/// Reusable WGSL compute pipeline. Shader contract:
+/// binding 0 is a read-write array<u32> storage buffer; binding 1 is a uniform
+/// struct with value:u32 and len:u32, in that order. The shader must bounds-check
+/// global invocation IDs against len.
+pub struct GpuComputePipeline {
+    pipeline: wgpu::ComputePipeline,
+    bind_group_layout: wgpu::BindGroupLayout,
+}
+impl GpuComputePipeline {
+    /// Compiles WGSL and returns validation errors rather than silently accepting them.
+    pub async fn new(context: &GpuContext, label: &str, wgsl: &str, entry_point: &str) -> Result<Self, GpuComputeError> {
+        context._device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let shader = context._device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some(label),
+            source: wgpu::ShaderSource::Wgsl(wgsl.to_owned().into()),
+        });
+        let bind_group_layout = context._device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("GhostEngine compute bindings"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0, visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Storage { read_only: false },
+                        has_dynamic_offset: false, min_binding_size: None,
+                    }, count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1, visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false, min_binding_size: wgpu::BufferSize::new(8),
+                    }, count: None,
+                },
+            ],
+        });
+        let pipeline_layout = context._device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("GhostEngine compute pipeline layout"),
+            bind_group_layouts: &[&bind_group_layout],
+            push_constant_ranges: &[],
+        });
+        let pipeline = context._device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some(label), layout: Some(&pipeline_layout), module: &shader,
+            entry_point: Some(entry_point), compilation_options: Default::default(), cache: None,
+        });
+        if let Some(error) = context._device.pop_error_scope().await {
+            return Err(GpuComputeError::ShaderValidation(error.to_string()));
+        }
+        Ok(Self { pipeline, bind_group_layout })
+    }
+
+    /// Submits compute work without a CPU readback. value is passed as the first
+    /// uniform word; the second word is the storage buffer's element count.
+    pub fn dispatch(&self, context: &GpuContext, buffer: &GpuComputeBuffer, value: u32, workgroups: [u32; 3]) -> Result<(), GpuComputeError> {
+        let max_groups = context._device.limits().max_compute_workgroups_per_dimension;
+        if workgroups.iter().any(|&count| count == 0 || count > max_groups) {
+            return Err(GpuComputeError::InvalidWorkgroups);
+        }
+        let uniform = context._device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("GhostEngine compute dispatch parameters"),
+            size: 8, usage: wgpu::BufferUsages::UNIFORM, mapped_at_creation: true,
+        });
+        {
+            let mut mapped = uniform.slice(..).get_mapped_range_mut();
+            mapped[0..4].copy_from_slice(&value.to_le_bytes());
+            mapped[4..8].copy_from_slice(&buffer.element_count.to_le_bytes());
+        }
+        uniform.unmap();
+        let bind_group = context._device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("GhostEngine compute dispatch bindings"),
+            layout: &self.bind_group_layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: buffer.buffer.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: uniform.as_entire_binding() },
+            ],
+        });
+        let mut encoder = context._device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("GhostEngine compute command encoder"),
+        });
+        {
+            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("GhostEngine compute pass"), timestamp_writes: None,
+            });
+            pass.set_pipeline(&self.pipeline);
+            pass.set_bind_group(0, &bind_group, &[]);
+            pass.dispatch_workgroups(workgroups[0], workgroups[1], workgroups[2]);
+        }
+        context._queue.submit(Some(encoder.finish()));
+        Ok(())
+    }
+}
