@@ -85,6 +85,18 @@ impl fmt::Display for GpuInitError {
 
 impl std::error::Error for GpuInitError {}
 
+/// Observable health state of a WGPU device.
+///
+/// A lost device cannot be reused. Applications should stop submitting work,
+/// recreate the context and rebuild resources from their CPU-side sources.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct GpuDeviceStatus {
+    /// Whether WGPU has reported that the device was lost.
+    pub is_lost: bool,
+    /// Driver/backend-provided reason when device loss has been reported.
+    pub loss_reason: Option<String>,
+}
+
 /// Initialized WGPU context owned by GhostEngine.
 ///
 /// The context establishes communication with an adapter and owns its device
@@ -98,6 +110,7 @@ pub struct GpuContext {
     _device: wgpu::Device,
     _queue: wgpu::Queue,
     adapter_info: GpuAdapterInfo,
+    device_status: Arc<Mutex<GpuDeviceStatus>>,
 }
 
 impl GpuContext {
@@ -143,6 +156,18 @@ impl GpuContext {
             .await
             .map_err(|error| GpuInitError::DeviceRequestFailed(error.to_string()))?;
 
+        let device_status = Arc::new(Mutex::new(GpuDeviceStatus::default()));
+        device.set_device_lost_callback({
+            let status = Arc::clone(&device_status);
+            move |reason, message| {
+                let mut status = status
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                status.is_lost = true;
+                status.loss_reason = Some(format!("{reason:?}: {message}"));
+            }
+        });
+
         Ok(Self {
             id: NEXT_GPU_CONTEXT_ID.fetch_add(1, Ordering::Relaxed),
             _instance: instance,
@@ -150,7 +175,30 @@ impl GpuContext {
             _device: device,
             _queue: queue,
             adapter_info,
+            device_status,
         })
+    }
+
+    /// Returns a snapshot of the device health reported by WGPU.
+    ///
+    /// Once `is_lost` becomes true, the context and all resources created from
+    /// it must be considered unusable. Recreate the context and rebuild GPU
+    /// resources from retained CPU-side data; WGPU does not restore them.
+    #[must_use]
+    pub fn device_status(&self) -> GpuDeviceStatus {
+        self.device_status
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Returns whether WGPU has reported device loss.
+    #[must_use]
+    pub fn is_device_lost(&self) -> bool {
+        self.device_status
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .is_lost
     }
 
     /// Returns stable, backend-independent information about the selected adapter.
@@ -7088,6 +7136,25 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         updated_input[11] = 1001;
         let expected: Vec<u32> = updated_input.iter().map(|value| *value + 10).collect();
         assert_eq!(output, expected);
+    }
+
+    #[test]
+    fn device_status_records_loss_reason_and_remains_observable() {
+        let status = Arc::new(Mutex::new(GpuDeviceStatus::default()));
+        assert!(!status.lock().expect("lock status").is_lost);
+
+        {
+            let mut state = status.lock().expect("lock status");
+            state.is_lost = true;
+            state.loss_reason = Some("Unknown: simulated driver reset".to_owned());
+        }
+
+        let snapshot = status.lock().expect("lock status").clone();
+        assert!(snapshot.is_lost);
+        assert_eq!(
+            snapshot.loss_reason.as_deref(),
+            Some("Unknown: simulated driver reset")
+        );
     }
 
     #[test]
