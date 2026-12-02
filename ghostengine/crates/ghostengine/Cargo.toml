@@ -19,7 +19,7 @@ parallel-rendering = []
 gpu-wgpu = ["dep:wgpu"]
 native-input = ["dep:winit", "dep:arboard"]
 native-window = ["native-input", "dep:softbuffer"]
-gpu-native-window = ["gpu-wgpu", "native-window"]
+gpu-native-window = ["gpu-wgpu", "native-window", "dep:pollster"]
 image-decoding = ["dep:image"]
 
 [dependencies]
@@ -29,6 +29,7 @@ unicode-bidi = "0.3.18"
 unicode-segmentation = "1.12"
 wide = { version = "=0.7.33", optional = true }
 wgpu = { version = "24", optional = true }
+pollster = { version = "0.4", optional = true }
 winit = { version = "0.30", default-features = false, features = ["x11", "wayland", "wayland-dlopen", "rwh_06"], optional = true }
 arboard = { version = "3", default-features = false, optional = true }
 softbuffer = { version = "0.4.8", optional = true }
