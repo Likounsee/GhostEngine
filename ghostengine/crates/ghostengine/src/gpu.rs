@@ -4760,6 +4760,45 @@ mod tests {
             &cpu_pixels,
             "shaped text glyph atlas",
         );
+
+        let first_workspace_bytes = target.display_list_cpu_workspace_bytes();
+        assert!(
+            first_workspace_bytes > 0,
+            "shaped text atlas buffers must be included in retained CPU workspace",
+        );
+        assert_eq!(
+            target.last_display_list_stats().cpu_text_workspace_bytes,
+            first_workspace_bytes as u64,
+        );
+
+        target
+            .render_display_list(&list)
+            .expect("reuse shaped text atlas scratch and GPU texture");
+        assert_eq!(
+            target.display_list_cpu_workspace_bytes(),
+            first_workspace_bytes,
+            "replaying a stable text run must reuse retained atlas capacities",
+        );
+        assert!(
+            target.last_display_list_stats().texture_cache_hits > 0,
+            "the unchanged atlas texture must reuse its GPU resource",
+        );
+
+        let released = target.release_display_list_cpu_workspace();
+        assert_eq!(released, first_workspace_bytes);
+        assert_eq!(target.display_list_cpu_workspace_bytes(), 0);
+        target
+            .render_display_list(&list)
+            .expect("recreate text atlas after explicit workspace release");
+        assert!(
+            target.display_list_cpu_workspace_bytes() > 0,
+            "text atlas scratch must be recreated on demand after release",
+        );
+        assert_bilinear_rgba_matches_cpu(
+            &target.read_pixels().expect("read text after workspace release"),
+            &cpu_pixels,
+            "shaped text glyph atlas after workspace release",
+        );
     }
 
     #[test]
