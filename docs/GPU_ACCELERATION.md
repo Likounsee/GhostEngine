@@ -2,6 +2,14 @@
 
 This document separates source-code implementation from runtime validation. The overall estimate below includes feature coverage and validation maturity. It must not be interpreted as a measured speedup or a claim of production readiness.
 
+## Scope of this milestone
+
+The current objective is **real GPU-driven 2D rendering**. When the GPU renderer is selected, the GPU must execute the supported rendering work and produce the final image in a GPU render target. The normal frame path must not read the image back to the CPU merely to display it. CPU work is still acceptable for command translation, resource preparation and explicitly unsupported fallback cases, but those costs must be visible and progressively reduced.
+
+The CPU renderer remains available as a fallback and as the pixel-correctness reference. The WGPU surface/presentation path is part of completing the end-to-end GPU frame path; an off-screen GPU target alone does not complete it. GPU readback APIs are for diagnostics, tests and explicit CPU consumers, not the normal presentation loop.
+
+The general-purpose WGSL compute API is a supporting capability, not the definition of GPU acceleration and not a substitute for GPU rendering. Its high implementation percentage must not be read as equivalent progress on the 2D renderer. This WGPU milestone is limited to 2D acceleration. Future 3D work is a separate project and will use a GhostEngine-owned GPU backend rather than WGPU.
+
 ## Overall progress estimate
 
 **Current engineering estimate: 48.6% toward a complete, production-ready GPU acceleration release.** This is a weighted completion estimate based on source inspection, not a measured performance result. It deliberately counts runtime correctness, platform lifecycle and end-to-end validation; merely having GPU code does not complete those gates.
