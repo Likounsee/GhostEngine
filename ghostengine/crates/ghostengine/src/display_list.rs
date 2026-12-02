@@ -10908,7 +10908,7 @@ mod tests {
 
     #[cfg(feature = "gpu-wgpu")]
     #[test]
-    fn shaped_text_gpu_atlas_matches_cpu_pixels_and_reuses_static_texture() {
+    fn shaped_text_cpu_fallback_matches_cpu_pixels_and_reuses_static_texture() {
         use std::sync::Arc;
 
         let font = Arc::new(
@@ -10972,10 +10972,12 @@ mod tests {
         .unwrap();
         assert_eq!(output.len(), 1);
         let first_texture = Arc::clone(&output[0].texture);
-        let first_scratch_bytes = texture_scratch.allocated_bytes();
+        let first_layer_bytes = text_layer
+            .as_ref()
+            .map_or(0, Framebuffer::allocated_bytes);
         assert!(
-            first_scratch_bytes > 0,
-            "shaped text atlas pixels must be retained in scratch storage",
+            first_layer_bytes > 0,
+            "the CPU text fallback must retain its reusable framebuffer",
         );
 
         let mut actual = Framebuffer::new(96, 64, Color::TRANSPARENT).unwrap();
@@ -11019,9 +11021,9 @@ mod tests {
         .unwrap();
         assert_eq!(output.len(), 1);
         assert_eq!(
-            texture_scratch.allocated_bytes(),
-            first_scratch_bytes,
-            "replaying unchanged text must reuse the atlas pixel allocation",
+            text_layer.as_ref().map_or(0, Framebuffer::allocated_bytes),
+            first_layer_bytes,
+            "replaying unchanged text must reuse the CPU framebuffer allocation",
         );
         assert!(
             Arc::ptr_eq(&first_texture, &output[0].texture),
@@ -11029,12 +11031,14 @@ mod tests {
         );
 
         output.clear();
+        let released_layer_bytes = text_layer
+            .take()
+            .map_or(0, |layer| layer.allocated_bytes());
         assert_eq!(
-            texture_scratch.trim_to_budget(0),
-            first_scratch_bytes,
-            "a zero scratch budget must release the retained atlas pixels",
+            released_layer_bytes, first_layer_bytes,
+            "dropping the CPU text layer must release its retained framebuffer",
         );
-        assert_eq!(texture_scratch.allocated_bytes(), 0);
+        text_layer_dirty_bounds = None;
         assert!(!super::gpu_append_shaped_text_run(
             &list.commands,
             target_bounds,
