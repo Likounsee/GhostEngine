@@ -1,0 +1,178 @@
+# GPU acceleration — implementation status
+
+This document separates source-code implementation from runtime validation. The overall estimate below includes feature coverage and validation maturity. It must not be interpreted as a measured speedup or a claim of production readiness.
+
+## Scope of this milestone
+
+The current objective is **real GPU-driven 2D rendering**. When the GPU renderer is selected, the GPU must execute the supported rendering work and produce the final image in a GPU render target. The normal frame path must not read the image back to the CPU merely to display it. CPU work is still acceptable for command translation, resource preparation and explicitly unsupported fallback cases, but those costs must be visible and progressively reduced.
+
+The CPU renderer remains available as a fallback and as the pixel-correctness reference. The WGPU surface/presentation path is part of completing the end-to-end GPU frame path; an off-screen GPU target alone does not complete it. GPU readback APIs are for diagnostics, tests and explicit CPU consumers, not the normal presentation loop.
+
+The general-purpose WGSL compute API is a supporting capability, not the definition of GPU acceleration and not a substitute for GPU rendering. Its high implementation percentage must not be read as equivalent progress on the 2D renderer. This WGPU milestone is limited to 2D acceleration. Future 3D work is a separate project and will use a GhostEngine-owned GPU backend rather than WGPU.
+
+## Overall progress estimate
+
+**Current engineering estimate: 54.55% toward a complete, production-ready 2D GPU acceleration release.** This is a weighted completion estimate based on source inspection, not a measured performance result. It counts the actual 2D render path, presentation, correctness and hardware validation. The general-purpose compute API is tracked separately because a highly complete compute utility is not the same as a complete GPU renderer.
+
+| Workstream | Weight | Estimated completion | Weighted contribution |
+|---|---:|---:|---:|
+| Backend foundation, adapter/device setup and off-screen target | 15% | 80% | 12.0 points |
+| Native GPU coverage of 2D commands and geometry | 35% | 67% | 23.45 points |
+| Resource reuse, staging and CPU/GPU transfer efficiency | 15% | 70% | 10.5 points |
+| Presentation, resize lifecycle and device-loss recovery | 15% | 40% | 6.0 points |
+| Correctness tests, pixel parity and CI validation | 10% | 26% | 2.6 points |
+| Physical-device compatibility and repeatable benchmarks | 10% | 0% | 0.0 points |
+| **Total** | **100%** |  | **54.55 points ≈ 55%** |
+
+The general-purpose WGSL compute API is a supporting capability and is deliberately excluded from this release percentage. Its implementation status remains separately estimated at 98%; that number does not increase the completion estimate for the 2D GPU renderer. The native GPU host, owned GPU render target and owned WGPU surface now form an application-facing source path with resize and redraw scheduling. This raises implementation coverage, but the path is not yet compiled or run on a desktop in this environment. Device/resource recovery, GPU/CPU pixel parity and real hardware validation remain open. These percentages are engineering judgements from the implementation inventory below, not percentages of functions or lines of code. The estimate should move only when code, automated test results or hardware evidence closes one of the listed gaps. In particular, no speedup is implied by the 54.55% figure.
+
+### Compute buffer readback and dispatch
+
+`GpuComputeBuffer` retains a MAP_READ staging allocation for its lifetime and serializes readback access with a mutex. `read_u32_into()` reuses caller-owned output capacity, while `read_u32()` remains a convenience API that allocates its return vector. `GpuComputePipeline::dispatch_1d()` computes the required one-dimensional workgroup count from the buffer length and the caller-provided WGSL workgroup size; the shader must still bounds-check its final partial workgroup. Adapter-backed tests cover invalid WGSL, zero-sized dispatch dimensions, partial final workgroups, in-place writes, repeated dispatches, multiple storage buffers, custom uniform layouts, read-only input bindings, cross-context misuse rejection, GPU-generated indirect dispatch arguments, GPU-resident range copies, partial-range readback, bind-group cache release and repeated staging/output reuse. The tests have not yet been confirmed by CI. Storage buffers include indirect-command usage so a producer compute pass can write dispatch dimensions without a CPU readback.
+
+### Explicit compute storage access
+
+`GpuComputePipeline::new_with_storage_access()` accepts one `GpuStorageAccess` entry per WGSL storage binding. Read-only inputs map to WGSL `var<storage, read>` and read-write outputs map to `var<storage, read_write>`. The original `new_with_storage_bindings()` remains source-compatible and declares every binding read-write. The adapter-backed regression test verifies a read-only input plus writable output over a non-multiple workgroup length and checks that the input remains unchanged. This improves the resource contract and gives the backend a more accurate usage declaration; performance gains are not assumed without measurement.
+
+### Off-screen pixel readback
+
+`GpuOffscreenTarget::read_pixels()` returns the resolved target as tightly packed, row-major RGBA8 bytes. `read_pixels_into()` reuses caller-owned CPU output capacity, while `read_pixels_region()` and `read_pixels_region_into()` copy only a validated, non-empty in-bounds rectangle. The target retains a row-aligned MAP_READ staging buffer across captures and grows it geometrically when a larger target or region requires more space; `readback_stats()` exposes its retained capacity and growth count. Each GPU copy row is padded to `COPY_BYTES_PER_ROW_ALIGNMENT`, then row padding is stripped from the returned bytes. These are synchronous diagnostic/readback APIs: they wait for the submitted copy and should not be used in a latency-sensitive frame loop. Adapter-backed regression coverage checks full-target readback, reusable CPU/GPU allocations, staging-buffer reuse and growth after resize, exact rectangular extraction, and rejection of empty/out-of-bounds regions. The test skips when no compatible adapter is available. This establishes exact parity for the existing rectangle fixture only. Triangles, textures, gradients, fractional geometry, transparency, antialiasing and broader display-list scenes still require dedicated CPU-vs-GPU reference comparisons.
+
+### Runtime instrumentation
+
+The WGPU off-screen target now exposes `last_display_list_stats()` and `GpuFrameStats`. After a successful display-list submission, callers can inspect primitive counts, encoded draw-call count, geometry-buffer upload bytes, gradient-lookup upload bytes, texture pixel bytes uploaded on cache misses, texture-cache hits/misses/evictions and GPU buffer growth events. It also reports the logical CPU bytes retained by the text fallback and shaped-atlas scratch after submission (a retained-memory snapshot, not per-frame allocation volume). Texture-cache upload bytes are tracked separately from vertex-buffer uploads. The values are submission accounting rather than GPU timing. This instrumentation provides a baseline for later profiling without changing rendering behavior.
+
+## Current implementation
+
+Source of truth: `ghostengine/crates/ghostengine/src/gpu.rs` and `display_list.rs`, behind the optional `gpu-wgpu` Cargo feature.
+
+| Area | Present in source | Important boundary |
+|---|---|---|
+| Adapter/device initialization | Partial | Adapter metadata and power preference; WGPU device-loss callback, uncaptured-error callback and observable health snapshot are implemented; applications can take and clear the latest uncaptured error. Automatic device recreation and GPU-resource restoration are not implemented |
+| General-purpose compute | Partial | Reusable WGSL compute pipelines use a documented storage-buffer/uniform contract, reusable u32 storage buffers, in-place range writes, partial-range GPU readback, automatic one-dimensional workgroup sizing, validated workgroup dimensions, reusable per-buffer GPU readback staging, caller-owned CPU output reuse, asynchronous queue submission and explicit synchronous diagnostic readback. Compute tests cover shader validation, invalid workgroups, partial final workgroups, in-place writes, repeated dispatches, multiple storage buffers, GPU-generated indirect dispatch, validated GPU-to-GPU copies, bind-group cache release and reusable readback; they remain unconfirmed on CI or physical adapters. Typed uniform parameter blocks, multiple storage buffers and per-binding read-only/read-write access modes are supported through an explicit binding layout. Indirect dispatch is implemented for GPU-generated workgroup triplets. Repeated dispatches reuse the last matching bind group, and `release_cached_bind_group()` drops that retained binding set explicitly. `copy_u32_from()` moves validated ranges between distinct GPU buffers without CPU staging; `read_u32_range()` and `read_u32_range_into()` copy only requested elements into CPU memory while reusing the retained staging allocation. Empty reads are no-ops, and out-of-range and same-buffer copies are rejected. Explicit read-only/read-write storage binding layouts are supported per binding, and buffers/pipelines reject use with a different GPU context before WGPU submission; GPU timing and compute-to-render texture hand-off are not implemented |
+| Off-screen render target | Yes | Resize recreates the color and MSAA attachments while retaining pipelines; zero extents are rejected. Not a complete native window/surface presentation path |
+| Rectangle primitives | Yes | Instanced GPU path |
+| Triangle geometry | Yes | GPU vertex path |
+| Ordered display lists | Yes | Rectangles, triangles, textures and gradients retain command order and share a render pass |
+| Textures | Yes | Cached GPU copies, nearest/bilinear sampling, regions, clipping, nine-slice and affine transforms (including rotation, shear and reflections) via clipped GPU triangle meshes with interpolated UVs |
+| Text | Partial | Shaped, identity-transform text runs now use a compact per-run glyph atlas: cached fontdue glyph coverage is composited in glyph order into a tightly bounded RGBA texture, clipped per command, then sampled and blended by the GPU in one ordered texture draw. Unchanged atlas pixels retain their immutable texture identity, avoiding a GPU re-upload. OpenType shaping, bidi ordering, font fallback selection and glyph rasterization remain CPU-side; rotated/scaled/sheared text and unshaped compatibility commands retain the previous CPU framebuffer fallback. The fallback still reuses its full-size layer and clears only the previous glyph bounds. Glyph placements and atlas pixels now reuse `TextureDrawScratch` allocations across frames; those bytes participate in workspace accounting, trimming and release. This is GPU text compositing, not a fully GPU-native font rasterizer. | The display-list translator consumes each contiguous text-command run exactly once regardless of whether its first command's clip intersects the target; regression tests cover both the direct shaped-glyph path and the affine CPU compatibility fallback, including an invisible leading command. This avoids replaying later visible text twice when an earlier command in the same run is fully clipped.
+| Gradients | Yes | Linear, radial and conic shader evaluation through cached lookup tables; unsupported/hard-stop cases retain CPU fallback |
+| Path fills | Partial | Tessellated GPU geometry; supported AA fills can use MSAA; unsupported cases retain CPU coverage fallback |
+| Strokes | Partial | Native meshes for several collinear, bent and closed contour cases; collinear retracing is accepted for butt caps only, while square/round cap reversals retain CPU coverage fallback to preserve the true path endpoints |
+| Antialiasing | Partial | Capability-gated target-wide MSAA (4x, 2x or 1x) remains the default; `GpuOffscreenTarget::new_with_antialiasing(..., GpuAntialiasingMode::CpuCoverage)` disables MSAA and routes antialiased path/stroke commands through CPU coverage, preserving hard edges for non-AA commands at the cost of CPU work. Per-command mixed-sample rendering is still not implemented |
+| Resource reuse | Yes | Persistent vertex/staging storage, texture cache, gradient LUT cache and bounded growth; `release_display_list_staging()` explicitly drops retained CPU staging, translated display-list vectors, path tessellation scratch and antialias coverage scratch between frames and text-atlas placement/pixel scratch plus texture sampling/stroke scratch without clearing GPU resources |
+| CPU fallback | Yes | CPU renderer remains available; selected GPU translation fallbacks still prepare CPU coverage/rectangles before upload |
+| Native GPU presentation | Integrated source path — unvalidated | `DesktopHost::run_gpu_with_config_control` creates a surface-compatible adapter/device, owns a persistent GPU off-screen target and WGPU surface, routes normalized Winit events, resizes both GPU targets, schedules redraws and presents directly without CPU readback. The existing CPU/Softbuffer runner remains available. The new runner and example are not yet compiled or exercised on hardware. |
+| Device-loss recovery | Not established | Resource recreation and recovery behavior need implementation/validation |
+| GPU-vs-CPU image equivalence | Incomplete | Source-level tests exist, but broad rendered-pixel parity on physical devices is not established |
+| Physical GPU benchmarks | Not established | No repeatable physical Windows/Linux/macOS end-to-end benchmark evidence recorded here |
+
+## What “GPU accelerated” means today
+
+The backend executes a meaningful subset of 2D rendering on the GPU and now exposes an initial general-purpose compute path. The compute API supports reusable WGSL pipelines, multiple u32 storage buffers, caller-defined uniform parameter blocks, in-place range updates, automatic 1D workgroup sizing, GPU-generated indirect dispatch, a per-pipeline reusable uniform buffer, a bounded last-used bind-group cache with explicit release, GPU-resident buffer-to-buffer range copies, per-buffer reusable GPU readback staging and caller-owned CPU output reuse. Explicit readback remains synchronous. `gpu_compute_demo` shows the single-buffer path, `gpu_compute_multi_demo` shows separate source/destination buffers, and `gpu_compute_bench` compares CPU and GPU end-to-end while checking result parity. Textured draws preserve axis-aligned scale, translation, reflections, rotation and shear using GPU texture meshes; convex polygon clipping interpolates UVs at clip intersections. Shaped identity-transform text runs now build a compact glyph-coverage atlas from cached CPU-rasterized glyph bitmaps and submit it as one ordered GPU texture draw; unchanged atlas content reuses its immutable texture identity. OpenType shaping, bidi ordering and glyph rasterization remain CPU-side, while rotated/scaled/sheared and unshaped compatibility text continues through the retained CPU framebuffer fallback. This is GPU text compositing, not fully native GPU font rasterization. This does **not** mean every GhostEngine operation runs natively on the GPU, nor does it prove that a given workload is faster than the CPU renderer.
+
+In particular:
+- CPU translation still walks display-list commands and prepares vertex/staging data.
+- Some antialiasing and complex stroke cases still use CPU coverage generation, then submit generated rectangles or geometry to the GPU.
+- Texture and gradient resources can require uploads; cache misses and cache rebuilds have a CPU and transfer cost.
+- The 2D renderer renders into a GPU-resident off-screen target. `DesktopHost::run_gpu_with_config_control` now owns a persistent WGPU target and native WGPU surface inside the Winit event loop, routes normalized input/lifecycle events, resizes the target and surface together, schedules redraws, and presents through a fullscreen GPU triangle without CPU readback. The original `DesktopHost::run_with_config_control` CPU/Softbuffer path remains unchanged as a fallback. The GPU path is enabled with `gpu-native-window`; its native host integration and example are source-complete but still require CI compilation and physical-device execution. The presentation bind group is cached and invalidated only when the source target or its texture generation changes.
+- MSAA capability selection is implemented, but the interaction between a globally multisampled target and commands that explicitly request no antialiasing needs a defined contract and regression coverage.
+
+## Native GPU desktop host
+
+The 2D GPU path is now integrated into the supported Winit desktop event-loop architecture. `DesktopHost::run_gpu_with_config_control` creates the native window, requests an adapter compatible with that window, creates a persistent GPU off-screen target and an owned WGPU surface, forwards the same normalized events as the CPU host, handles physical resize/minimize/restore, and presents the GPU image directly. GPU resources own cloned WGPU context handles, while the surface owns an `Arc<Window>`; this avoids self-referential event-loop state and keeps resource lifetimes explicit.
+
+Enable `gpu-native-window` (which enables `gpu-wgpu` and `native-window`). A complete runnable example is available at `examples/gpu_native_window_demo.rs`:
+
+```rust
+use ghostengine::prelude::{
+    Color, DesktopHost, DisplayList, GpuRequestOptions, HostEvent, HostRunControl, Rect,
+};
+
+let mut display_list = DisplayList::new();
+display_list.clear_color(Color::rgb(18, 22, 32));
+display_list.fill_rect(Rect::new(80, 72, 480, 280), Color::rgb(48, 132, 224));
+
+DesktopHost::run_gpu_with_host_events_control(
+    "GhostEngine GPU",
+    960,
+    600,
+    GpuRequestOptions::default(),
+    move |target, events, _clipboard| {
+        if events.iter().any(|event| matches!(event, HostEvent::CloseRequested)) {
+            return Ok(HostRunControl::Exit);
+        }
+        target.render_display_list(&display_list)?;
+        Ok(HostRunControl::Wait)
+    },
+)?;
+```
+
+The existing `DesktopHost::run_with_config_control` CPU/Softbuffer entry point is unchanged and remains the fallback. The GPU host source path has not yet been compiled or run in this environment. Surface/device recovery, GPU/CPU pixel parity, real-device frame pacing and Windows/Linux/macOS hardware validation remain release gates.
+
+## Glyph-cache eviction complexity
+
+The per-font character and shaped-glyph caches maintain a timestamp-ordered index alongside their key lookup table. Cache hits update that index and budget-driven evictions remove the oldest entry without scanning the full hash table. This changes victim selection from an O(n) scan per eviction to O(log n) ordered-index maintenance while preserving the existing LRU policy, byte budgets, cache counters and zero-budget behavior. The index is rebuilt when the monotonic timestamp counter wraps; the existing wraparound regression test also checks the eviction order.
+
+## Cache eviction behavior
+
+Both the per-font glyph caches and the GPU texture cache now maintain timestamp-ordered LRU indexes. Hits update recency without scanning the full cache, and budget-driven eviction removes the oldest entry from the ordered index. This replaces repeated linear scans/queue rewrites with logarithmic index operations while preserving cache budgets and eviction order. The glyph-cache index also rebuilds safely at timestamp wrap; focused unit tests cover both LRU indexes, budget trimming and wraparound. These are source-level optimizations; their end-to-end benefit still requires workload benchmarks.
+
+## Remaining work, in priority order
+
+### P0 — correctness and lifecycle
+- [ ] Run the WGSL compute dispatch/readback test on an adapter-backed CI runner and at least one physical GPU; fix any WGPU validation or cross-backend issues. A new GitHub Actions matrix now compiles the GPU-enabled examples and runs GPU-enabled unit tests on Ubuntu, Windows and macOS; results are pending.
+- [x] Add compute tests for invalid WGSL, invalid workgroup sizes, partial final workgroups, in-place buffer writes, repeated dispatches and reusable readback/output storage. `gpu_compute_demo`, `gpu_compute_multi_demo`, `gpu_compute_indirect_demo` and `gpu_compute_bench` are registered for the `gpu-wgpu` feature; none has been executed in this environment.
+- [ ] Add oversized-buffer and cross-context misuse tests.
+- [x] Expose an explicit CPU-coverage target mode so applications can preserve hard edges for commands that did not request antialiasing; add policy-selection regression coverage. The default target-wide MSAA mode still affects all GPU primitives, so a true mixed per-command AA/MSAA rendering design remains outstanding.
+- [ ] Add pixel-reference tests comparing GPU output with CPU output for each supported primitive, texture mode, gradient, fill rule, clip and supported stroke topology.
+- [ ] Exercise alpha compositing and overlapping geometry, especially native stroke meshes where overdraw can change translucent results.
+- [ ] Implement device-loss detection/recovery or explicitly return a stable terminal backend error and document recreation requirements.
+- [x] Validate non-zero target dimensions against the device limit before target creation or resize.
+- [ ] Add adapter-backed pixel readback/parity tests, minimized-window policy and target recreation coverage.
+- [ ] Define and test resource-cache retention/invalidation across target resize and device recreation.
+
+### P1 — coverage
+- [x] Add multiple read-write storage bindings and caller-sized uniform parameter blocks through `new_with_storage_bindings()` and `dispatch_buffers()`; adapter-backed parity coverage and a dedicated example are authored but not yet run.
+- [x] Add GPU-generated indirect dispatch via `dispatch_buffers_indirect()`; compute-produced workgroup triplets are consumed directly from a storage buffer with `INDIRECT` usage and queue-ordered submissions. An adapter-backed end-to-end regression test and runnable example are authored but not yet executed.
+- [ ] Add compute-to-render texture hand-off where supported, with explicit resource usage and synchronization rules.
+- [x] Complete the source-level inventory of every `Command` variant: the GPU translation match is exhaustive at compile time, and each variant has an explicit native-GPU or CPU-prepared/GPU-executed path. Runtime pixel parity and hardware coverage remain separate, incomplete validation gates.
+- [x] Add an ordered GPU glyph-atlas compositing path for shaped identity-transform text; retain the CPU fallback for affine and unshaped text.
+- [x] Add source-space clipping regression coverage for reflected axis-aligned texture draws.
+- [x] Add native rotated/sheared texture quads using convex polygon clipping and UV interpolation; GPU-vs-CPU pixel-reference tests remain outstanding.
+- [x] Add regression coverage for native multi-bend strokes and collinear retracing; restrict retraced paths with square/round caps to CPU coverage fallback so cap geometry remains attached to the real path endpoints.
+- [ ] Expand native stroke/fill geometry only where overlap, winding, clipping and alpha behavior can be proven correct.
+- [ ] Keep unsupported features on the existing CPU fallback; never silently drop commands.
+- [ ] Compile and run the integrated DesktopHost GPU path on Windows, Linux (X11 and Wayland) and macOS where available; add surface lifecycle and GPU-vs-CPU pixel-parity tests.
+
+### P1 — performance
+- [x] Reuse one uniform parameter buffer per compute pipeline across dispatches; the bind group is still rebuilt per dispatch and should be profiled before adding a cache.
+- [x] Retain a per-compute-buffer readback staging allocation and allow caller-owned output vector reuse; repeated diagnostic readbacks no longer recreate the GPU staging resource.
+- [x] Add validated GPU-to-GPU range copies with `copy_u32_from()`; source/destination bounds are checked and zero-length copies are no-ops without allocating CPU staging memory.
+- [ ] Add timestamp-query GPU timing when supported, with a CPU wall-clock fallback and explicit capability reporting.
+- [x] Cache the most recently used compute bind group by stable buffer identity across direct and indirect dispatches; expose `release_cached_bind_group()` so retained resource references can be dropped explicitly. The cache is intentionally one-entry to bound retention.
+- [ ] Measure CPU translation and staging serialization separately from queue uploads and GPU execution.
+- [ ] Measure cache hit/miss behavior and upload volume for textures and gradient lookup tables.
+- [ ] Profile draw-call count, pipeline switches, buffer growth and command submission.
+- [x] Batch adjacent CPU-rasterized text commands into one transparent layer and one cropped GPU texture upload; replay borrows commands to avoid copying strings/shaped runs, and mixed command boundaries remain ordered.
+- [x] Expose retained CPU text-workspace byte accounting and explicit release/budget trimming for the fallback layer, glyph-atlas placement/pixel buffers and texture/stroke scratch; add tests for over-budget release and within-budget retention. An opt-in automatic budget can enforce the cap after each successful display-list submission.
+- [x] Expose `GpuOffscreenTarget::release_display_list_staging()` to release peak-frame CPU capacities for geometry/vertex/texture/gradient staging, translated display-list vectors, both path tessellation workspaces, antialias coverage scratch and CPU text-atlas placement/pixel, sampling and stroke scratch on demand; GPU buffers and caches remain resident, and the next frame may allocate again. Its returned byte estimate covers public vector capacities only, not allocator metadata or internal scratch. Focused tests cover vector capacity accounting and idempotent empty release.
+- [x] Allow runtime per-FontFace glyph-cache budget changes, immediate least-recently-used eviction and retained-byte reporting; test budget reduction, zero retention, LRU preservation and budget increases.
+- [ ] Optimize only measured bottlenecks and retain pixel-equivalence tests.
+- [ ] Compare CPU and GPU end-to-end frame time on the same scenes, resolution, device, driver, build profile and synchronization policy.
+
+### P2 — WGPU backend and platform validation
+- [ ] Run exact-HEAD GPU feature CI on Windows, Linux and macOS where the hosted runner provides a compatible WGPU backend; record skipped/unavailable adapters honestly.
+- [ ] Validate one integrated and one discrete GPU as representative hardware coverage; this is validation of the shared WGPU implementation, not separate Intel/AMD/NVIDIA renderer implementations.
+- [ ] Record adapter, vendor/device IDs, driver, OS, selected WGPU backend, resolution, sample count, feature flags and benchmark methodology.
+- [ ] Test low-power/high-performance adapter selection and software/fallback adapter behavior.
+
+## Validation policy
+
+- Unit tests and source inspection establish implementation details, not GPU runtime correctness.
+- A successful CPU-only CI run does not validate the optional GPU feature.
+- A successful GPU compile does not prove that an adapter can create the target or render correctly.
+- A single GPU passing does not establish cross-vendor compatibility.
+- Do not publish a global completion percentage or claim universal speedups until the coverage matrix, exact-HEAD tests and representative hardware benchmarks support it.
+
+The CPU renderer remains a first-class implementation and correctness reference throughout this work.
