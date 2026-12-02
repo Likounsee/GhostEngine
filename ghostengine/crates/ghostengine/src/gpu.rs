@@ -4776,6 +4776,76 @@ mod tests {
     }
 
     #[test]
+    fn shaped_text_affine_fallback_display_lists_match_cpu_pixels() {
+        let context = match block_on(GpuContext::request(GpuRequestOptions::default())) {
+            Ok(context) => context,
+            Err(GpuInitError::AdapterUnavailable(_)) => return,
+            Err(error) => panic!("available GPU adapter could not initialize: {error}"),
+        };
+        let font = Arc::new(
+            crate::FontFace::from_bytes(include_bytes!(
+                "../tests/fixtures/NotoSansHebrew[wdth,wght].ttf"
+            ))
+            .expect("load Hebrew text fixture"),
+        );
+        let width = 96;
+        let height = 64;
+        let mut list = crate::DisplayList::new();
+
+        list.push_clip(crate::Rect::new(200, 200, 8, 8));
+        assert!(list.push_transform(crate::Transform2D::rotation(0.2)));
+        list.draw_text(
+            Arc::clone(&font),
+            "hidden affine",
+            crate::Point::new(200, 208),
+            18.0,
+            crate::Color::WHITE,
+        );
+        list.pop_transform();
+        list.pop_clip();
+
+        assert!(list.push_transform(crate::Transform2D::rotation(0.2)));
+        list.draw_text(
+            font,
+            "שָׁלוֹם עוֹלָם",
+            crate::Point::new(8, 42),
+            18.0,
+            crate::Color::rgba(40, 110, 230, 190),
+        );
+        list.pop_transform();
+
+        let mut cpu = crate::Framebuffer::new(width, height, crate::Color::TRANSPARENT)
+            .expect("create CPU affine text reference");
+        list.replay(&mut cpu);
+        let cpu_pixels = cpu
+            .pixels()
+            .iter()
+            .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
+            .collect::<Vec<_>>();
+
+        let mut target = GpuOffscreenTarget::new_with_antialiasing(
+            &context,
+            width,
+            height,
+            GpuAntialiasingMode::CpuCoverage,
+        )
+        .expect("create affine text GPU target");
+        target
+            .render_display_list(&list)
+            .expect("render affine text through CPU compatibility path");
+        assert_eq!(
+            target.last_display_list_stats().texture_quads,
+            1,
+            "the affine compatibility text run must be submitted exactly once",
+        );
+        assert_bilinear_rgba_matches_cpu(
+            &target.read_pixels().expect("read affine text GPU pixels"),
+            &cpu_pixels,
+            "affine shaped text CPU fallback",
+        );
+    }
+
+    #[test]
     fn affine_texture_display_lists_match_cpu_pixels_for_rotation_and_shear() {
         struct ThreadWake(std::thread::Thread);
 
