@@ -10949,14 +10949,17 @@ mod tests {
         let mut text_layer_dirty_bounds = None;
         let mut texture_scratch = TextureDrawScratch::default();
         let mut stroke_scratch = super::StrokeScratch::default();
-        assert!(!super::gpu_append_shaped_text_run(
-            &list.commands,
-            target_bounds,
-            &mut output,
-            &mut retained,
-            &mut texture_scratch,
-        )
-        .unwrap(), "combining marks must use the CPU-compatible text path");
+        assert!(
+            !super::gpu_append_shaped_text_run(
+                &list.commands,
+                target_bounds,
+                &mut output,
+                &mut retained,
+                &mut texture_scratch,
+            )
+            .unwrap(),
+            "combining marks must use the CPU-compatible text path"
+        );
         super::gpu_append_cpu_rasterized_text_run(
             &list.commands,
             96,
@@ -10972,9 +10975,7 @@ mod tests {
         .unwrap();
         assert_eq!(output.len(), 1);
         let first_texture = Arc::clone(&output[0].texture);
-        let first_layer_bytes = text_layer
-            .as_ref()
-            .map_or(0, Framebuffer::allocated_bytes);
+        let first_layer_bytes = text_layer.as_ref().map_or(0, Framebuffer::allocated_bytes);
         assert!(
             first_layer_bytes > 0,
             "the CPU text fallback must retain its reusable framebuffer",
@@ -10998,14 +10999,17 @@ mod tests {
         assert_eq!(actual.pixels(), expected.pixels());
 
         output.clear();
-        assert!(!super::gpu_append_shaped_text_run(
-            &list.commands,
-            target_bounds,
-            &mut output,
-            &mut retained,
-            &mut texture_scratch,
-        )
-        .unwrap(), "combining marks must use the CPU-compatible text path");
+        assert!(
+            !super::gpu_append_shaped_text_run(
+                &list.commands,
+                target_bounds,
+                &mut output,
+                &mut retained,
+                &mut texture_scratch,
+            )
+            .unwrap(),
+            "combining marks must use the CPU-compatible text path"
+        );
         super::gpu_append_cpu_rasterized_text_run(
             &list.commands,
             96,
@@ -11031,22 +11035,23 @@ mod tests {
         );
 
         output.clear();
-        let released_layer_bytes = text_layer
-            .take()
-            .map_or(0, |layer| layer.allocated_bytes());
+        let released_layer_bytes = text_layer.take().map_or(0, |layer| layer.allocated_bytes());
         assert_eq!(
             released_layer_bytes, first_layer_bytes,
             "dropping the CPU text layer must release its retained framebuffer",
         );
         text_layer_dirty_bounds = None;
-        assert!(!super::gpu_append_shaped_text_run(
-            &list.commands,
-            target_bounds,
-            &mut output,
-            &mut retained,
-            &mut texture_scratch,
-        )
-        .unwrap(), "combining marks must use the CPU-compatible text path");
+        assert!(
+            !super::gpu_append_shaped_text_run(
+                &list.commands,
+                target_bounds,
+                &mut output,
+                &mut retained,
+                &mut texture_scratch,
+            )
+            .unwrap(),
+            "combining marks must use the CPU-compatible text path"
+        );
         super::gpu_append_cpu_rasterized_text_run(
             &list.commands,
             96,
