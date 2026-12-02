@@ -163,7 +163,13 @@ impl<'context, 'window> GpuSurfaceTarget<'context, 'window> {
             .iter()
             .copied()
             .find(|format| !format.is_srgb())
-            .or_else(|| capabilities.formats.iter().copied().find(|format| format.is_srgb()))
+            .or_else(|| {
+                capabilities
+                    .formats
+                    .iter()
+                    .copied()
+                    .find(|format| format.is_srgb())
+            })
             .ok_or(GpuPresentError::UnsupportedSurface)?;
         let present_mode = if capabilities
             .present_modes
@@ -171,7 +177,10 @@ impl<'context, 'window> GpuSurfaceTarget<'context, 'window> {
         {
             wgpu::PresentMode::Fifo
         } else {
-            *capabilities.present_modes.first().ok_or(GpuPresentError::NoPresentModes)?
+            *capabilities
+                .present_modes
+                .first()
+                .ok_or(GpuPresentError::NoPresentModes)?
         };
         let alpha_mode = if capabilities
             .alpha_modes
@@ -179,7 +188,10 @@ impl<'context, 'window> GpuSurfaceTarget<'context, 'window> {
         {
             wgpu::CompositeAlphaMode::Opaque
         } else {
-            *capabilities.alpha_modes.first().ok_or(GpuPresentError::NoAlphaModes)?
+            *capabilities
+                .alpha_modes
+                .first()
+                .ok_or(GpuPresentError::NoAlphaModes)?
         };
 
         let config = wgpu::SurfaceConfiguration {
@@ -193,29 +205,30 @@ impl<'context, 'window> GpuSurfaceTarget<'context, 'window> {
             view_formats: vec![],
         };
 
-        let bind_group_layout = context._device.create_bind_group_layout(
-            &wgpu::BindGroupLayoutDescriptor {
-                label: Some("GhostEngine surface blit bindings"),
-                entries: &[
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 0,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
-                        ty: wgpu::BindingType::Texture {
-                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                            view_dimension: wgpu::TextureViewDimension::D2,
-                            multisampled: false,
+        let bind_group_layout =
+            context
+                ._device
+                .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    label: Some("GhostEngine surface blit bindings"),
+                    entries: &[
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 0,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Texture {
+                                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                                view_dimension: wgpu::TextureViewDimension::D2,
+                                multisampled: false,
+                            },
+                            count: None,
                         },
-                        count: None,
-                    },
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 1,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
-                        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                        count: None,
-                    },
-                ],
-            },
-        );
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 1,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                            count: None,
+                        },
+                    ],
+                });
         let sampler = context._device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("GhostEngine surface presentation sampler"),
             address_mode_u: wgpu::AddressMode::ClampToEdge,
@@ -241,7 +254,9 @@ impl<'context, 'window> GpuSurfaceTarget<'context, 'window> {
             pipeline,
             source_bind_group: None,
         };
-        target.surface.configure(&target.context._device, &target.config);
+        target
+            .surface
+            .configure(&target.context._device, &target.config);
         Ok(target)
     }
 
@@ -326,29 +341,33 @@ impl<'context, 'window> GpuSurfaceTarget<'context, 'window> {
             Err(error) => return Err(GpuPresentError::SurfaceAcquisition(format!("{error:?}"))),
         };
 
-        let surface_view = frame.texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let binding_is_current = self.source_bind_group.as_ref().is_some_and(
-            |(target_id, generation, _)| {
-                *target_id == source.target_id && *generation == source.texture_generation
-            },
-        );
+        let surface_view = frame
+            .texture
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        let binding_is_current =
+            self.source_bind_group
+                .as_ref()
+                .is_some_and(|(target_id, generation, _)| {
+                    *target_id == source.target_id && *generation == source.texture_generation
+                });
         if !binding_is_current {
-            let source_bind_group = self.context._device.create_bind_group(
-                &wgpu::BindGroupDescriptor {
-                    label: Some("GhostEngine off-screen image presentation binding"),
-                    layout: &self.bind_group_layout,
-                    entries: &[
-                        wgpu::BindGroupEntry {
-                            binding: 0,
-                            resource: wgpu::BindingResource::TextureView(&source.view),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 1,
-                            resource: wgpu::BindingResource::Sampler(&self.sampler),
-                        },
-                    ],
-                },
-            );
+            let source_bind_group =
+                self.context
+                    ._device
+                    .create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: Some("GhostEngine off-screen image presentation binding"),
+                        layout: &self.bind_group_layout,
+                        entries: &[
+                            wgpu::BindGroupEntry {
+                                binding: 0,
+                                resource: wgpu::BindingResource::TextureView(&source.view),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 1,
+                                resource: wgpu::BindingResource::Sampler(&self.sampler),
+                            },
+                        ],
+                    });
             self.source_bind_group = Some((
                 source.target_id,
                 source.texture_generation,
@@ -356,11 +375,12 @@ impl<'context, 'window> GpuSurfaceTarget<'context, 'window> {
             ));
         }
 
-        let mut encoder = self.context._device.create_command_encoder(
-            &wgpu::CommandEncoderDescriptor {
-                label: Some("GhostEngine native surface presentation encoder"),
-            },
-        );
+        let mut encoder =
+            self.context
+                ._device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("GhostEngine native surface presentation encoder"),
+                });
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("GhostEngine native surface presentation pass"),
@@ -486,48 +506,52 @@ fn vs_main(@builtin(vertex_index) vertex_index: u32) -> VertexOutput {{
 {fragment_color}
 "#
     );
-    let shader = context._device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("GhostEngine fullscreen surface presentation WGSL"),
-        source: wgpu::ShaderSource::Wgsl(shader_source.into()),
-    });
-    let pipeline_layout = context._device.create_pipeline_layout(
-        &wgpu::PipelineLayoutDescriptor {
+    let shader = context
+        ._device
+        .create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("GhostEngine fullscreen surface presentation WGSL"),
+            source: wgpu::ShaderSource::Wgsl(shader_source.into()),
+        });
+    let pipeline_layout = context
+        ._device
+        .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("GhostEngine surface presentation pipeline layout"),
             bind_group_layouts: &[bind_group_layout],
             push_constant_ranges: &[],
-        },
-    );
-    context._device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("GhostEngine native surface presentation pipeline"),
-        layout: Some(&pipeline_layout),
-        vertex: wgpu::VertexState {
-            module: &shader,
-            entry_point: Some("vs_main"),
-            compilation_options: wgpu::PipelineCompilationOptions::default(),
-            buffers: &[],
-        },
-        fragment: Some(wgpu::FragmentState {
-            module: &shader,
-            entry_point: Some("fs_main"),
-            compilation_options: wgpu::PipelineCompilationOptions::default(),
-            targets: &[Some(wgpu::ColorTargetState {
-                format,
-                blend: None,
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
-        }),
-        primitive: wgpu::PrimitiveState {
-            topology: wgpu::PrimitiveTopology::TriangleList,
-            strip_index_format: None,
-            front_face: wgpu::FrontFace::Ccw,
-            cull_mode: None,
-            unclipped_depth: false,
-            polygon_mode: wgpu::PolygonMode::Fill,
-            conservative: false,
-        },
-        depth_stencil: None,
-        multisample: wgpu::MultisampleState::default(),
-        multiview: None,
-        cache: None,
-    })
+        });
+    context
+        ._device
+        .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("GhostEngine native surface presentation pipeline"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_main"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                buffers: &[],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_main"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                strip_index_format: None,
+                front_face: wgpu::FrontFace::Ccw,
+                cull_mode: None,
+                unclipped_depth: false,
+                polygon_mode: wgpu::PolygonMode::Fill,
+                conservative: false,
+            },
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            multiview: None,
+            cache: None,
+        })
 }
