@@ -4683,9 +4683,8 @@ mod tests {
             );
             assert!(growth_list.pop_transform());
         }
-        let mut growth_cpu =
-            crate::Framebuffer::new(width, height, crate::Color::TRANSPARENT)
-                .expect("create texture-buffer growth CPU reference");
+        let mut growth_cpu = crate::Framebuffer::new(width, height, crate::Color::TRANSPARENT)
+            .expect("create texture-buffer growth CPU reference");
         growth_list.replay(&mut growth_cpu);
         let growth_cpu_rgba: Vec<u8> = growth_cpu
             .pixels()
@@ -4710,7 +4709,9 @@ mod tests {
             "ten affine quads must grow the initial nine-quad texture vertex buffer",
         );
         assert_eq!(
-            growth_gpu.read_pixels().expect("read texture-buffer growth pixels"),
+            growth_gpu
+                .read_pixels()
+                .expect("read texture-buffer growth pixels"),
             growth_cpu_rgba,
             "texture vertex buffer growth must preserve CPU/GPU nearest parity",
         );
