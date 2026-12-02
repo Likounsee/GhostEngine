@@ -5424,12 +5424,8 @@ fn gpu_append_shaped_text_run(
             if glyph.width > 0 && glyph.height > 0 && color.a != 0 {
                 let glyph_left = left.round() as i32;
                 let glyph_top = top.round() as i32;
-                let x0 = i64::from(glyph_left)
-                    .max(i64::from(effective_clip.x))
-                    .max(0);
-                let y0 = i64::from(glyph_top)
-                    .max(i64::from(effective_clip.y))
-                    .max(0);
+                let x0 = i64::from(glyph_left).max(i64::from(effective_clip.x)).max(0);
+                let y0 = i64::from(glyph_top).max(i64::from(effective_clip.y)).max(0);
                 let x1 = (i64::from(glyph_left) + glyph.width as i64)
                     .min(i64::from(effective_clip.x.saturating_add(effective_clip.width)))
                     .min(i64::from(target_bounds.x.saturating_add(target_bounds.width)));
@@ -5518,14 +5514,20 @@ fn gpu_append_shaped_text_run(
         }
     }
 
-    let texture = if let Some(cached) = retained_text_texture.as_ref().filter(|cached| {
-        cached.width() == width && cached.height() == height && cached.pixels() == pixels.as_slice()
-    }) {
+    let texture = if let Some(cached) = retained_text_texture
+        .as_ref()
+        .filter(|cached| {
+            cached.width() == width
+                && cached.height() == height
+                && cached.pixels() == pixels.as_slice()
+        })
+    {
         Arc::clone(cached)
     } else {
-        Arc::new(Texture::new(width, height, pixels).map_err(|_| {
-            crate::gpu::GpuRenderError::InvalidRectangle
-        })?)
+        Arc::new(
+            Texture::new(width, height, pixels)
+                .map_err(|_| crate::gpu::GpuRenderError::InvalidRectangle)?,
+        )
     };
     *retained_text_texture = Some(Arc::clone(&texture));
     gpu_append_texture_draw(

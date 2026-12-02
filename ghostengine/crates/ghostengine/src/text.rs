@@ -252,13 +252,20 @@ impl<K: Eq + Hash + Clone> GlyphCache<K> {
     }
 }
 
+/// Cached raster coverage and metrics for one font glyph at a specific size.
 #[derive(Debug)]
 pub struct GlyphBitmap {
+    /// Horizontal offset from the glyph origin to the bitmap's left edge.
     pub xmin: i32,
+    /// Vertical offset from the baseline to the bitmap's bottom edge.
     pub ymin: i32,
+    /// Bitmap width in pixels.
     pub width: usize,
+    /// Bitmap height in pixels.
     pub height: usize,
+    /// Horizontal advance in pixels.
     pub advance_width: f32,
+    /// Tightly packed 8-bit grayscale coverage, one value per pixel.
     pub bitmap: Arc<[u8]>,
 }
 
