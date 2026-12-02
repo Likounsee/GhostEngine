@@ -2788,9 +2788,9 @@ struct VertexOutput {
                     resolve_target: (self.sample_count > 1).then_some(&self.view),
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color {
-                            r: f64::from(clear_color.red),
-                            g: f64::from(clear_color.green),
-                            b: f64::from(clear_color.blue),
+                            r: f64::from(clear_color.red * clear_color.alpha),
+                            g: f64::from(clear_color.green * clear_color.alpha),
+                            b: f64::from(clear_color.blue * clear_color.alpha),
                             a: f64::from(clear_color.alpha),
                         }),
                         store: wgpu::StoreOp::Store,
@@ -3684,9 +3684,9 @@ struct VertexOutput {
                     resolve_target: (self.sample_count > 1).then_some(&self.view),
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color {
-                            r: f64::from(clear_color.red),
-                            g: f64::from(clear_color.green),
-                            b: f64::from(clear_color.blue),
+                            r: f64::from(clear_color.red * clear_color.alpha),
+                            g: f64::from(clear_color.green * clear_color.alpha),
+                            b: f64::from(clear_color.blue * clear_color.alpha),
                             a: f64::from(clear_color.alpha),
                         }),
                         store: wgpu::StoreOp::Store,
@@ -3795,6 +3795,7 @@ struct VertexOutput {
     /// captures, prefer read_pixels_into to also reuse the CPU output allocation.
     /// This operation synchronizes with the GPU and is intended for screenshots,
     /// diagnostics and pixel-reference tests, not for a latency-sensitive frame loop.
+    /// Returned RGB channels are premultiplied by alpha, matching WGPU source-over blending.
     pub fn read_pixels(&self) -> Result<Vec<u8>, GpuRenderError> {
         self.read_pixels_region(crate::Rect::new(0, 0, self.width, self.height))
     }
@@ -4077,9 +4078,9 @@ struct VertexOutput {
                     resolve_target: (self.sample_count > 1).then_some(&self.view),
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color {
-                            r: f64::from(clear_color.red),
-                            g: f64::from(clear_color.green),
-                            b: f64::from(clear_color.blue),
+                            r: f64::from(clear_color.red * clear_color.alpha),
+                            g: f64::from(clear_color.green * clear_color.alpha),
+                            b: f64::from(clear_color.blue * clear_color.alpha),
                             a: f64::from(clear_color.alpha),
                         }),
                         store: wgpu::StoreOp::Store,
@@ -4136,6 +4137,8 @@ mod tests {
         GpuRectInstance, GpuRenderError, GpuRequestOptions, GpuTriangle,
     };
 
+    // WGPU source-over blending stores premultiplied RGB in the RGBA8 target,
+    // while the CPU framebuffer uses straight alpha. Compare equivalent values.
     fn assert_bilinear_rgba_matches_cpu(gpu: &[u8], cpu: &[u8], context: &str) {
         assert_eq!(
             gpu.len(),
@@ -4145,12 +4148,14 @@ mod tests {
         assert_eq!(gpu.len() % 4, 0, "{context}: RGBA data is incomplete");
         for (pixel_index, (gpu, cpu)) in gpu.chunks_exact(4).zip(cpu.chunks_exact(4)).enumerate() {
             for channel in 0..3 {
-                let difference = gpu[channel].abs_diff(cpu[channel]);
+                let premultiplied =
+                    ((u16::from(cpu[channel]) * u16::from(cpu[3]) + 127) / 255) as u8;
+                let difference = gpu[channel].abs_diff(premultiplied);
                 assert!(
                     difference <= 1,
-                    "{context}: pixel {pixel_index}, channel {channel}: GPU={} CPU={} (difference {difference})",
+                    "{context}: pixel {pixel_index}, channel {channel}: GPU={} CPU-premultiplied={} (difference {difference})",
                     gpu[channel],
-                    cpu[channel],
+                    premultiplied,
                 );
             }
             assert_eq!(
@@ -5686,12 +5691,12 @@ mod tests {
 
             let stats = gpu_target.last_display_list_stats();
             assert_eq!(
-                stats.gradient_instances, 4,
-                "{context_name}: gradient count"
+                stats.gradient_instances, 3,
+                "{context_name}: three gradients use the GPU; the underflow-sized radial gradient uses CPU fallback"
             );
             assert_eq!(
                 stats.gradient_lookup_upload_bytes,
-                (2 * 65_536 + 2 * 4_096) * 4,
+                (65_536 + 2 * 4_096) * 4,
                 "{context_name}: lookup upload size",
             );
             assert_bilinear_rgba_matches_cpu(

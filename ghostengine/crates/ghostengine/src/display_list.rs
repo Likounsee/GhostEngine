@@ -5229,21 +5229,12 @@ fn gpu_append_texture_draw(
             .saturating_mul(core::mem::size_of::<crate::gpu::GpuTextureDraw>()),
     })?;
     let [clipped_x, clipped_y, clipped_width, clipped_height] = clipped_source;
-    let (mut u0, mut u1, mut v0, mut v1) = if filter == TextureFilter::Bilinear {
-        (
-            clipped_x / texture.width() as f32,
-            (clipped_x + clipped_width) / texture.width() as f32,
-            clipped_y / texture.height() as f32,
-            (clipped_y + clipped_height) / texture.height() as f32,
-        )
-    } else {
-        (
-            (clipped_x + 0.5).min(clipped_x + clipped_width - 0.5) / texture.width() as f32,
-            (clipped_x + clipped_width - 0.5).max(clipped_x + 0.5) / texture.width() as f32,
-            (clipped_y + 0.5).min(clipped_y + clipped_height - 0.5) / texture.height() as f32,
-            (clipped_y + clipped_height - 0.5).max(clipped_y + 0.5) / texture.height() as f32,
-        )
-    };
+    let (mut u0, mut u1, mut v0, mut v1) = (
+        clipped_x / texture.width() as f32,
+        (clipped_x + clipped_width) / texture.width() as f32,
+        clipped_y / texture.height() as f32,
+        (clipped_y + clipped_height) / texture.height() as f32,
+    );
     if flip_x { core::mem::swap(&mut u0, &mut u1); }
     if flip_y { core::mem::swap(&mut v0, &mut v1); }
     let x1 = right;
