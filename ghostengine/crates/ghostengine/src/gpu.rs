@@ -4540,6 +4540,21 @@ mod tests {
                 );
                 assert!(list.pop_transform());
 
+                // Keep both transformed draws in one texture batch. Their
+                // inverse mappings differ, so every vertex must retain the
+                // parameters belonging to its own draw.
+                let second_transform = crate::Transform2D::around(
+                    center,
+                    crate::Transform2D::new(0.92, -0.18, 0.12, 1.04, 0.0, 0.0),
+                );
+                assert!(list.push_transform(second_transform));
+                list.draw_shared_texture(
+                    Arc::clone(&texture),
+                    crate::Rect::new(4, 3, 4, 4),
+                    filter,
+                );
+                assert!(list.pop_transform());
+
                 let mut cpu_target =
                     crate::Framebuffer::new(width, height, crate::Color::TRANSPARENT)
                         .expect("create affine CPU reference target");
