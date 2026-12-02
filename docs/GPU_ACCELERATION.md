@@ -4,7 +4,7 @@ This document separates source-code implementation from runtime validation. The 
 
 ## Overall progress estimate
 
-**Current engineering estimate: 44% toward a complete, production-ready GPU acceleration release.** This is a weighted completion estimate based on source inspection, not a measured performance result. It deliberately counts runtime correctness, platform lifecycle and end-to-end validation; merely having GPU code does not complete those gates.
+**Current engineering estimate: 45% toward a complete, production-ready GPU acceleration release.** This is a weighted completion estimate based on source inspection, not a measured performance result. It deliberately counts runtime correctness, platform lifecycle and end-to-end validation; merely having GPU code does not complete those gates.
 
 | Workstream | Weight | Estimated completion | Weighted contribution |
 |---|---:|---:|---:|
@@ -14,12 +14,12 @@ This document separates source-code implementation from runtime validation. The 
 | Presentation, resize lifecycle and device-loss recovery | 14% | 10% | 1.4 points |
 | Correctness tests, pixel parity and CI validation | 14% | 23% | 3.22 points |
 | Physical-device compatibility and repeatable benchmarks | 14% | 0% | 0.0 points |
-| General-purpose WGSL compute pipeline and buffer API | 7% | 55% | 3.85 points |
-| **Total** | **100%** |  | **44.0 points ≈ 44%** |
+| General-purpose WGSL compute pipeline and buffer API | 7% | 70% | 4.9 points |
+| **Total** | **100%** |  | **44.67 points ≈ 45%** |
 
-The workstream scores are engineering judgements from the implementation inventory below. They are not percentages of functions or lines of code. The estimate should move only when code, automated test results or hardware evidence closes one of the listed gaps. In particular, no speedup is implied by the 44% figure.
+The workstream scores are engineering judgements from the implementation inventory below. They are not percentages of functions or lines of code. The estimate should move only when code, automated test results or hardware evidence closes one of the listed gaps. In particular, no speedup is implied by the 45% figure.
 
-### Off-screen pixel readback
+### Compute buffer readback and dispatch\n\n`GpuComputeBuffer` retains a MAP_READ staging allocation for its lifetime and serializes readback access with a mutex. `read_u32_into()` reuses caller-owned output capacity, while `read_u32()` remains a convenience API that allocates its return vector. `GpuComputePipeline::dispatch_1d()` computes the required one-dimensional workgroup count from the buffer length and the caller-provided WGSL workgroup size; the shader must still bounds-check its final partial workgroup. Adapter-backed tests cover invalid WGSL, zero-sized dispatch dimensions, partial final workgroups, in-place writes, repeated dispatches and repeated staging/output reuse. The tests have not yet been confirmed by CI.\n\n### Off-screen pixel readback
 
 `GpuOffscreenTarget::read_pixels()` returns the resolved target as tightly packed, row-major RGBA8 bytes. `read_pixels_into()` reuses caller-owned CPU output capacity, while `read_pixels_region()` and `read_pixels_region_into()` copy only a validated, non-empty in-bounds rectangle. The target retains a row-aligned MAP_READ staging buffer across captures and grows it geometrically when a larger target or region requires more space; `readback_stats()` exposes its retained capacity and growth count. Each GPU copy row is padded to `COPY_BYTES_PER_ROW_ALIGNMENT`, then row padding is stripped from the returned bytes. These are synchronous diagnostic/readback APIs: they wait for the submitted copy and should not be used in a latency-sensitive frame loop. Adapter-backed regression coverage checks full-target readback, reusable CPU/GPU allocations, staging-buffer reuse and growth after resize, exact rectangular extraction, and rejection of empty/out-of-bounds regions. The test skips when no compatible adapter is available. This establishes exact parity for the existing rectangle fixture only. Triangles, textures, gradients, fractional geometry, transparency, antialiasing and broader display-list scenes still require dedicated CPU-vs-GPU reference comparisons.
 
@@ -74,7 +74,7 @@ Both the per-font glyph caches and the GPU texture cache now maintain timestamp-
 ## Remaining work, in priority order
 
 ### P0 — correctness and lifecycle
-- [ ] Run the WGSL compute dispatch/readback test on an adapter-backed CI runner and at least one physical GPU; fix any WGPU validation or cross-backend issues.
+- [ ] Run the WGSL compute dispatch/readback test on an adapter-backed CI runner and at least one physical GPU; fix any WGPU validation or cross-backend issues. A new GitHub Actions matrix now compiles the GPU-enabled examples and runs GPU-enabled unit tests on Ubuntu, Windows and macOS; results are pending.
 - [x] Add compute tests for invalid WGSL, invalid workgroup sizes, partial final workgroups, in-place buffer writes, repeated dispatches and reusable readback/output storage. `gpu_compute_demo` and `gpu_compute_bench` are registered for the `gpu-wgpu` feature; neither example has been executed in this environment.\n- [ ] Add oversized-buffer and cross-context misuse tests.
 - [x] Expose an explicit CPU-coverage target mode so applications can preserve hard edges for commands that did not request antialiasing; add policy-selection regression coverage. The default target-wide MSAA mode still affects all GPU primitives, so a true mixed per-command AA/MSAA rendering design remains outstanding.
 - [ ] Add pixel-reference tests comparing GPU output with CPU output for each supported primitive, texture mode, gradient, fill rule, clip and supported stroke topology.
