@@ -5446,7 +5446,9 @@ fn gpu_append_shaped_text_run(
                             requested_bytes: placements
                                 .len()
                                 .saturating_add(1)
-                                .saturating_mul(core::mem::size_of::<crate::texture::GpuAtlasGlyphPlacement>()),
+                                .saturating_mul(core::mem::size_of::<
+                                    crate::texture::GpuAtlasGlyphPlacement,
+                                >()),
                         }
                     })?;
                     placements.push(crate::texture::GpuAtlasGlyphPlacement {
