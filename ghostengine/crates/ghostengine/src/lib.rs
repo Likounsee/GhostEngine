@@ -51,7 +51,7 @@ pub mod native_input;
 #[cfg(feature = "native-window")]
 pub mod native_window;
 
-#[cfg(all(feature = "gpu-wgpu", feature = "native-window"))]
+#[cfg(feature = "gpu-native-window")]
 mod native_gpu_window;
 
 #[cfg(feature = "native-input")]
@@ -98,7 +98,7 @@ pub use gpu::{
     GpuAdapterInfo, GpuComputeBuffer, GpuComputeError, GpuComputePipeline, GpuContext,
     GpuDeviceStatus, GpuInitError, GpuPowerPreference, GpuRequestOptions, GpuStorageAccess,
 };
-#[cfg(all(feature = "gpu-wgpu", feature = "native-window"))]
+#[cfg(feature = "gpu-native-window")]
 pub use gpu::{GpuPresentError, GpuPresentStatus, GpuSurfaceTarget};
 pub use headless::{HeadlessHost, HeadlessHostError};
 pub use host::{
