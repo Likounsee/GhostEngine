@@ -3654,10 +3654,7 @@ struct VertexOutput {
     /// retains its GPU staging buffer between calls, growing it geometrically only
     /// when a larger target requires more storage.
     pub fn read_pixels_into(&self, pixels: &mut Vec<u8>) -> Result<(), GpuRenderError> {
-        self.read_pixels_region_into(
-            crate::Rect::new(0, 0, self.width, self.height),
-            pixels,
-        )
+        self.read_pixels_region_into(crate::Rect::new(0, 0, self.width, self.height), pixels)
     }
 
     /// Reads a target rectangle into a newly allocated, tightly packed RGBA8 vector.
@@ -3707,18 +3704,12 @@ struct VertexOutput {
             })?;
         pixels.resize(output_size, 0);
 
-        let mut readback = self
-            .readback_buffer
-            .lock()
-            .map_err(|_| GpuRenderError::ReadbackFailed(
-                "readback staging buffer lock was poisoned".to_owned(),
-            ))?;
+        let mut readback = self.readback_buffer.lock().map_err(|_| {
+            GpuRenderError::ReadbackFailed("readback staging buffer lock was poisoned".to_owned())
+        })?;
         if readback.capacity_bytes < buffer_size {
-            let new_capacity = next_gpu_buffer_capacity(
-                readback.capacity_bytes,
-                buffer_size,
-                max_buffer_size,
-            )?;
+            let new_capacity =
+                next_gpu_buffer_capacity(readback.capacity_bytes, buffer_size, max_buffer_size)?;
             let buffer = self.context._device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("GhostEngine reusable off-screen pixel readback"),
                 size: new_capacity,
@@ -4211,17 +4202,13 @@ mod tests {
 
         let mut invalid_region_pixels = Vec::new();
         assert!(matches!(
-            target.read_pixels_region_into(
-                crate::Rect::new(6, 4, 2, 2),
-                &mut invalid_region_pixels,
-            ),
+            target
+                .read_pixels_region_into(crate::Rect::new(6, 4, 2, 2), &mut invalid_region_pixels,),
             Err(GpuRenderError::InvalidRectangle)
         ));
         assert!(matches!(
-            target.read_pixels_region_into(
-                crate::Rect::new(0, 0, 0, 1),
-                &mut invalid_region_pixels,
-            ),
+            target
+                .read_pixels_region_into(crate::Rect::new(0, 0, 0, 1), &mut invalid_region_pixels,),
             Err(GpuRenderError::InvalidRectangle)
         ));
 
