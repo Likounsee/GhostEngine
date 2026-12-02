@@ -19,6 +19,7 @@ parallel-rendering = []
 gpu-wgpu = ["dep:wgpu"]
 native-input = ["dep:winit", "dep:arboard"]
 native-window = ["native-input", "dep:softbuffer"]
+gpu-native-window = ["gpu-wgpu", "native-window"]
 image-decoding = ["dep:image"]
 
 [dependencies]
