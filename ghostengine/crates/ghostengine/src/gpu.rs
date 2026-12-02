@@ -6349,6 +6349,7 @@ mod display_list_workspace_tests {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GpuComputeError {
     EmptyBuffer,
+    InvalidBufferRange,
     BufferTooLarge { requested_bytes: u64, limit_bytes: u64 },
     InvalidWorkgroups,
     ShaderValidation(String),
@@ -6358,6 +6359,7 @@ impl fmt::Display for GpuComputeError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::EmptyBuffer => formatter.write_str("GPU compute buffers must contain at least one u32"),
+            Self::InvalidBufferRange => formatter.write_str("GPU compute buffer update range is outside the allocated storage buffer"),
             Self::BufferTooLarge { requested_bytes, limit_bytes } => write!(formatter, "GPU compute buffer size {requested_bytes} exceeds the device limit of {limit_bytes}"),
             Self::InvalidWorkgroups => formatter.write_str("GPU compute workgroup dimensions must be non-zero and within device limits"),
             Self::ShaderValidation(reason) => write!(formatter, "GPU compute shader validation failed: {reason}"),
@@ -6412,6 +6414,24 @@ impl GpuComputeBuffer {
     /// Number of bytes allocated for this storage buffer.
     #[must_use]
     pub const fn byte_size(&self) -> u64 { self.byte_size }
+
+    /// Updates an existing buffer range without reallocating the GPU resource.
+    ///
+    /// Queue writes are ordered before later compute submissions on the same
+    /// queue. Empty updates are accepted as no-ops.
+    pub fn write_u32(&self, context: &GpuContext, element_offset: u32, values: &[u32]) -> Result<(), GpuComputeError> {
+        if values.is_empty() { return Ok(()); }
+        let end = element_offset.checked_add(values.len() as u32).ok_or(GpuComputeError::InvalidBufferRange)?;
+        if end > self.element_count || values.len() > u32::MAX as usize {
+            return Err(GpuComputeError::InvalidBufferRange);
+        }
+        let mut bytes = Vec::with_capacity(values.len() * 4);
+        for value in values {
+            bytes.extend_from_slice(&value.to_le_bytes());
+        }
+        context._queue.write_buffer(&self.buffer, u64::from(element_offset) * 4, &bytes);
+        Ok(())
+    }
 
     /// Reads the complete storage buffer into caller-owned CPU memory.
     /// This submits a copy and waits for mapping; do not call it in a real-time frame loop.
@@ -6584,10 +6604,15 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         let buffer = GpuComputeBuffer::from_u32(&context, &input).expect("create storage buffer");
         assert_eq!(buffer.len(), 257);
         assert_eq!(buffer.byte_size(), 257 * 4);
+        buffer.write_u32(&context, 10, &[1000, 1001]).expect("update existing GPU buffer range");
+        assert!(matches!(buffer.write_u32(&context, 256, &[1, 2]), Err(GpuComputeError::InvalidBufferRange)));
         assert!(matches!(pipeline.dispatch(&context, &buffer, 9, [0, 1, 1]), Err(GpuComputeError::InvalidWorkgroups)));
         pipeline.dispatch(&context, &buffer, 9, [5, 1, 1]).expect("dispatch compute work");
         let output = buffer.read_u32(&context).expect("read compute result");
-        let expected: Vec<u32> = input.iter().map(|value| value + 9).collect();
+        let mut updated_input = input.clone();
+        updated_input[10] = 1000;
+        updated_input[11] = 1001;
+        let expected: Vec<u32> = updated_input.iter().map(|value| value + 9).collect();
         assert_eq!(output, expected);
     }
 
