@@ -58,6 +58,10 @@ name = "ghostengine_2d_extreme_showcase"
 required-features = ["native-window"]
 
 [[example]]
+name = "gpu_native_window_demo"
+required-features = ["gpu-native-window"]
+
+[[example]]
 name = "gpu_compute_demo"
 required-features = ["gpu-wgpu"]
 
