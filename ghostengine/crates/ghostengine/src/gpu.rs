@@ -113,6 +113,15 @@ pub struct GpuDeviceStatus {
     pub last_uncaptured_error: Option<String>,
 }
 
+fn gpu_device_loss_reason(status: &GpuDeviceStatus) -> Option<String> {
+    status.is_lost.then(|| {
+        status
+            .loss_reason
+            .clone()
+            .unwrap_or_else(|| "the GPU device was lost".to_owned())
+    })
+}
+
 /// Initialized WGPU context owned by GhostEngine.
 ///
 /// The context establishes communication with an adapter and owns its device
@@ -265,12 +274,7 @@ impl GpuContext {
     }
 
     fn device_loss_reason(&self) -> Option<String> {
-        let status = self.device_status();
-        status.is_lost.then(|| {
-            status
-                .loss_reason
-                .unwrap_or_else(|| "the GPU device was lost".to_owned())
-        })
+        gpu_device_loss_reason(&self.device_status())
     }
 
     /// Returns stable, backend-independent information about the selected adapter.
@@ -7517,6 +7521,26 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         assert_eq!(
             snapshot.loss_reason.as_deref(),
             Some("Unknown: simulated driver reset")
+        );
+        assert_eq!(
+            gpu_device_loss_reason(&snapshot).as_deref(),
+            Some("Unknown: simulated driver reset")
+        );
+        assert_eq!(
+            GpuRenderError::DeviceLost("simulated driver reset".to_owned()).to_string(),
+            "GPU device was lost; recreate the GPU context and its resources: simulated driver reset"
+        );
+        assert_eq!(
+            GpuComputeError::DeviceLost("simulated driver reset".to_owned()).to_string(),
+            "GPU device was lost; recreate the GPU context and its resources: simulated driver reset"
+        );
+        assert_eq!(
+            gpu_device_loss_reason(&GpuDeviceStatus {
+                is_lost: true,
+                ..GpuDeviceStatus::default()
+            })
+            .as_deref(),
+            Some("the GPU device was lost")
         );
     }
 
