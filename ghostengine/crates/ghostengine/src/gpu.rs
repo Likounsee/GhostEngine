@@ -6485,6 +6485,9 @@ impl GpuComputeBuffer {
         if element_count == 0 {
             return Ok(());
         }
+        if std::ptr::eq(self, source) {
+            return Err(GpuComputeError::InvalidBufferRange);
+        }
         let source_end = source_element_offset
             .checked_add(element_count)
             .ok_or(GpuComputeError::InvalidBufferRange)?;
@@ -7137,6 +7140,10 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         copied.copy_u32_from(&context, &source, 257, 257, 0).expect("zero-length copy is a no-op");
         assert!(matches!(
             copied.copy_u32_from(&context, &source, 250, 20, 32),
+            Err(GpuComputeError::InvalidBufferRange)
+        ));
+        assert!(matches!(
+            copied.copy_u32_from(&context, &copied, 0, 8, 8),
             Err(GpuComputeError::InvalidBufferRange)
         ));
         assert_eq!(
