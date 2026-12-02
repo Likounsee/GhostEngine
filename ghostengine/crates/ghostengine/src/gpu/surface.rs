@@ -47,7 +47,10 @@ impl fmt::Display for GpuPresentError {
             }
             Self::NoAlphaModes => formatter.write_str("the native surface exposes no alpha modes"),
             Self::SurfaceCreation(reason) => {
-                write!(formatter, "could not create the native GPU surface: {reason}")
+                write!(
+                    formatter,
+                    "could not create the native GPU surface: {reason}"
+                )
             }
             Self::SurfaceAcquisition(reason) => {
                 write!(formatter, "could not acquire a native GPU frame: {reason}")
@@ -55,11 +58,8 @@ impl fmt::Display for GpuPresentError {
             Self::OutOfMemory => {
                 formatter.write_str("the GPU ran out of memory while presenting a frame")
             }
-            Self::DeviceLost => {
-                formatter.write_str(
-                    "the GPU device was lost; recreate the GPU context and its resources",
-                )
-            }
+            Self::DeviceLost => formatter
+                .write_str("the GPU device was lost; recreate the GPU context and its resources"),
             Self::ContextMismatch => {
                 formatter.write_str("the off-screen target belongs to a different GPU context")
             }

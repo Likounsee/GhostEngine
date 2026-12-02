@@ -1,5 +1,0 @@
-# Rust / Cargo build artifacts
-/ghostengine/target/
-
-# GhostEngine profiling output
-/ghostengine/ghostengine-profile-*.txt

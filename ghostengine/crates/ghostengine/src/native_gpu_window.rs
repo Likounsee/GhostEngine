@@ -182,12 +182,9 @@ where
             .map_err(|error| NativeWindowError::Backend(error.to_string()))?;
 
         if size.width != 0 && size.height != 0 {
-            let offscreen = self
-                .offscreen
-                .as_mut()
-                .ok_or_else(|| {
-                    NativeWindowError::Backend("GPU render target is not initialized".into())
-                })?;
+            let offscreen = self.offscreen.as_mut().ok_or_else(|| {
+                NativeWindowError::Backend("GPU render target is not initialized".into())
+            })?;
             offscreen
                 .resize(size.width, size.height)
                 .map_err(|error| NativeWindowError::Backend(error.to_string()))?;
@@ -208,12 +205,9 @@ where
         let Some(window) = self.window.as_ref() else {
             return Ok(());
         };
-        let offscreen = self
-            .offscreen
-            .as_ref()
-            .ok_or_else(|| {
-                NativeWindowError::Backend("GPU render target is not initialized".into())
-            })?;
+        let offscreen = self.offscreen.as_ref().ok_or_else(|| {
+            NativeWindowError::Backend("GPU render target is not initialized".into())
+        })?;
         let surface = self
             .surface
             .as_mut()

@@ -4132,8 +4132,8 @@ mod tests {
         gpu_device_limits, next_gpu_buffer_capacity, select_msaa_sample_count,
         select_msaa_sample_count_for_mode, texture_sampling_bounds, texture_sampling_edges,
         validate_display_list_batches, viewport_uniform_bytes, GpuAntialiasingMode, GpuColor,
-        GpuContext, GpuDisplayListBatch, GpuFrameStats, GpuInitError, GpuOffscreenTarget,
-        GpuRect, GpuRectInstance, GpuRenderError, GpuRequestOptions, GpuTriangle,
+        GpuContext, GpuDisplayListBatch, GpuFrameStats, GpuInitError, GpuOffscreenTarget, GpuRect,
+        GpuRectInstance, GpuRenderError, GpuRequestOptions, GpuTriangle,
     };
 
     fn assert_bilinear_rgba_matches_cpu(gpu: &[u8], cpu: &[u8], context: &str) {
@@ -7254,11 +7254,13 @@ impl GpuComputePipeline {
                 binding: self.storage_binding_count,
                 resource: uniform.as_entire_binding(),
             });
-            let bind_group = context._device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("GhostEngine indirect compute dispatch bindings"),
-                layout: &self.bind_group_layout,
-                entries: &entries,
-            });
+            let bind_group = context
+                ._device
+                .create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("GhostEngine indirect compute dispatch bindings"),
+                    layout: &self.bind_group_layout,
+                    entries: &entries,
+                });
             *bind_group_cache = Some((key, bind_group));
         }
         let bind_group = &bind_group_cache
@@ -7266,11 +7268,11 @@ impl GpuComputePipeline {
             .expect("indirect compute bind group cache was populated")
             .1;
 
-        let mut encoder = context._device.create_command_encoder(
-            &wgpu::CommandEncoderDescriptor {
+        let mut encoder = context
+            ._device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("GhostEngine indirect compute command encoder"),
-            },
-        );
+            });
         {
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some("GhostEngine indirect compute pass"),
