@@ -51,6 +51,9 @@ pub mod native_input;
 #[cfg(feature = "native-window")]
 pub mod native_window;
 
+#[cfg(all(feature = "gpu-wgpu", feature = "native-window"))]
+mod native_gpu_window;
+
 #[cfg(feature = "native-input")]
 pub use native_input::{NativeClipboard, NativeClipboardError, NativeInputAdapter};
 
