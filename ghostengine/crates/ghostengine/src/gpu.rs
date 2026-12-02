@@ -9,6 +9,11 @@ use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
+#[cfg(feature = "native-window")]
+mod surface;
+#[cfg(feature = "native-window")]
+pub use surface::{GpuPresentError, GpuPresentStatus, GpuSurfaceTarget};
+
 static NEXT_COMPUTE_BUFFER_ID: AtomicU64 = AtomicU64::new(1);
 static NEXT_GPU_CONTEXT_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -1291,7 +1296,9 @@ impl<'a> GpuOffscreenTarget<'a> {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
