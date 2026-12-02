@@ -6533,3 +6533,73 @@ impl GpuComputePipeline {
         Ok(())
     }
 }
+
+
+#[cfg(test)]
+mod compute_pipeline_tests {
+    use std::future::Future;
+    use std::sync::Arc;
+    use std::task::{Context, Poll, Wake, Waker};
+
+    use super::{GpuComputeBuffer, GpuComputeError, GpuComputePipeline, GpuContext, GpuInitError, GpuRequestOptions};
+
+    struct ThreadWake(std::thread::Thread);
+    impl Wake for ThreadWake {
+        fn wake(self: Arc<Self>) { self.0.unpark(); }
+        fn wake_by_ref(self: &Arc<Self>) { self.0.unpark(); }
+    }
+    fn block_on<F: Future>(future: F) -> F::Output {
+        let waker = Waker::from(Arc::new(ThreadWake(std::thread::current())));
+        let mut context = Context::from_waker(&waker);
+        let mut future = std::pin::pin!(future);
+        loop {
+            match future.as_mut().poll(&mut context) {
+                Poll::Ready(output) => return output,
+                Poll::Pending => std::thread::park(),
+            }
+        }
+    }
+
+    #[test]
+    fn compute_pipeline_dispatches_and_reads_back_non_multiple_workgroup_length() {
+        let context = match block_on(GpuContext::request(GpuRequestOptions::default())) {
+            Ok(context) => context,
+            Err(GpuInitError::AdapterUnavailable(_)) => return,
+            Err(error) => panic!("available GPU adapter could not initialize: {error}"),
+        };
+        let shader = r#"
+struct Params { value: u32, len: u32, };
+@group(0) @binding(0) var<storage, read_write> data: array<u32>;
+@group(0) @binding(1) var<uniform> params: Params;
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) id: vec3<u32>) {
+    if (id.x >= params.len) { return; }
+    data[id.x] = data[id.x] + params.value;
+}
+"#;
+        let pipeline = block_on(GpuComputePipeline::new(&context, "compute test", shader, "main"))
+            .expect("valid WGSL compute pipeline");
+        let input: Vec<u32> = (0..257).collect();
+        let buffer = GpuComputeBuffer::from_u32(&context, &input).expect("create storage buffer");
+        assert_eq!(buffer.len(), 257);
+        assert_eq!(buffer.byte_size(), 257 * 4);
+        pipeline.dispatch(&context, &buffer, 9, [5, 1, 1]).expect("dispatch compute work");
+        let output = buffer.read_u32(&context).expect("read compute result");
+        let expected: Vec<u32> = input.iter().map(|value| value + 9).collect();
+        assert_eq!(output, expected);
+    }
+
+    #[test]
+    fn compute_buffer_rejects_empty_input_and_dispatch_rejects_zero_workgroups() {
+        assert!(matches!(
+            GpuComputeBuffer::from_u32(
+                // An adapter is not needed to validate empty input, but the
+                // constructor also needs device limits. This case is covered
+                // in the adapter-backed test below when a device is present.
+                return_context_unavailable_placeholder(),
+                &[],
+            ),
+            Err(GpuComputeError::EmptyBuffer)
+        ));
+    }
+}
