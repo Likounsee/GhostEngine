@@ -6374,6 +6374,7 @@ impl std::error::Error for GpuComputeError {}
 /// not for a latency-sensitive frame loop.
 pub struct GpuComputeBuffer {
     buffer: wgpu::Buffer,
+    readback_buffer: Mutex<wgpu::Buffer>,
     element_count: u32,
     byte_size: u64,
 }
@@ -6403,7 +6404,18 @@ impl GpuComputeBuffer {
             }
         }
         buffer.unmap();
-        Ok(Self { buffer, element_count: values.len() as u32, byte_size })
+        let readback_buffer = context._device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("GhostEngine reusable compute readback staging"),
+            size: byte_size,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        Ok(Self {
+            buffer,
+            readback_buffer: Mutex::new(readback_buffer),
+            element_count: values.len() as u32,
+            byte_size,
+        })
     }
     /// Number of u32 elements retained by this buffer.
     #[must_use]
@@ -6443,34 +6455,51 @@ impl GpuComputeBuffer {
         Ok(())
     }
 
-    /// Reads the complete storage buffer into caller-owned CPU memory.
-    /// Use the same GpuContext that created this buffer.
-    /// This submits a copy and waits for mapping; do not call it in a real-time frame loop.
+    /// Reads the complete storage buffer into a new CPU vector.
+    ///
+    /// The GPU staging buffer is retained and reused by this object. This
+    /// convenience method still allocates a new output vector on each call;
+    /// use read_u32_into when the caller can reuse CPU output capacity.
     pub fn read_u32(&self, context: &GpuContext) -> Result<Vec<u32>, GpuComputeError> {
-        let staging = context._device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("GhostEngine compute readback staging"),
-            size: self.byte_size,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
+        let mut output = Vec::with_capacity(self.element_count as usize);
+        self.read_u32_into(context, &mut output)?;
+        Ok(output)
+    }
+
+    /// Reads the complete storage buffer into caller-owned, reusable CPU memory.
+    ///
+    /// The staging allocation is retained across calls. Mapping is synchronous
+    /// and waits for the GPU, so keep this diagnostic/hand-off operation out of
+    /// latency-sensitive frame loops. Use the same context that created the buffer.
+    pub fn read_u32_into(
+        &self,
+        context: &GpuContext,
+        output: &mut Vec<u32>,
+    ) -> Result<(), GpuComputeError> {
+        let staging = self.readback_buffer.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut encoder = context._device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("GhostEngine compute readback encoder"),
         });
         encoder.copy_buffer_to_buffer(&self.buffer, 0, &staging, 0, self.byte_size);
         context._queue.submit(Some(encoder.finish()));
+
         let slice = staging.slice(..);
         let (sender, receiver) = std::sync::mpsc::channel();
         slice.map_async(wgpu::MapMode::Read, move |result| { let _ = sender.send(result); });
         let _queue_state = context._device.poll(wgpu::Maintain::Wait);
         receiver.recv().map_err(|error| GpuComputeError::ReadbackFailed(error.to_string()))?
             .map_err(|error| GpuComputeError::ReadbackFailed(error.to_string()))?;
+
         let mapped = slice.get_mapped_range();
-        let values = mapped.chunks_exact(4)
-            .map(|bytes| u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
-            .collect();
+        output.clear();
+        output.reserve(self.element_count as usize.saturating_sub(output.capacity()));
+        output.extend(mapped.chunks_exact(4).map(|bytes| {
+            u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]])
+        }));
         drop(mapped);
         staging.unmap();
-        Ok(values)
+        Ok(())
     }
 }
 
@@ -6631,6 +6660,11 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         pipeline.dispatch(&context, &buffer, 9, [5, 1, 1]).expect("dispatch compute work");
         pipeline.dispatch(&context, &buffer, 1, [5, 1, 1]).expect("reuse pipeline for second dispatch");
         let output = buffer.read_u32(&context).expect("read compute result");
+        let mut reused_output = Vec::with_capacity(257);
+        buffer.read_u32_into(&context, &mut reused_output).expect("reuse CPU readback output");
+        assert_eq!(reused_output, output);
+        buffer.read_u32_into(&context, &mut reused_output).expect("reuse staging and output a second time");
+        assert_eq!(reused_output, output);
         let mut updated_input = input.clone();
         updated_input[10] = 1000;
         updated_input[11] = 1001;
