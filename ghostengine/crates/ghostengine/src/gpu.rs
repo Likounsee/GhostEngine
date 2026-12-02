@@ -6493,7 +6493,7 @@ impl GpuComputeBuffer {
 
         let mapped = slice.get_mapped_range();
         output.clear();
-        output.reserve(self.element_count as usize.saturating_sub(output.capacity()));
+        output.reserve(self.element_count as usize);
         output.extend(mapped.chunks_exact(4).map(|bytes| {
             u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]])
         }));
@@ -6562,6 +6562,25 @@ impl GpuComputePipeline {
             bind_group_layout,
             parameter_buffer: Mutex::new(parameter_buffer),
         })
+    }
+
+    /// Computes the one-dimensional workgroup count from the buffer length.
+    ///
+    /// workgroup_size must match the @workgroup_size(x) declared by the WGSL
+    /// entry point. The final workgroup may contain out-of-range lanes; the
+    /// shader must check global_invocation_id.x against len.
+    pub fn dispatch_1d(
+        &self,
+        context: &GpuContext,
+        buffer: &GpuComputeBuffer,
+        value: u32,
+        workgroup_size: u32,
+    ) -> Result<(), GpuComputeError> {
+        if workgroup_size == 0 {
+            return Err(GpuComputeError::InvalidWorkgroups);
+        }
+        let groups = buffer.element_count.div_ceil(workgroup_size);
+        self.dispatch(context, buffer, value, [groups, 1, 1])
     }
 
     /// Submits compute work without a CPU readback. Use the same GpuContext
@@ -6649,6 +6668,10 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
 "#;
         let pipeline = block_on(GpuComputePipeline::new(&context, "compute test", shader, "main"))
             .expect("valid WGSL compute pipeline");
+        assert!(matches!(
+            block_on(GpuComputePipeline::new(&context, "invalid compute test", "@compute fn main( {", "main")),
+            Err(GpuComputeError::ShaderValidation(_))
+        ));
         assert!(matches!(GpuComputeBuffer::from_u32(&context, &[]), Err(GpuComputeError::EmptyBuffer)));
         let input: Vec<u32> = (0..257).collect();
         let buffer = GpuComputeBuffer::from_u32(&context, &input).expect("create storage buffer");
@@ -6657,8 +6680,8 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         buffer.write_u32(&context, 10, &[1000, 1001]).expect("update existing GPU buffer range");
         assert!(matches!(buffer.write_u32(&context, 256, &[1, 2]), Err(GpuComputeError::InvalidBufferRange)));
         assert!(matches!(pipeline.dispatch(&context, &buffer, 9, [0, 1, 1]), Err(GpuComputeError::InvalidWorkgroups)));
-        pipeline.dispatch(&context, &buffer, 9, [5, 1, 1]).expect("dispatch compute work");
-        pipeline.dispatch(&context, &buffer, 1, [5, 1, 1]).expect("reuse pipeline for second dispatch");
+        pipeline.dispatch_1d(&context, &buffer, 9, 64).expect("dispatch compute work with automatically rounded workgroups");
+        pipeline.dispatch_1d(&context, &buffer, 1, 64).expect("reuse pipeline for second dispatch");
         let output = buffer.read_u32(&context).expect("read compute result");
         let mut reused_output = Vec::with_capacity(257);
         buffer.read_u32_into(&context, &mut reused_output).expect("reuse CPU readback output");
