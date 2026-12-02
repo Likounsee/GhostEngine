@@ -31,8 +31,9 @@ pub use crate::{
 
 #[cfg(feature = "gpu-wgpu")]
 pub use crate::gpu::{
-    GpuAdapterInfo, GpuColor, GpuContext, GpuDeviceStatus, GpuInitError, GpuOffscreenTarget, GpuPowerPreference,
-    GpuRect, GpuRectInstance, GpuRenderError, GpuRequestOptions, GpuStorageAccess,
+    GpuAdapterInfo, GpuColor, GpuContext, GpuDeviceStatus, GpuInitError, GpuOffscreenTarget,
+    GpuPowerPreference, GpuRect, GpuRectInstance, GpuRenderError, GpuRequestOptions,
+    GpuStorageAccess,
 };
 #[cfg(all(feature = "gpu-wgpu", feature = "native-window"))]
 pub use crate::gpu::{GpuPresentError, GpuPresentStatus, GpuSurfaceTarget};
