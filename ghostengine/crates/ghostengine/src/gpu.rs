@@ -3961,7 +3961,7 @@ mod tests {
         select_msaa_sample_count_for_mode, texture_sampling_bounds, texture_sampling_edges,
         validate_display_list_batches, viewport_uniform_bytes, GpuAntialiasingMode, GpuColor,
         GpuContext, GpuDisplayListBatch, GpuFrameStats, GpuInitError, GpuOffscreenTarget, GpuRect,
-        GpuRectInstance, GpuRequestOptions, GpuTriangle,
+        GpuRectInstance, GpuRenderError, GpuRequestOptions, GpuTriangle,
     };
 
     fn assert_bilinear_rgba_matches_cpu(gpu: &[u8], cpu: &[u8], context: &str) {
