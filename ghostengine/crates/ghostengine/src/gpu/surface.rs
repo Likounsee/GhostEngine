@@ -276,6 +276,11 @@ impl<'context, 'window> GpuSurfaceTarget<'context, 'window> {
             self.height = height;
             return Ok(());
         }
+        // A lost device cannot safely configure a swapchain. Keep the current
+        // surface state untouched and let the application recreate its context.
+        if self.context.is_device_lost() {
+            return Err(GpuPresentError::DeviceLost);
+        }
         validate_dimensions(&self.context, width, height)?;
         self.width = width;
         self.height = height;
