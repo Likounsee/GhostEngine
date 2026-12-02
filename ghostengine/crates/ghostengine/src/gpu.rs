@@ -6935,11 +6935,6 @@ fn main() {
         let destination = GpuComputeBuffer::from_u32(&context, &[0; 257]).expect("create destination");
         let arguments = GpuComputeBuffer::from_u32(&context, &[0, 0, 0]).expect("create indirect arguments");
 
-        let mut writer_parameters = [0_u8; 8];
-        writer_parameters[..4].copy_from_slice(&5_u32.to_le_bytes());
-        writer_parameters[4..8].copy_from_slice(&1_u32.to_le_bytes());
-        writer.dispatch(&context, &arguments, 0, [1, 1, 1])
-            .expect("initialize indirect argument buffer through storage binding");
         // Use a dedicated pipeline whose 16-byte uniform layout carries x/y/z.
         let writer = block_on(GpuComputePipeline::new_with_storage_bindings(
             &context,
