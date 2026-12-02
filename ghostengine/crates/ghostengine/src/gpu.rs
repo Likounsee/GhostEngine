@@ -88,7 +88,10 @@ impl fmt::Display for GpuInitError {
                 write!(formatter, "could not create the GPU device: {reason}")
             }
             Self::SurfaceCreation(reason) => {
-                write!(formatter, "could not create a compatible GPU surface: {reason}")
+                write!(
+                    formatter,
+                    "could not create a compatible GPU surface: {reason}"
+                )
             }
         }
     }
@@ -1601,39 +1604,43 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                     },
                     depth_stencil: None,
                     multisample: wgpu::MultisampleState {
-                    count: sample_count,
-                    ..Default::default()
-                },
+                        count: sample_count,
+                        ..Default::default()
+                    },
                     multiview: None,
                     cache: None,
                 });
 
-        let texture_bind_group_layout = context._device.create_bind_group_layout(
-            &wgpu::BindGroupLayoutDescriptor {
-                label: Some("GhostEngine sampled texture layout"),
-                entries: &[
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 0,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
-                        ty: wgpu::BindingType::Texture {
-                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                            view_dimension: wgpu::TextureViewDimension::D2,
-                            multisampled: false,
+        let texture_bind_group_layout =
+            context
+                ._device
+                .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    label: Some("GhostEngine sampled texture layout"),
+                    entries: &[
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 0,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Texture {
+                                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                                view_dimension: wgpu::TextureViewDimension::D2,
+                                multisampled: false,
+                            },
+                            count: None,
                         },
-                        count: None,
-                    },
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 1,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
-                        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                        count: None,
-                    },
-                ],
-            },
-        );
-        let texture_shader = context._device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("GhostEngine textured quad WGSL"),
-            source: wgpu::ShaderSource::Wgsl(r#"
+                        wgpu::BindGroupLayoutEntry {
+                            binding: 1,
+                            visibility: wgpu::ShaderStages::FRAGMENT,
+                            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                            count: None,
+                        },
+                    ],
+                });
+        let texture_shader = context
+            ._device
+            .create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("GhostEngine textured quad WGSL"),
+                source: wgpu::ShaderSource::Wgsl(
+                    r#"
 struct Params { viewport: vec2<f32>, _padding: vec2<f32>, };
 @group(0) @binding(0) var<uniform> params: Params;
 @group(1) @binding(0) var source_texture: texture_2d<f32>;
@@ -1712,78 +1719,83 @@ struct VertexOutput {
     let clamped_uv = clamp(input.uv, input.uv_bounds.xy, input.uv_bounds.zw);
     return textureSample(source_texture, source_sampler, clamped_uv);
 }
-"#.into()),
-        });
-        let texture_pipeline_layout = context._device.create_pipeline_layout(
-            &wgpu::PipelineLayoutDescriptor {
-                label: Some("GhostEngine textured quad pipeline layout"),
-                bind_group_layouts: &[&bind_group_layout, &texture_bind_group_layout],
-                push_constant_ranges: &[],
-            },
-        );
+"#
+                    .into(),
+                ),
+            });
+        let texture_pipeline_layout =
+            context
+                ._device
+                .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                    label: Some("GhostEngine textured quad pipeline layout"),
+                    bind_group_layouts: &[&bind_group_layout, &texture_bind_group_layout],
+                    push_constant_ranges: &[],
+                });
         let texture_attributes = wgpu::vertex_attr_array![
             0 => Float32x2, 1 => Float32x2, 2 => Float32x4,
             3 => Float32x4, 4 => Float32x4, 5 => Float32x4
         ];
-        let texture_pipeline = context._device.create_render_pipeline(
-            &wgpu::RenderPipelineDescriptor {
-                label: Some("GhostEngine textured quad pipeline"),
-                layout: Some(&texture_pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &texture_shader,
-                    entry_point: Some("vs_main"),
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                    buffers: &[wgpu::VertexBufferLayout {
-                        array_stride: 80,
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &texture_attributes,
-                    }],
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &texture_shader,
-                    entry_point: Some("fs_main"),
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: wgpu::TextureFormat::Rgba8Unorm,
-                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                primitive: wgpu::PrimitiveState {
-                    topology: wgpu::PrimitiveTopology::TriangleList,
-                    strip_index_format: None,
-                    front_face: wgpu::FrontFace::Ccw,
-                    cull_mode: None,
-                    unclipped_depth: false,
-                    polygon_mode: wgpu::PolygonMode::Fill,
-                    conservative: false,
-                },
-                depth_stencil: None,
-                multisample: wgpu::MultisampleState {
-                    count: sample_count,
-                    ..Default::default()
-                },
-                multiview: None,
-                cache: None,
-            },
-        );
+        let texture_pipeline =
+            context
+                ._device
+                .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some("GhostEngine textured quad pipeline"),
+                    layout: Some(&texture_pipeline_layout),
+                    vertex: wgpu::VertexState {
+                        module: &texture_shader,
+                        entry_point: Some("vs_main"),
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                        buffers: &[wgpu::VertexBufferLayout {
+                            array_stride: 80,
+                            step_mode: wgpu::VertexStepMode::Vertex,
+                            attributes: &texture_attributes,
+                        }],
+                    },
+                    fragment: Some(wgpu::FragmentState {
+                        module: &texture_shader,
+                        entry_point: Some("fs_main"),
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                        targets: &[Some(wgpu::ColorTargetState {
+                            format: wgpu::TextureFormat::Rgba8Unorm,
+                            blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                            write_mask: wgpu::ColorWrites::ALL,
+                        })],
+                    }),
+                    primitive: wgpu::PrimitiveState {
+                        topology: wgpu::PrimitiveTopology::TriangleList,
+                        strip_index_format: None,
+                        front_face: wgpu::FrontFace::Ccw,
+                        cull_mode: None,
+                        unclipped_depth: false,
+                        polygon_mode: wgpu::PolygonMode::Fill,
+                        conservative: false,
+                    },
+                    depth_stencil: None,
+                    multisample: wgpu::MultisampleState {
+                        count: sample_count,
+                        ..Default::default()
+                    },
+                    multiview: None,
+                    cache: None,
+                });
         // Native gradient pipeline: the fragment shader evaluates the gradient
         // equation and samples a shared 4096-entry color table on the GPU.
-        let gradient_lookup_bind_group_layout = context._device.create_bind_group_layout(
-            &wgpu::BindGroupLayoutDescriptor {
-                label: Some("GhostEngine gradient lookup storage layout"),
-                entries: &[wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Storage { read_only: true },
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                }],
-            },
-        );
+        let gradient_lookup_bind_group_layout =
+            context
+                ._device
+                .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    label: Some("GhostEngine gradient lookup storage layout"),
+                    entries: &[wgpu::BindGroupLayoutEntry {
+                        binding: 0,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Buffer {
+                            ty: wgpu::BufferBindingType::Storage { read_only: true },
+                            has_dynamic_offset: false,
+                            min_binding_size: None,
+                        },
+                        count: None,
+                    }],
+                });
         let gradient_lookup_capacity = 65_536 * 4;
         let gradient_lookup_buffer = context._device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("GhostEngine gradient lookup colors"),
@@ -1791,16 +1803,17 @@ struct VertexOutput {
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let gradient_lookup_bind_group = context._device.create_bind_group(
-            &wgpu::BindGroupDescriptor {
-                label: Some("GhostEngine gradient lookup bind group"),
-                layout: &gradient_lookup_bind_group_layout,
-                entries: &[wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: gradient_lookup_buffer.as_entire_binding(),
-                }],
-            },
-        );
+        let gradient_lookup_bind_group =
+            context
+                ._device
+                .create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("GhostEngine gradient lookup bind group"),
+                    layout: &gradient_lookup_bind_group_layout,
+                    entries: &[wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: gradient_lookup_buffer.as_entire_binding(),
+                    }],
+                });
         let gradient_shader = context._device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("GhostEngine native linear radial and conic gradient WGSL"),
             source: wgpu::ShaderSource::Wgsl(r#"
@@ -1891,59 +1904,61 @@ struct VertexOutput {
 }
 "#.into()),
         });
-        let gradient_pipeline_layout = context._device.create_pipeline_layout(
-            &wgpu::PipelineLayoutDescriptor {
-                label: Some("GhostEngine native gradient pipeline layout"),
-                bind_group_layouts: &[&bind_group_layout, &gradient_lookup_bind_group_layout],
-                push_constant_ranges: &[],
-            },
-        );
+        let gradient_pipeline_layout =
+            context
+                ._device
+                .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                    label: Some("GhostEngine native gradient pipeline layout"),
+                    bind_group_layouts: &[&bind_group_layout, &gradient_lookup_bind_group_layout],
+                    push_constant_ranges: &[],
+                });
         let gradient_attributes = wgpu::vertex_attr_array![
             0 => Float32x4, 1 => Float32x4, 2 => Float32x4,
             3 => Float32x4, 4 => Float32x4, 5 => Uint32x3
         ];
-        let gradient_pipeline = context._device.create_render_pipeline(
-            &wgpu::RenderPipelineDescriptor {
-                label: Some("GhostEngine native gradient pipeline"),
-                layout: Some(&gradient_pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &gradient_shader,
-                    entry_point: Some("vs_main"),
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                    buffers: &[wgpu::VertexBufferLayout {
-                        array_stride: 92,
-                        step_mode: wgpu::VertexStepMode::Instance,
-                        attributes: &gradient_attributes,
-                    }],
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &gradient_shader,
-                    entry_point: Some("fs_main"),
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: wgpu::TextureFormat::Rgba8Unorm,
-                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                primitive: wgpu::PrimitiveState {
-                    topology: wgpu::PrimitiveTopology::TriangleList,
-                    strip_index_format: None,
-                    front_face: wgpu::FrontFace::Ccw,
-                    cull_mode: None,
-                    unclipped_depth: false,
-                    polygon_mode: wgpu::PolygonMode::Fill,
-                    conservative: false,
-                },
-                depth_stencil: None,
-                multisample: wgpu::MultisampleState {
-                    count: sample_count,
-                    ..Default::default()
-                },
-                multiview: None,
-                cache: None,
-            },
-        );
+        let gradient_pipeline =
+            context
+                ._device
+                .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some("GhostEngine native gradient pipeline"),
+                    layout: Some(&gradient_pipeline_layout),
+                    vertex: wgpu::VertexState {
+                        module: &gradient_shader,
+                        entry_point: Some("vs_main"),
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                        buffers: &[wgpu::VertexBufferLayout {
+                            array_stride: 92,
+                            step_mode: wgpu::VertexStepMode::Instance,
+                            attributes: &gradient_attributes,
+                        }],
+                    },
+                    fragment: Some(wgpu::FragmentState {
+                        module: &gradient_shader,
+                        entry_point: Some("fs_main"),
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                        targets: &[Some(wgpu::ColorTargetState {
+                            format: wgpu::TextureFormat::Rgba8Unorm,
+                            blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                            write_mask: wgpu::ColorWrites::ALL,
+                        })],
+                    }),
+                    primitive: wgpu::PrimitiveState {
+                        topology: wgpu::PrimitiveTopology::TriangleList,
+                        strip_index_format: None,
+                        front_face: wgpu::FrontFace::Ccw,
+                        cull_mode: None,
+                        unclipped_depth: false,
+                        polygon_mode: wgpu::PolygonMode::Fill,
+                        conservative: false,
+                    },
+                    depth_stencil: None,
+                    multisample: wgpu::MultisampleState {
+                        count: sample_count,
+                        ..Default::default()
+                    },
+                    multiview: None,
+                    cache: None,
+                });
         let gradient_vertex_buffer = context._device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("GhostEngine gradient instances"),
             size: 92,
@@ -4092,11 +4107,7 @@ impl GpuOffscreenTarget<'static> {
     /// This is intended for event-loop integrations that initialize the GPU
     /// after a native window is created and must keep the target independently
     /// owned by the event-loop application state.
-    pub fn new_owned(
-        context: GpuContext,
-        width: u32,
-        height: u32,
-    ) -> Result<Self, GpuRenderError> {
+    pub fn new_owned(context: GpuContext, width: u32, height: u32) -> Result<Self, GpuRenderError> {
         Self::new_with_context(context, width, height, GpuAntialiasingMode::Multisample)
     }
 
@@ -4957,7 +4968,9 @@ mod tests {
             "text atlas scratch must be recreated on demand after release",
         );
         assert_bilinear_rgba_matches_cpu(
-            &target.read_pixels().expect("read text after workspace release"),
+            &target
+                .read_pixels()
+                .expect("read text after workspace release"),
             &cpu_pixels,
             "shaped text glyph atlas after workspace release",
         );
@@ -6506,7 +6519,6 @@ mod display_list_workspace_tests {
     }
 }
 
-
 /// Access mode declared for one storage binding in a WGSL compute pipeline.
 ///
 /// Read-only bindings let the driver optimize access and make the shader's
@@ -6525,12 +6537,18 @@ pub enum GpuComputeError {
     ContextMismatch,
     EmptyBuffer,
     InvalidBufferRange,
-    BufferTooLarge { requested_bytes: u64, limit_bytes: u64 },
+    BufferTooLarge {
+        requested_bytes: u64,
+        limit_bytes: u64,
+    },
     InvalidWorkgroups,
     InvalidBindingLayout,
     InvalidParameterSize,
     InvalidIndirectDispatchRange,
-    TooManyStorageBindings { requested: u32, limit: u32 },
+    TooManyStorageBindings {
+        requested: u32,
+        limit: u32,
+    },
     ShaderValidation(String),
     ReadbackFailed(String),
 }
@@ -6567,20 +6585,33 @@ pub struct GpuComputeBuffer {
 impl GpuComputeBuffer {
     /// Uploads a non-empty slice into a reusable storage buffer.
     pub fn from_u32(context: &GpuContext, values: &[u32]) -> Result<Self, GpuComputeError> {
-        if values.is_empty() { return Err(GpuComputeError::EmptyBuffer); }
-        let byte_size = (values.len() as u64).checked_mul(4).ok_or(GpuComputeError::BufferTooLarge {
-            requested_bytes: u64::MAX,
-            limit_bytes: u64::from(context._device.limits().max_storage_buffer_binding_size),
-        })?;
+        if values.is_empty() {
+            return Err(GpuComputeError::EmptyBuffer);
+        }
+        let byte_size =
+            (values.len() as u64)
+                .checked_mul(4)
+                .ok_or(GpuComputeError::BufferTooLarge {
+                    requested_bytes: u64::MAX,
+                    limit_bytes: u64::from(
+                        context._device.limits().max_storage_buffer_binding_size,
+                    ),
+                })?;
         let limits = context._device.limits();
         let limit = u64::from(limits.max_storage_buffer_binding_size).min(limits.max_buffer_size);
         if byte_size > limit || values.len() > u32::MAX as usize {
-            return Err(GpuComputeError::BufferTooLarge { requested_bytes: byte_size, limit_bytes: limit });
+            return Err(GpuComputeError::BufferTooLarge {
+                requested_bytes: byte_size,
+                limit_bytes: limit,
+            });
         }
         let buffer = context._device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("GhostEngine compute storage buffer"),
             size: byte_size,
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::INDIRECT,
+            usage: wgpu::BufferUsages::STORAGE
+                | wgpu::BufferUsages::COPY_SRC
+                | wgpu::BufferUsages::COPY_DST
+                | wgpu::BufferUsages::INDIRECT,
             mapped_at_creation: true,
         });
         {
@@ -6607,42 +6638,59 @@ impl GpuComputeBuffer {
     }
     /// Number of u32 elements retained by this buffer.
     #[must_use]
-    pub const fn len(&self) -> u32 { self.element_count }
+    pub const fn len(&self) -> u32 {
+        self.element_count
+    }
     /// Returns whether this buffer contains no elements.
     #[must_use]
-    pub const fn is_empty(&self) -> bool { self.element_count == 0 }
+    pub const fn is_empty(&self) -> bool {
+        self.element_count == 0
+    }
     /// Number of bytes allocated for this storage buffer.
     #[must_use]
-    pub const fn byte_size(&self) -> u64 { self.byte_size }
+    pub const fn byte_size(&self) -> u64 {
+        self.byte_size
+    }
 
     /// Updates an existing buffer range without reallocating the GPU resource.
     /// Use the same GpuContext that created this buffer.
     ///
     /// Queue writes are ordered before later compute submissions on the same
     /// queue. Empty updates are accepted as no-ops.
-    pub fn write_u32(&self, context: &GpuContext, element_offset: u32, values: &[u32]) -> Result<(), GpuComputeError> {
+    pub fn write_u32(
+        &self,
+        context: &GpuContext,
+        element_offset: u32,
+        values: &[u32],
+    ) -> Result<(), GpuComputeError> {
         if self.context_id != context.id {
             return Err(GpuComputeError::ContextMismatch);
         }
         if values.is_empty() {
             return Ok(());
         }
-        let value_count = u32::try_from(values.len()).map_err(|_| GpuComputeError::InvalidBufferRange)?;
+        let value_count =
+            u32::try_from(values.len()).map_err(|_| GpuComputeError::InvalidBufferRange)?;
         let end = element_offset
             .checked_add(value_count)
             .ok_or(GpuComputeError::InvalidBufferRange)?;
         if end > self.element_count {
             return Err(GpuComputeError::InvalidBufferRange);
         }
-        let byte_len = values.len().checked_mul(4).ok_or(GpuComputeError::BufferTooLarge {
-            requested_bytes: u64::MAX,
-            limit_bytes: self.byte_size,
-        })?;
+        let byte_len = values
+            .len()
+            .checked_mul(4)
+            .ok_or(GpuComputeError::BufferTooLarge {
+                requested_bytes: u64::MAX,
+                limit_bytes: self.byte_size,
+            })?;
         let mut bytes = Vec::with_capacity(byte_len);
         for value in values {
             bytes.extend_from_slice(&value.to_le_bytes());
         }
-        context._queue.write_buffer(&self.buffer, u64::from(element_offset) * 4, &bytes);
+        context
+            ._queue
+            .write_buffer(&self.buffer, u64::from(element_offset) * 4, &bytes);
         Ok(())
     }
 
@@ -6682,11 +6730,11 @@ impl GpuComputeBuffer {
         let byte_count = u64::from(element_count) * 4;
         let source_offset = u64::from(source_element_offset) * 4;
         let destination_offset = u64::from(destination_element_offset) * 4;
-        let mut encoder = context._device.create_command_encoder(
-            &wgpu::CommandEncoderDescriptor {
+        let mut encoder = context
+            ._device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("GhostEngine compute buffer copy encoder"),
-            },
-        );
+            });
         encoder.copy_buffer_to_buffer(
             &source.buffer,
             source_offset,
@@ -6771,26 +6819,36 @@ impl GpuComputeBuffer {
             .checked_mul(4)
             .ok_or(GpuComputeError::InvalidBufferRange)?;
 
-        let staging = self.readback_buffer.lock()
+        let staging = self
+            .readback_buffer
+            .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let mut encoder = context._device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("GhostEngine compute range readback encoder"),
-        });
+        let mut encoder = context
+            ._device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("GhostEngine compute range readback encoder"),
+            });
         encoder.copy_buffer_to_buffer(&self.buffer, byte_offset, &staging, 0, byte_size);
         context._queue.submit(Some(encoder.finish()));
 
         let slice = staging.slice(..byte_size);
         let (sender, receiver) = std::sync::mpsc::channel();
-        slice.map_async(wgpu::MapMode::Read, move |result| { let _ = sender.send(result); });
+        slice.map_async(wgpu::MapMode::Read, move |result| {
+            let _ = sender.send(result);
+        });
         let _queue_state = context._device.poll(wgpu::Maintain::Wait);
-        receiver.recv().map_err(|error| GpuComputeError::ReadbackFailed(error.to_string()))?
+        receiver
+            .recv()
+            .map_err(|error| GpuComputeError::ReadbackFailed(error.to_string()))?
             .map_err(|error| GpuComputeError::ReadbackFailed(error.to_string()))?;
 
         let mapped = slice.get_mapped_range();
         output.reserve(element_count as usize);
-        output.extend(mapped.chunks_exact(4).map(|bytes| {
-            u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]])
-        }));
+        output.extend(
+            mapped
+                .chunks_exact(4)
+                .map(|bytes| u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]])),
+        );
         drop(mapped);
         staging.unmap();
         Ok(())
@@ -6837,7 +6895,10 @@ impl GpuComputePipeline {
         storage_binding_count: u32,
         parameter_size: usize,
     ) -> Result<Self, GpuComputeError> {
-        let limit = context._device.limits().max_storage_buffers_per_shader_stage;
+        let limit = context
+            ._device
+            .limits()
+            .max_storage_buffers_per_shader_stage;
         if storage_binding_count == 0 {
             return Err(GpuComputeError::InvalidBindingLayout);
         }
@@ -6921,34 +6982,40 @@ impl GpuComputePipeline {
             count: None,
         });
 
-        context._device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let shader = context._device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some(label),
-            source: wgpu::ShaderSource::Wgsl(wgsl.to_owned().into()),
-        });
-        let bind_group_layout = context._device.create_bind_group_layout(
-            &wgpu::BindGroupLayoutDescriptor {
-                label: Some("GhostEngine compute bindings"),
-                entries: &entries,
-            },
-        );
-        let pipeline_layout = context._device.create_pipeline_layout(
-            &wgpu::PipelineLayoutDescriptor {
-                label: Some("GhostEngine compute pipeline layout"),
-                bind_group_layouts: &[&bind_group_layout],
-                push_constant_ranges: &[],
-            },
-        );
-        let pipeline = context._device.create_compute_pipeline(
-            &wgpu::ComputePipelineDescriptor {
+        context
+            ._device
+            .push_error_scope(wgpu::ErrorFilter::Validation);
+        let shader = context
+            ._device
+            .create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some(label),
+                source: wgpu::ShaderSource::Wgsl(wgsl.to_owned().into()),
+            });
+        let bind_group_layout =
+            context
+                ._device
+                .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    label: Some("GhostEngine compute bindings"),
+                    entries: &entries,
+                });
+        let pipeline_layout =
+            context
+                ._device
+                .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                    label: Some("GhostEngine compute pipeline layout"),
+                    bind_group_layouts: &[&bind_group_layout],
+                    push_constant_ranges: &[],
+                });
+        let pipeline = context
+            ._device
+            .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some(label),
                 layout: Some(&pipeline_layout),
                 module: &shader,
                 entry_point: Some(entry_point),
                 compilation_options: Default::default(),
                 cache: None,
-            },
-        );
+            });
         if let Some(error) = context._device.pop_error_scope().await {
             return Err(GpuComputeError::ShaderValidation(error.to_string()));
         }
@@ -7023,7 +7090,9 @@ impl GpuComputePipeline {
         parameters: &[u8],
         workgroups: [u32; 3],
     ) -> Result<(), GpuComputeError> {
-        if self.context_id != context.id || buffers.iter().any(|buffer| buffer.context_id != context.id) {
+        if self.context_id != context.id
+            || buffers.iter().any(|buffer| buffer.context_id != context.id)
+        {
             return Err(GpuComputeError::ContextMismatch);
         }
         if buffers.len() != self.storage_binding_count as usize {
@@ -7032,24 +7101,35 @@ impl GpuComputePipeline {
         if parameters.len() != self.parameter_size {
             return Err(GpuComputeError::InvalidParameterSize);
         }
-        let max_groups = context._device.limits().max_compute_workgroups_per_dimension;
-        if workgroups.iter().any(|&count| count == 0 || count > max_groups) {
+        let max_groups = context
+            ._device
+            .limits()
+            .max_compute_workgroups_per_dimension;
+        if workgroups
+            .iter()
+            .any(|&count| count == 0 || count > max_groups)
+        {
             return Err(GpuComputeError::InvalidWorkgroups);
         }
 
         // A single retained uniform allocation avoids a fresh GPU allocation
         // per dispatch. The lock covers queue submission so concurrent callers
         // cannot overwrite this dispatch's parameters before it is enqueued.
-        let uniform = self.parameter_buffer.lock()
+        let uniform = self
+            .parameter_buffer
+            .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         context._queue.write_buffer(&uniform, 0, parameters);
 
         // Retain the most recently used resource set. Repeated dispatches
         // against the same buffers avoid recreating an identical bind group.
         let key: Vec<u64> = buffers.iter().map(|buffer| buffer.id).collect();
-        let mut bind_group_cache = self.bind_group_cache.lock()
+        let mut bind_group_cache = self
+            .bind_group_cache
+            .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let needs_rebuild = bind_group_cache.as_ref()
+        let needs_rebuild = bind_group_cache
+            .as_ref()
             .map_or(true, |(cached_key, _)| cached_key != &key);
         if needs_rebuild {
             let mut entries = Vec::with_capacity(buffers.len() + 1);
@@ -7063,21 +7143,25 @@ impl GpuComputePipeline {
                 binding: self.storage_binding_count,
                 resource: uniform.as_entire_binding(),
             });
-            let bind_group = context._device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("GhostEngine compute dispatch bindings"),
-                layout: &self.bind_group_layout,
-                entries: &entries,
-            });
+            let bind_group = context
+                ._device
+                .create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("GhostEngine compute dispatch bindings"),
+                    layout: &self.bind_group_layout,
+                    entries: &entries,
+                });
             *bind_group_cache = Some((key, bind_group));
         }
-        let bind_group = &bind_group_cache.as_ref()
-            .expect("compute bind group cache was populated").1;
+        let bind_group = &bind_group_cache
+            .as_ref()
+            .expect("compute bind group cache was populated")
+            .1;
 
-        let mut encoder = context._device.create_command_encoder(
-            &wgpu::CommandEncoderDescriptor {
+        let mut encoder = context
+            ._device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("GhostEngine compute command encoder"),
-            },
-        );
+            });
         {
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some("GhostEngine compute pass"),
@@ -7097,7 +7181,8 @@ impl GpuComputePipeline {
     /// dispatches. Call this when those buffers should become reclaimable
     /// before the pipeline is dropped or rebound to another resource set.
     pub fn release_cached_bind_group(&self) -> bool {
-        self.bind_group_cache.lock()
+        self.bind_group_cache
+            .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take()
             .is_some()
@@ -7130,24 +7215,33 @@ impl GpuComputePipeline {
         if parameters.len() != self.parameter_size {
             return Err(GpuComputeError::InvalidParameterSize);
         }
-        if buffers.iter().any(|buffer| std::ptr::eq(*buffer, indirect_buffer)) {
+        if buffers
+            .iter()
+            .any(|buffer| std::ptr::eq(*buffer, indirect_buffer))
+        {
             return Err(GpuComputeError::InvalidBindingLayout);
         }
-        let indirect_end = indirect_offset.checked_add(12)
+        let indirect_end = indirect_offset
+            .checked_add(12)
             .ok_or(GpuComputeError::InvalidIndirectDispatchRange)?;
         if indirect_offset % 4 != 0 || indirect_end > indirect_buffer.byte_size {
             return Err(GpuComputeError::InvalidIndirectDispatchRange);
         }
 
-        let uniform = self.parameter_buffer.lock()
+        let uniform = self
+            .parameter_buffer
+            .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         context._queue.write_buffer(&uniform, 0, parameters);
 
         // The indirect path shares the same one-entry bind-group cache.
         let key: Vec<u64> = buffers.iter().map(|buffer| buffer.id).collect();
-        let mut bind_group_cache = self.bind_group_cache.lock()
+        let mut bind_group_cache = self
+            .bind_group_cache
+            .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let needs_rebuild = bind_group_cache.as_ref()
+        let needs_rebuild = bind_group_cache
+            .as_ref()
             .map_or(true, |(cached_key, _)| cached_key != &key);
         if needs_rebuild {
             let mut entries = Vec::with_capacity(buffers.len() + 1);
@@ -7205,8 +7299,12 @@ mod compute_pipeline_tests {
 
     struct ThreadWake(std::thread::Thread);
     impl Wake for ThreadWake {
-        fn wake(self: Arc<Self>) { self.0.unpark(); }
-        fn wake_by_ref(self: &Arc<Self>) { self.0.unpark(); }
+        fn wake(self: Arc<Self>) {
+            self.0.unpark();
+        }
+        fn wake_by_ref(self: &Arc<Self>) {
+            self.0.unpark();
+        }
     }
     fn block_on<F: Future>(future: F) -> F::Output {
         let waker = Waker::from(Arc::new(ThreadWake(std::thread::current())));
@@ -7253,19 +7351,36 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     data[id.x] = data[id.x] + params.value;
 }
 "#;
-        let pipeline = block_on(GpuComputePipeline::new(&context, "compute test", shader, "main"))
-            .expect("valid WGSL compute pipeline");
+        let pipeline = block_on(GpuComputePipeline::new(
+            &context,
+            "compute test",
+            shader,
+            "main",
+        ))
+        .expect("valid WGSL compute pipeline");
         assert!(matches!(
-            block_on(GpuComputePipeline::new(&context, "invalid compute test", "@compute fn main( {", "main")),
+            block_on(GpuComputePipeline::new(
+                &context,
+                "invalid compute test",
+                "@compute fn main( {",
+                "main"
+            )),
             Err(GpuComputeError::ShaderValidation(_))
         ));
-        assert!(matches!(GpuComputeBuffer::from_u32(&context, &[]), Err(GpuComputeError::EmptyBuffer)));
+        assert!(matches!(
+            GpuComputeBuffer::from_u32(&context, &[]),
+            Err(GpuComputeError::EmptyBuffer)
+        ));
         let input: Vec<u32> = (0..257).collect();
         let buffer = GpuComputeBuffer::from_u32(&context, &input).expect("create storage buffer");
         assert_eq!(buffer.len(), 257);
         assert_eq!(buffer.byte_size(), 257 * 4);
-        buffer.write_u32(&context, 10, &[1000, 1001]).expect("update existing GPU buffer range");
-        buffer.write_u32(&context, 257, &[]).expect("empty updates are no-ops");
+        buffer
+            .write_u32(&context, 10, &[1000, 1001])
+            .expect("update existing GPU buffer range");
+        buffer
+            .write_u32(&context, 257, &[])
+            .expect("empty updates are no-ops");
         assert!(matches!(
             buffer.write_u32(&context, 256, &[1, 2]),
             Err(GpuComputeError::InvalidBufferRange)
@@ -7278,18 +7393,34 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             pipeline.dispatch_1d(&context, &buffer, 9, 0),
             Err(GpuComputeError::InvalidWorkgroups)
         ));
-        pipeline.dispatch_1d(&context, &buffer, 9, 64).expect("dispatch compute work with automatically rounded workgroups");
-        pipeline.dispatch_1d(&context, &buffer, 1, 64).expect("reuse pipeline for second dispatch");
-        assert!(pipeline.release_cached_bind_group(), "release retained compute resource bindings");
-        assert!(!pipeline.release_cached_bind_group(), "cache release is idempotent");
-        pipeline.dispatch_1d(&context, &buffer, 0, 64).expect("rebuild cached bindings after release");
+        pipeline
+            .dispatch_1d(&context, &buffer, 9, 64)
+            .expect("dispatch compute work with automatically rounded workgroups");
+        pipeline
+            .dispatch_1d(&context, &buffer, 1, 64)
+            .expect("reuse pipeline for second dispatch");
+        assert!(
+            pipeline.release_cached_bind_group(),
+            "release retained compute resource bindings"
+        );
+        assert!(
+            !pipeline.release_cached_bind_group(),
+            "cache release is idempotent"
+        );
+        pipeline
+            .dispatch_1d(&context, &buffer, 0, 64)
+            .expect("rebuild cached bindings after release");
         let output = buffer.read_u32(&context).expect("read compute result");
         let mut reused_output = Vec::with_capacity(257);
         let output_capacity = reused_output.capacity();
-        buffer.read_u32_into(&context, &mut reused_output).expect("reuse CPU readback output");
+        buffer
+            .read_u32_into(&context, &mut reused_output)
+            .expect("reuse CPU readback output");
         assert_eq!(reused_output, output);
         assert_eq!(reused_output.capacity(), output_capacity);
-        buffer.read_u32_into(&context, &mut reused_output).expect("reuse staging and output a second time");
+        buffer
+            .read_u32_into(&context, &mut reused_output)
+            .expect("reuse staging and output a second time");
         assert_eq!(reused_output, output);
         assert_eq!(reused_output.capacity(), output_capacity);
         let mut updated_input = input.clone();
@@ -7345,8 +7476,12 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
 }
 "#;
         let pipeline = block_on(GpuComputePipeline::new(
-            &context, "context ownership test", shader, "main",
-        )).expect("create pipeline");
+            &context,
+            "context ownership test",
+            shader,
+            "main",
+        ))
+        .expect("create pipeline");
         let buffer = GpuComputeBuffer::from_u32(&context, &[1, 2, 3, 4])
             .expect("create context-owned buffer");
         let other_buffer = GpuComputeBuffer::from_u32(&other_context, &[0, 0, 0, 0])
@@ -7388,14 +7523,16 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
 "#;
         assert!(matches!(
             block_on(GpuComputePipeline::new_with_storage_access(
-                &context, "empty storage access layout", shader, "main", &[], 8,
+                &context,
+                "empty storage access layout",
+                shader,
+                "main",
+                &[],
+                8,
             )),
             Err(GpuComputeError::InvalidBindingLayout)
         ));
-        let writable_shader = shader.replace(
-            "var<storage, read>",
-            "var<storage, read_write>",
-        );
+        let writable_shader = shader.replace("var<storage, read>", "var<storage, read_write>");
         assert!(matches!(
             block_on(GpuComputePipeline::new_with_storage_access(
                 &context,
@@ -7428,17 +7565,17 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         parameters[..4].copy_from_slice(&11_u32.to_le_bytes());
         parameters[4..].copy_from_slice(&(input.len() as u32).to_le_bytes());
 
-        pipeline.dispatch_buffers(
-            &context,
-            &[&source, &destination],
-            &parameters,
-            [5, 1, 1],
-        ).expect("dispatch read-only input into writable output");
+        pipeline
+            .dispatch_buffers(&context, &[&source, &destination], &parameters, [5, 1, 1])
+            .expect("dispatch read-only input into writable output");
 
         let output = destination.read_u32(&context).expect("read output");
         let expected: Vec<u32> = input.iter().map(|value| value + 11).collect();
         assert_eq!(output, expected);
-        assert_eq!(source.read_u32(&context).expect("read unchanged input"), input);
+        assert_eq!(
+            source.read_u32(&context).expect("read unchanged input"),
+            input
+        );
     }
 
     #[test]
@@ -7460,8 +7597,10 @@ fn main() {
 "#;
         let input: Vec<u32> = (0..257).collect();
         let source = GpuComputeBuffer::from_u32(&context, &input).expect("create source");
-        let destination = GpuComputeBuffer::from_u32(&context, &[0; 257]).expect("create destination");
-        let arguments = GpuComputeBuffer::from_u32(&context, &[0, 0, 0]).expect("create indirect arguments");
+        let destination =
+            GpuComputeBuffer::from_u32(&context, &[0; 257]).expect("create destination");
+        let arguments =
+            GpuComputeBuffer::from_u32(&context, &[0, 0, 0]).expect("create indirect arguments");
 
         // Use a dedicated pipeline whose 16-byte uniform layout carries x/y/z.
         let writer = block_on(GpuComputePipeline::new_with_storage_bindings(
@@ -7471,12 +7610,14 @@ fn main() {
             "main",
             1,
             16,
-        )).expect("compile parameterized indirect argument writer");
+        ))
+        .expect("compile parameterized indirect argument writer");
         let mut dimensions = [0_u8; 16];
         dimensions[0..4].copy_from_slice(&5_u32.to_le_bytes());
         dimensions[4..8].copy_from_slice(&1_u32.to_le_bytes());
         dimensions[8..12].copy_from_slice(&1_u32.to_le_bytes());
-        writer.dispatch_buffers(&context, &[&arguments], &dimensions, [1, 1, 1])
+        writer
+            .dispatch_buffers(&context, &[&arguments], &dimensions, [1, 1, 1])
             .expect("write dispatch dimensions on the GPU");
 
         let consumer_shader = r#"
@@ -7497,7 +7638,8 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             "main",
             2,
             8,
-        )).expect("compile indirect compute consumer");
+        ))
+        .expect("compile indirect compute consumer");
         let mut consumer_parameters = [0_u8; 8];
         consumer_parameters[..4].copy_from_slice(&23_u32.to_le_bytes());
         consumer_parameters[4..].copy_from_slice(&(input.len() as u32).to_le_bytes());
@@ -7532,15 +7674,19 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             ),
             Err(GpuComputeError::InvalidIndirectDispatchRange)
         ));
-        consumer.dispatch_buffers_indirect(
-            &context,
-            &[&source, &destination],
-            &consumer_parameters,
-            &arguments,
-            0,
-        ).expect("dispatch using GPU-generated workgroup dimensions");
+        consumer
+            .dispatch_buffers_indirect(
+                &context,
+                &[&source, &destination],
+                &consumer_parameters,
+                &arguments,
+                0,
+            )
+            .expect("dispatch using GPU-generated workgroup dimensions");
 
-        let output = destination.read_u32(&context).expect("read indirect dispatch output");
+        let output = destination
+            .read_u32(&context)
+            .expect("read indirect dispatch output");
         let expected: Vec<u32> = input.iter().map(|value| value + 23).collect();
         assert_eq!(output, expected);
     }
@@ -7572,10 +7718,16 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         .expect("valid multi-buffer WGSL compute pipeline");
         let input: Vec<u32> = (0..257).collect();
         let source = GpuComputeBuffer::from_u32(&context, &input).expect("create source buffer");
-        let destination = GpuComputeBuffer::from_u32(&context, &[0; 257]).expect("create destination buffer");
-        let copied = GpuComputeBuffer::from_u32(&context, &[u32::MAX; 257]).expect("create copy destination");
-        copied.copy_u32_from(&context, &source, 10, 20, 32).expect("copy GPU-resident buffer range");
-        copied.copy_u32_from(&context, &source, 257, 257, 0).expect("zero-length copy is a no-op");
+        let destination =
+            GpuComputeBuffer::from_u32(&context, &[0; 257]).expect("create destination buffer");
+        let copied = GpuComputeBuffer::from_u32(&context, &[u32::MAX; 257])
+            .expect("create copy destination");
+        copied
+            .copy_u32_from(&context, &source, 10, 20, 32)
+            .expect("copy GPU-resident buffer range");
+        copied
+            .copy_u32_from(&context, &source, 257, 257, 0)
+            .expect("zero-length copy is a no-op");
         assert!(matches!(
             copied.copy_u32_from(&context, &source, 250, 20, 32),
             Err(GpuComputeError::InvalidBufferRange)
@@ -7589,11 +7741,14 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             &input[10..42]
         );
         assert_eq!(
-            copied.read_u32_range(&context, 20, 32).expect("read only copied range"),
+            copied
+                .read_u32_range(&context, 20, 32)
+                .expect("read only copied range"),
             input[10..42]
         );
         let mut partial = vec![u32::MAX; 8];
-        copied.read_u32_range_into(&context, 20, 4, &mut partial)
+        copied
+            .read_u32_range_into(&context, 20, 4, &mut partial)
             .expect("reuse output for partial range readback");
         assert_eq!(partial, input[10..14]);
         assert!(matches!(
@@ -7604,7 +7759,8 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             copied.read_u32_range(&context, u32::MAX, 2),
             Err(GpuComputeError::InvalidBufferRange)
         ));
-        copied.read_u32_range_into(&context, 257, 0, &mut partial)
+        copied
+            .read_u32_range_into(&context, 257, 0, &mut partial)
             .expect("empty range at end is valid");
         assert!(partial.is_empty());
         let mut parameters = [0_u8; 8];
@@ -7616,18 +7772,21 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             Err(GpuComputeError::InvalidBindingLayout)
         ));
         assert!(matches!(
-            pipeline.dispatch_buffers(&context, &[&source, &destination], &parameters[..4], [5, 1, 1]),
+            pipeline.dispatch_buffers(
+                &context,
+                &[&source, &destination],
+                &parameters[..4],
+                [5, 1, 1]
+            ),
             Err(GpuComputeError::InvalidParameterSize)
         ));
-        pipeline.dispatch_buffers(
-            &context,
-            &[&source, &destination],
-            &parameters,
-            [5, 1, 1],
-        ).expect("dispatch multi-buffer compute work");
-        let output = destination.read_u32(&context).expect("read destination buffer");
+        pipeline
+            .dispatch_buffers(&context, &[&source, &destination], &parameters, [5, 1, 1])
+            .expect("dispatch multi-buffer compute work");
+        let output = destination
+            .read_u32(&context)
+            .expect("read destination buffer");
         let expected: Vec<u32> = input.iter().map(|value| value + 17).collect();
         assert_eq!(output, expected);
     }
-
 }
