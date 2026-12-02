@@ -4218,7 +4218,10 @@ mod tests {
             Err(GpuRenderError::InvalidRectangle)
         ));
         assert!(matches!(
-            target.read_pixels_region_into(crate::Rect::new(0, 0, 0, 1), &mut invalid_region_pixels),
+            target.read_pixels_region_into(
+                crate::Rect::new(0, 0, 0, 1),
+                &mut invalid_region_pixels,
+            ),
             Err(GpuRenderError::InvalidRectangle)
         ));
 
