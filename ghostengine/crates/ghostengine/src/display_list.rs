@@ -5352,7 +5352,7 @@ fn gpu_append_shaped_text_run(
     retained_text_texture: &mut Option<Arc<Texture>>,
     texture_scratch: &mut TextureDrawScratch,
 ) -> Result<bool, crate::gpu::GpuRenderError> {
-    let placements = texture_scratch.gpu_atlas_placements_mut();
+    let (placements, pixels) = texture_scratch.gpu_atlas_scratch_mut();
     placements.clear();
     let mut bounds = None::<(u32, u32, u32, u32)>;
 
@@ -5476,7 +5476,6 @@ fn gpu_append_shaped_text_run(
         .ok_or(crate::gpu::GpuRenderError::AllocationFailed {
             requested_bytes: usize::MAX,
         })?;
-    let pixels = texture_scratch.gpu_atlas_pixels_mut();
     pixels.clear();
     pixels.try_reserve_exact(pixel_count).map_err(|_| {
         crate::gpu::GpuRenderError::AllocationFailed {
