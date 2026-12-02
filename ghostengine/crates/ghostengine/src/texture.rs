@@ -1213,7 +1213,7 @@ pub(crate) struct GpuAtlasGlyphPlacement {
     pub(crate) color: Color,
 }
 
-/// Reusable temporary storage for repeated texture draws.
+/// Reusable temporary storage for texture sampling and GPU text-atlas composition.
 #[derive(Debug, Default)]
 pub struct TextureDrawScratch {
     nearest_columns: Vec<usize>,
@@ -1229,7 +1229,7 @@ pub struct TextureDrawScratch {
 }
 
 impl TextureDrawScratch {
-    /// Returns logical bytes held by reusable texture-sampling buffers.
+    /// Returns logical bytes held by reusable texture-sampling and GPU atlas buffers.
     #[must_use]
     pub fn allocated_bytes(&self) -> usize {
         self.nearest_columns
