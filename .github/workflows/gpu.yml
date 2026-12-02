@@ -1,0 +1,34 @@
+name: GPU backend validation
+
+on:
+  push:
+    branches: [GhostEngine]
+  pull_request:
+    branches: [GhostEngine]
+  workflow_dispatch:
+
+jobs:
+  gpu-feature:
+    name: GPU feature (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Compile GPU-enabled library and examples
+        run: cargo check -p ghostengine --examples --features gpu-wgpu
+
+      - name: Run GPU-enabled unit tests
+        run: cargo test -p ghostengine --lib --features gpu-wgpu
