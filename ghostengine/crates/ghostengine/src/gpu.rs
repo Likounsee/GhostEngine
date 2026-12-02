@@ -7838,24 +7838,22 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         let gpu_triangles: Vec<_> = cases
             .iter()
             .map(|(points, color)| {
-                GpuTriangle::new(
-                    points.map(|point| {
-                        crate::Vector::new(point.x as f32, point.y as f32)
-                    }),
-                    GpuColor::from(*color),
+                super::GpuTriangle::new(
+                    points.map(|point| crate::Vector::new(point.x as f32, point.y as f32)),
+                    super::GpuColor::from(*color),
                 )
             })
             .collect();
 
-        let mut gpu_target = GpuOffscreenTarget::new_with_antialiasing(
+        let mut gpu_target = super::GpuOffscreenTarget::new_with_antialiasing(
             &context,
             width,
             height,
-            GpuAntialiasingMode::CpuCoverage,
+            super::GpuAntialiasingMode::CpuCoverage,
         )
         .expect("create triangle parity GPU target");
         gpu_target
-            .render_triangles(&gpu_triangles, GpuColor::from(clear))
+            .render_triangles(&gpu_triangles, super::GpuColor::from(clear))
             .expect("render triangle parity batch");
         let gpu_pixels = gpu_target
             .read_pixels()
