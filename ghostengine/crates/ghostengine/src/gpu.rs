@@ -2333,6 +2333,18 @@ struct VertexOutput {
             });
         }
 
+        // Reserve cache entries before mutating the atlas metadata. A failed
+        // allocation must not leave a lookup marked as uploaded when no GPU
+        // write has happened yet.
+        self.gradient_lookup_cache
+            .try_reserve(self.gradient_required_lookups.len())
+            .map_err(|_| GpuRenderError::AllocationFailed {
+                requested_bytes: self
+                    .gradient_required_lookups
+                    .len()
+                    .saturating_mul(core::mem::size_of::<(usize, GpuGradientLookupCacheEntry)>()),
+            })?;
+
         let old_lookup_bytes = self.gradient_lookup_used_bytes;
         let grow_lookup_buffer = required_lookup_bytes > self.gradient_lookup_capacity;
         if grow_lookup_buffer {
