@@ -6864,7 +6864,7 @@ impl GpuComputeBuffer {
 }
 
 /// Reusable WGSL compute pipeline. Shader contract:
-/// binding 0 is a read-write array<u32> storage buffer; binding 1 is a uniform
+/// binding 0 is a read-write `array<u32>` storage buffer; binding 1 is a uniform
 /// struct with value:u32 and len:u32, in that order. The shader must bounds-check
 /// global invocation IDs against len.
 pub struct GpuComputePipeline {
