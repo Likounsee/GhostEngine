@@ -6463,6 +6463,52 @@ impl GpuComputeBuffer {
         Ok(())
     }
 
+    /// Copies a range of u32 values from another GPU compute buffer without
+    /// reading either buffer back to the CPU or allocating a temporary buffer.
+    ///
+    /// Both buffers must belong to the supplied context. The source and
+    /// destination ranges are validated before a copy command is submitted.
+    /// A zero-length copy is accepted as a no-op.
+    pub fn copy_u32_from(
+        &self,
+        context: &GpuContext,
+        source: &Self,
+        source_element_offset: u32,
+        destination_element_offset: u32,
+        element_count: u32,
+    ) -> Result<(), GpuComputeError> {
+        if element_count == 0 {
+            return Ok(());
+        }
+        let source_end = source_element_offset
+            .checked_add(element_count)
+            .ok_or(GpuComputeError::InvalidBufferRange)?;
+        let destination_end = destination_element_offset
+            .checked_add(element_count)
+            .ok_or(GpuComputeError::InvalidBufferRange)?;
+        if source_end > source.element_count || destination_end > self.element_count {
+            return Err(GpuComputeError::InvalidBufferRange);
+        }
+
+        let byte_count = u64::from(element_count) * 4;
+        let source_offset = u64::from(source_element_offset) * 4;
+        let destination_offset = u64::from(destination_element_offset) * 4;
+        let mut encoder = context._device.create_command_encoder(
+            &wgpu::CommandEncoderDescriptor {
+                label: Some("GhostEngine compute buffer copy encoder"),
+            },
+        );
+        encoder.copy_buffer_to_buffer(
+            &source.buffer,
+            source_offset,
+            &self.buffer,
+            destination_offset,
+            byte_count,
+        );
+        context._queue.submit(Some(encoder.finish()));
+        Ok(())
+    }
+
     /// Reads the complete storage buffer into a new CPU vector.
     ///
     /// The GPU staging buffer is retained and reused by this object. This
@@ -7041,6 +7087,17 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         let input: Vec<u32> = (0..257).collect();
         let source = GpuComputeBuffer::from_u32(&context, &input).expect("create source buffer");
         let destination = GpuComputeBuffer::from_u32(&context, &[0; 257]).expect("create destination buffer");
+        let copied = GpuComputeBuffer::from_u32(&context, &[u32::MAX; 257]).expect("create copy destination");
+        copied.copy_u32_from(&context, &source, 10, 20, 32).expect("copy GPU-resident buffer range");
+        copied.copy_u32_from(&context, &source, 257, 257, 0).expect("zero-length copy is a no-op");
+        assert!(matches!(
+            copied.copy_u32_from(&context, &source, 250, 20, 32),
+            Err(GpuComputeError::InvalidBufferRange)
+        ));
+        assert_eq!(
+            &copied.read_u32(&context).expect("read copied range")[20..52],
+            &input[10..42]
+        );
         let mut parameters = [0_u8; 8];
         parameters[..4].copy_from_slice(&17_u32.to_le_bytes());
         parameters[4..].copy_from_slice(&257_u32.to_le_bytes());
