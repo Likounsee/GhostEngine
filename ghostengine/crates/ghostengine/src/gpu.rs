@@ -6634,18 +6634,67 @@ impl GpuComputeBuffer {
         context: &GpuContext,
         output: &mut Vec<u32>,
     ) -> Result<(), GpuComputeError> {
+        self.read_u32_range_into(context, 0, self.element_count, output)
+    }
+
+    /// Reads a validated range of storage-buffer elements into a new vector.
+    ///
+    /// Only the requested byte range is copied from the GPU buffer to the
+    /// retained staging allocation, reducing transfer volume for partial reads.
+    /// The operation synchronizes with the GPU and is intended for diagnostics
+    /// or explicit CPU hand-off, not latency-sensitive frame loops.
+    pub fn read_u32_range(
+        &self,
+        context: &GpuContext,
+        element_offset: u32,
+        element_count: u32,
+    ) -> Result<Vec<u32>, GpuComputeError> {
+        let mut output = Vec::with_capacity(element_count as usize);
+        self.read_u32_range_into(context, element_offset, element_count, &mut output)?;
+        Ok(output)
+    }
+
+    /// Reads a validated element range into caller-owned reusable CPU memory.
+    ///
+    /// The retained staging allocation is reused. A zero-length range clears
+    /// the output and performs no GPU submission. Both the context and range
+    /// are checked before any GPU work is encoded.
+    pub fn read_u32_range_into(
+        &self,
+        context: &GpuContext,
+        element_offset: u32,
+        element_count: u32,
+        output: &mut Vec<u32>,
+    ) -> Result<(), GpuComputeError> {
         if self.context_id != context.id {
             return Err(GpuComputeError::ContextMismatch);
         }
+        let end = element_offset
+            .checked_add(element_count)
+            .ok_or(GpuComputeError::InvalidBufferRange)?;
+        if end > self.element_count {
+            return Err(GpuComputeError::InvalidBufferRange);
+        }
+        output.clear();
+        if element_count == 0 {
+            return Ok(());
+        }
+        let byte_offset = u64::from(element_offset)
+            .checked_mul(4)
+            .ok_or(GpuComputeError::InvalidBufferRange)?;
+        let byte_size = u64::from(element_count)
+            .checked_mul(4)
+            .ok_or(GpuComputeError::InvalidBufferRange)?;
+
         let staging = self.readback_buffer.lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut encoder = context._device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("GhostEngine compute readback encoder"),
+            label: Some("GhostEngine compute range readback encoder"),
         });
-        encoder.copy_buffer_to_buffer(&self.buffer, 0, &staging, 0, self.byte_size);
+        encoder.copy_buffer_to_buffer(&self.buffer, byte_offset, &staging, 0, byte_size);
         context._queue.submit(Some(encoder.finish()));
 
-        let slice = staging.slice(..);
+        let slice = staging.slice(..byte_size);
         let (sender, receiver) = std::sync::mpsc::channel();
         slice.map_async(wgpu::MapMode::Read, move |result| { let _ = sender.send(result); });
         let _queue_state = context._device.poll(wgpu::Maintain::Wait);
@@ -6653,8 +6702,7 @@ impl GpuComputeBuffer {
             .map_err(|error| GpuComputeError::ReadbackFailed(error.to_string()))?;
 
         let mapped = slice.get_mapped_range();
-        output.clear();
-        output.reserve(self.element_count as usize);
+        output.reserve(element_count as usize);
         output.extend(mapped.chunks_exact(4).map(|bytes| {
             u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]])
         }));
@@ -7450,6 +7498,25 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             &copied.read_u32(&context).expect("read copied range")[20..52],
             &input[10..42]
         );
+        assert_eq!(
+            copied.read_u32_range(&context, 20, 32).expect("read only copied range"),
+            input[10..42]
+        );
+        let mut partial = vec![u32::MAX; 8];
+        copied.read_u32_range_into(&context, 20, 4, &mut partial)
+            .expect("reuse output for partial range readback");
+        assert_eq!(partial, input[10..14]);
+        assert!(matches!(
+            copied.read_u32_range(&context, 257, 1),
+            Err(GpuComputeError::InvalidBufferRange)
+        ));
+        assert!(matches!(
+            copied.read_u32_range(&context, u32::MAX, 2),
+            Err(GpuComputeError::InvalidBufferRange)
+        ));
+        copied.read_u32_range_into(&context, 257, 0, &mut partial)
+            .expect("empty range at end is valid");
+        assert!(partial.is_empty());
         let mut parameters = [0_u8; 8];
         parameters[..4].copy_from_slice(&17_u32.to_le_bytes());
         parameters[4..].copy_from_slice(&257_u32.to_le_bytes());
