@@ -4159,7 +4159,7 @@ mod tests {
 
         // Growing the target past the previous row-aligned allocation grows
         // the staging buffer once; subsequent reads at that size must reuse it.
-        target.resize(65, 3).expect("resize readback target");
+        target.resize(129, 3).expect("resize readback target");
         target
             .render_rects(&[], GpuColor::from(clear))
             .expect("clear resized readback target");
@@ -4168,8 +4168,8 @@ mod tests {
             .expect("read resized target into reusable storage");
         let grown_stats = target.readback_stats();
         assert_eq!(grown_stats.buffer_reallocations, 2);
-        assert!(grown_stats.buffer_capacity_bytes >= 512 * 3);
-        assert_eq!(reusable_pixels.len(), 65 * 3 * 4);
+        assert!(grown_stats.buffer_capacity_bytes >= 768 * 3);
+        assert_eq!(reusable_pixels.len(), 129 * 3 * 4);
         target
             .read_pixels_into(&mut reusable_pixels)
             .expect("repeat read after readback buffer growth");
