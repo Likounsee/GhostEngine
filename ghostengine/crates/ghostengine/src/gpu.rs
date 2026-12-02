@@ -6820,6 +6820,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         updated_input[11] = 1001;
         let expected: Vec<u32> = updated_input.iter().map(|value| value + 10).collect();
         assert_eq!(output, expected);
+    }
 
     #[test]
     fn compute_pipeline_supports_multiple_storage_buffers_and_custom_parameters() {
@@ -6872,7 +6873,6 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         let output = destination.read_u32(&context).expect("read destination buffer");
         let expected: Vec<u32> = input.iter().map(|value| value + 17).collect();
         assert_eq!(output, expected);
-    }
     }
 
 }
