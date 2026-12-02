@@ -11066,6 +11066,73 @@ mod tests {
 
     #[cfg(feature = "gpu-wgpu")]
     #[test]
+    fn gpu_text_fallback_run_after_clipped_affine_command_is_translated_once() {
+        use std::sync::Arc;
+
+        let font = Arc::new(
+            super::FontFace::from_bytes(include_bytes!(
+                "../tests/fixtures/NotoSansHebrew[wdth,wght].ttf"
+            ))
+            .expect("load Hebrew text fixture"),
+        );
+        let mut list = DisplayList::new();
+        list.push_clip(Rect::new(200, 200, 8, 8));
+        assert!(list.push_transform(Transform2D::rotation(0.2)));
+        list.draw_text(
+            Arc::clone(&font),
+            "hidden affine",
+            Point::new(200, 208),
+            18.0,
+            Color::WHITE,
+        );
+        list.pop_transform();
+        list.pop_clip();
+        list.draw_text(
+            font,
+            "visible",
+            Point::new(8, 40),
+            18.0,
+            Color::rgba(40, 110, 230, 190),
+        );
+
+        let mut rectangles = Vec::new();
+        let mut triangles = Vec::new();
+        let mut textures = Vec::new();
+        let mut gradients = Vec::new();
+        let mut batches = Vec::new();
+        let mut tessellation_scratch = crate::gpu_tessellation::TessellationScratch::default();
+        let mut antialias_scratch = super::GpuAntialiasScratch::default();
+        list.gpu_mixed_batches_into(
+            96,
+            64,
+            false,
+            &mut rectangles,
+            &mut triangles,
+            &mut textures,
+            &mut gradients,
+            &mut batches,
+            &mut tessellation_scratch,
+            &mut antialias_scratch,
+            &mut None,
+            &mut None,
+            &mut None,
+            &mut super::TextureDrawScratch::default(),
+            &mut super::StrokeScratch::default(),
+        )
+        .expect("translate affine fallback and visible shaped text");
+
+        assert_eq!(
+            textures.len(),
+            1,
+            "the visible fallback text run must be translated once",
+        );
+        assert!(rectangles.is_empty());
+        assert!(triangles.is_empty());
+        assert!(gradients.is_empty());
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
     fn retained_text_layer_clears_only_the_previous_glyph_bounds() {
         use std::sync::Arc;
 
