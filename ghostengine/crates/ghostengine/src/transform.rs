@@ -253,6 +253,30 @@ mod tests {
     }
 
     #[test]
+    fn inverse_round_trips_highly_anisotropic_but_invertible_scales() {
+        let transform = Transform2D::scale(1.0, 1.0e-6);
+        let inverse = transform
+            .inverse()
+            .expect("small non-zero axis scale must remain invertible");
+        let point = Vector::new(3.0, -4.0);
+        let restored = inverse.transform_point(transform.transform_point(point));
+
+        close(restored.x, point.x);
+        close(restored.y, point.y);
+    }
+
+    #[test]
+    fn inverse_rejects_subnormal_scales_with_unrepresentable_inverse() {
+        let transform = Transform2D::scale(1.0, f32::from_bits(1));
+        assert!(transform.is_finite());
+        assert!(transform.determinant() > 0.0);
+        assert!(
+            transform.inverse().is_none(),
+            "an inverse outside the finite f32 range must not be returned"
+        );
+    }
+
+    #[test]
     fn inverse_rejects_finite_inputs_that_overflow_the_result() {
         let transform = Transform2D::new(0.5, 0.0, 0.0, 0.5, f32::MAX, f32::MAX);
         assert!(transform.is_finite());
