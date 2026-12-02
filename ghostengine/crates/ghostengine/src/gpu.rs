@@ -95,6 +95,8 @@ pub struct GpuDeviceStatus {
     pub is_lost: bool,
     /// Driver/backend-provided reason when device loss has been reported.
     pub loss_reason: Option<String>,
+    /// Most recent WGPU error that was not captured by an explicit error scope.
+    pub last_uncaptured_error: Option<String>,
 }
 
 /// Initialized WGPU context owned by GhostEngine.
@@ -167,6 +169,15 @@ impl GpuContext {
                 status.loss_reason = Some(format!("{reason:?}: {message}"));
             }
         });
+        device.on_uncaptured_error(Arc::new({
+            let status = Arc::clone(&device_status);
+            move |error: wgpu::Error| {
+                let mut status = status
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                status.last_uncaptured_error = Some(error.to_string());
+            }
+        }));
 
         Ok(Self {
             id: NEXT_GPU_CONTEXT_ID.fetch_add(1, Ordering::Relaxed),
@@ -190,6 +201,18 @@ impl GpuContext {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
+    }
+
+    /// Takes the most recent uncaptured WGPU error, if one was reported.
+    ///
+    /// Reading this value clears it, allowing applications to report each
+    /// asynchronous backend error once without losing device-loss information.
+    pub fn take_uncaptured_error(&self) -> Option<String> {
+        self.device_status
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .last_uncaptured_error
+            .take()
     }
 
     /// Returns whether WGPU has reported device loss.
@@ -7149,7 +7172,15 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             state.loss_reason = Some("Unknown: simulated driver reset".to_owned());
         }
 
+        {
+            let mut state = status.lock().expect("lock status");
+            state.last_uncaptured_error = Some("validation: invalid bind group".to_owned());
+        }
         let snapshot = status.lock().expect("lock status").clone();
+        assert_eq!(
+            snapshot.last_uncaptured_error.as_deref(),
+            Some("validation: invalid bind group")
+        );
         assert!(snapshot.is_lost);
         assert_eq!(
             snapshot.loss_reason.as_deref(),
