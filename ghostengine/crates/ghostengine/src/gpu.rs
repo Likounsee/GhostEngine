@@ -7790,4 +7790,97 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         let expected: Vec<u32> = input.iter().map(|value| value + 17).collect();
         assert_eq!(output, expected);
     }
+
+    #[test]
+    fn solid_triangle_rendering_matches_cpu_pixel_coverage() {
+        let Some(context) = test_context() else {
+            return;
+        };
+
+        let width = 31;
+        let height = 23;
+        let clear = crate::Color::rgb(7, 11, 13);
+        let cases = [
+            (
+                [
+                    crate::Point::new(2, 2),
+                    crate::Point::new(18, 3),
+                    crate::Point::new(7, 17),
+                ],
+                crate::Color::rgb(231, 47, 31),
+            ),
+            (
+                [
+                    crate::Point::new(13, 7),
+                    crate::Point::new(30, 5),
+                    crate::Point::new(26, 21),
+                ],
+                crate::Color::rgb(23, 109, 227),
+            ),
+            (
+                [
+                    crate::Point::new(-4, 11),
+                    crate::Point::new(8, 20),
+                    crate::Point::new(3, 28),
+                ],
+                crate::Color::rgb(31, 197, 83),
+            ),
+            (
+                [
+                    crate::Point::new(21, 2),
+                    crate::Point::new(21, 2),
+                    crate::Point::new(28, 12),
+                ],
+                crate::Color::rgb(211, 191, 17),
+            ),
+        ];
+
+        let gpu_triangles: Vec<_> = cases
+            .iter()
+            .map(|(points, color)| {
+                GpuTriangle::new(
+                    points.map(|point| {
+                        crate::Vector::new(point.x as f32, point.y as f32)
+                    }),
+                    GpuColor::from(*color),
+                )
+            })
+            .collect();
+
+        let mut gpu_target = GpuOffscreenTarget::new_with_antialiasing(
+            &context,
+            width,
+            height,
+            GpuAntialiasingMode::CpuCoverage,
+        )
+        .expect("create triangle parity GPU target");
+        gpu_target
+            .render_triangles(&gpu_triangles, GpuColor::from(clear))
+            .expect("render triangle parity batch");
+        let gpu_pixels = gpu_target
+            .read_pixels()
+            .expect("read triangle parity GPU pixels");
+
+        let mut cpu_target =
+            crate::Framebuffer::new(width, height, clear).expect("create CPU reference");
+        for (points, color) in cases {
+            crate::rasterizer::fill_triangle(
+                &mut cpu_target,
+                points[0],
+                points[1],
+                points[2],
+                color,
+            );
+        }
+        let cpu_pixels: Vec<u8> = cpu_target
+            .pixels()
+            .iter()
+            .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
+            .collect();
+
+        assert_eq!(
+            gpu_pixels, cpu_pixels,
+            "solid GPU triangles must match CPU pixel-center coverage, including clipping and degenerate geometry"
+        );
+    }
 }
