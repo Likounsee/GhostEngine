@@ -4545,6 +4545,14 @@ mod tests {
                 ),
                 "sheared texture",
             ),
+            (
+                crate::Transform2D::around(center, crate::Transform2D::scale(-1.0, 1.0)),
+                "reflected texture",
+            ),
+            (
+                crate::Transform2D::around(center, crate::Transform2D::scale(1.35, 0.7)),
+                "non-uniformly scaled texture",
+            ),
         ];
 
         // Each clip intersects the transformed quads instead of merely
@@ -5017,6 +5025,14 @@ mod tests {
                     center,
                     crate::Transform2D::new(1.0, 0.22, -0.16, 1.0, 0.0, 0.0),
                 ),
+            ),
+            (
+                "reflected gradients",
+                crate::Transform2D::around(center, crate::Transform2D::scale(-1.0, 1.0)),
+            ),
+            (
+                "non-uniformly scaled gradients",
+                crate::Transform2D::around(center, crate::Transform2D::scale(1.25, 0.75)),
             ),
         ];
 
