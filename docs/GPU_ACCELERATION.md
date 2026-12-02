@@ -10,12 +10,12 @@ This document separates source-code implementation from runtime validation. The 
 |---|---:|---:|---:|
 | Backend foundation, adapter/device setup and off-screen target | 14% | 80% | 11.2 points |
 | Native GPU coverage of 2D commands and geometry | 23% | 67% | 15.41 points |
-| Resource reuse, staging and CPU/GPU transfer efficiency | 14% | 61% | 8.54 points |
+| Resource reuse, staging and CPU/GPU transfer efficiency | 14% | 64% | 8.96 points |
 | Presentation, resize lifecycle and device-loss recovery | 14% | 10% | 1.4 points |
 | Correctness tests, pixel parity and CI validation | 14% | 23% | 3.22 points |
 | Physical-device compatibility and repeatable benchmarks | 14% | 0% | 0.0 points |
 | General-purpose WGSL compute pipeline and buffer API | 7% | 70% | 4.9 points |
-| **Total** | **100%** |  | **44.67 points ≈ 45%** |
+| **Total** | **100%** |  | **45.09 points ≈ 45%** |
 
 The workstream scores are engineering judgements from the implementation inventory below. They are not percentages of functions or lines of code. The estimate should move only when code, automated test results or hardware evidence closes one of the listed gaps. In particular, no speedup is implied by the 45% figure.
 
