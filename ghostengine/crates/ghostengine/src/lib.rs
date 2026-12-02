@@ -196,6 +196,8 @@ pub use texture_atlas::{
     TextureAtlasBuilder, TextureAtlasError,
 };
 pub use texture_cache::{TextureCache, TextureCacheError, TextureCacheStats, TextureHandle};
+#[cfg(feature = "gpu-wgpu")]
+pub use gpu::{GpuComputeBuffer, GpuComputeError, GpuComputePipeline};
 pub use transform::Transform2D;
 pub use ui::{
     draw_button, draw_button_aa, draw_checkbox, draw_combo_box, draw_divider, draw_label,
