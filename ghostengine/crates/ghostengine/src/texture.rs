@@ -2,6 +2,8 @@
 
 use crate::{simd::blend_variable_opaque_quad, Color, Framebuffer, Rect, Transform2D};
 use core::sync::atomic::{AtomicU64, Ordering};
+#[cfg(feature = "gpu-wgpu")]
+use std::sync::Arc;
 
 static NEXT_TEXTURE_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -1200,6 +1202,16 @@ pub enum TextureDrawError {
     WorkerPanicked,
 }
 
+/// Reusable GPU glyph placement retained alongside texture composition storage.
+#[cfg(feature = "gpu-wgpu")]
+pub(crate) struct GpuAtlasGlyphPlacement {
+    pub(crate) glyph: Arc<crate::text::GlyphBitmap>,
+    pub(crate) left: i32,
+    pub(crate) top: i32,
+    pub(crate) visible: (u32, u32, u32, u32),
+    pub(crate) color: Color,
+}
+
 /// Reusable temporary storage for repeated texture draws.
 #[derive(Debug, Default)]
 pub struct TextureDrawScratch {
@@ -1209,6 +1221,8 @@ pub struct TextureDrawScratch {
     region_horizontal_cache: Vec<[f32; 4]>,
     #[cfg(feature = "gpu-wgpu")]
     gpu_atlas_pixels: Vec<Color>,
+    #[cfg(feature = "gpu-wgpu")]
+    gpu_atlas_placements: Vec<GpuAtlasGlyphPlacement>,
     cached_bilinear_key: Option<BilinearCacheKey>,
     cached_region_bilinear_key: Option<RegionBilinearCacheKey>,
 }
@@ -1241,6 +1255,11 @@ impl TextureDrawScratch {
                     self.gpu_atlas_pixels
                         .capacity()
                         .saturating_mul(core::mem::size_of::<Color>())
+                        .saturating_add(
+                            self.gpu_atlas_placements
+                                .capacity()
+                                .saturating_mul(core::mem::size_of::<GpuAtlasGlyphPlacement>()),
+                        )
                 }
                 #[cfg(not(feature = "gpu-wgpu"))]
                 {
@@ -1255,7 +1274,10 @@ impl TextureDrawScratch {
         self.horizontal_cache.clear();
         self.region_horizontal_cache.clear();
         #[cfg(feature = "gpu-wgpu")]
-        self.gpu_atlas_pixels.clear();
+        {
+            self.gpu_atlas_pixels.clear();
+            self.gpu_atlas_placements.clear();
+        }
         self.cached_bilinear_key = None;
         self.cached_region_bilinear_key = None;
     }
@@ -1267,13 +1289,22 @@ impl TextureDrawScratch {
         self.horizontal_cache.shrink_to_fit();
         self.region_horizontal_cache.shrink_to_fit();
         #[cfg(feature = "gpu-wgpu")]
-        self.gpu_atlas_pixels.shrink_to_fit();
+        {
+            self.gpu_atlas_pixels.shrink_to_fit();
+            self.gpu_atlas_placements.shrink_to_fit();
+        }
     }
 
     /// Returns reusable CPU pixel storage for GPU shaped-text atlas composition.
     #[cfg(feature = "gpu-wgpu")]
     pub(crate) fn gpu_atlas_pixels_mut(&mut self) -> &mut Vec<Color> {
         &mut self.gpu_atlas_pixels
+    }
+
+    /// Returns reusable glyph placement storage for GPU shaped-text composition.
+    #[cfg(feature = "gpu-wgpu")]
+    pub(crate) fn gpu_atlas_placements_mut(&mut self) -> &mut Vec<GpuAtlasGlyphPlacement> {
+        &mut self.gpu_atlas_placements
     }
 
     /// Releases scratch allocations when their logical footprint exceeds budget.
