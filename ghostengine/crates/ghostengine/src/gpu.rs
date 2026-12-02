@@ -6616,6 +6616,16 @@ impl GpuComputePipeline {
         storage_binding_count: u32,
         parameter_size: usize,
     ) -> Result<Self, GpuComputeError> {
+        let limit = context._device.limits().max_storage_buffers_per_shader_stage;
+        if storage_binding_count == 0 {
+            return Err(GpuComputeError::InvalidBindingLayout);
+        }
+        if storage_binding_count > limit {
+            return Err(GpuComputeError::TooManyStorageBindings {
+                requested: storage_binding_count,
+                limit,
+            });
+        }
         let storage_access = vec![GpuStorageAccess::ReadWrite; storage_binding_count as usize];
         Self::new_with_storage_access(
             context,
@@ -7074,6 +7084,21 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
                 &context, "empty storage access layout", shader, "main", &[], 8,
             )),
             Err(GpuComputeError::InvalidBindingLayout)
+        ));
+        let writable_shader = shader.replace(
+            "var<storage, read>",
+            "var<storage, read_write>",
+        );
+        assert!(matches!(
+            block_on(GpuComputePipeline::new_with_storage_access(
+                &context,
+                "read-only layout mismatch",
+                &writable_shader,
+                "main",
+                &[GpuStorageAccess::ReadOnly, GpuStorageAccess::ReadWrite],
+                8,
+            )),
+            Err(GpuComputeError::ShaderValidation(_))
         ));
         let pipeline = block_on(GpuComputePipeline::new_with_storage_access(
             &context,
