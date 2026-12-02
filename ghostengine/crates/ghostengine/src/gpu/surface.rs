@@ -35,17 +35,32 @@ pub enum GpuPresentError {
 impl fmt::Display for GpuPresentError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::InvalidDimensions { width, height } => {
-                write!(formatter, "GPU surface dimensions must be non-zero and supported (got {width}x{height})")
+            Self::InvalidDimensions { width, height } => write!(
+                formatter,
+                "GPU surface dimensions must be non-zero and supported (got {width}x{height})"
+            ),
+            Self::UnsupportedSurface => {
+                formatter.write_str("the selected GPU adapter cannot present to this window")
             }
-            Self::UnsupportedSurface => formatter.write_str("the selected GPU adapter cannot present to this window"),
-            Self::NoPresentModes => formatter.write_str("the native surface exposes no presentation modes"),
+            Self::NoPresentModes => {
+                formatter.write_str("the native surface exposes no presentation modes")
+            }
             Self::NoAlphaModes => formatter.write_str("the native surface exposes no alpha modes"),
-            Self::SurfaceCreation(reason) => write!(formatter, "could not create the native GPU surface: {reason}"),
-            Self::SurfaceAcquisition(reason) => write!(formatter, "could not acquire a native GPU frame: {reason}"),
-            Self::OutOfMemory => formatter.write_str("the GPU ran out of memory while presenting a frame"),
-            Self::DeviceLost => formatter.write_str("the GPU device was lost; recreate the GPU context and its resources"),
-            Self::ContextMismatch => formatter.write_str("the off-screen target belongs to a different GPU context"),
+            Self::SurfaceCreation(reason) => {
+                write!(formatter, "could not create the native GPU surface: {reason}")
+            }
+            Self::SurfaceAcquisition(reason) => {
+                write!(formatter, "could not acquire a native GPU frame: {reason}")
+            }
+            Self::OutOfMemory => {
+                formatter.write_str("the GPU ran out of memory while presenting a frame")
+            }
+            Self::DeviceLost => {
+                formatter.write_str("the GPU device was lost; recreate the GPU context and its resources")
+            }
+            Self::ContextMismatch => {
+                formatter.write_str("the off-screen target belongs to a different GPU context")
+            }
         }
     }
 }
@@ -281,8 +296,12 @@ impl<'context, 'window> GpuSurfaceTarget<'context, 'window> {
                     Err(wgpu::SurfaceError::Timeout)
                     | Err(wgpu::SurfaceError::Outdated)
                     | Err(wgpu::SurfaceError::Lost) => return Ok(GpuPresentStatus::Skipped),
-                    Err(wgpu::SurfaceError::OutOfMemory) => return Err(GpuPresentError::OutOfMemory),
-                    Err(error) => return Err(GpuPresentError::SurfaceAcquisition(format!("{error:?}"))),
+                    Err(wgpu::SurfaceError::OutOfMemory) => {
+                        return Err(GpuPresentError::OutOfMemory);
+                    }
+                    Err(error) => {
+                        return Err(GpuPresentError::SurfaceAcquisition(format!("{error:?}")));
+                    }
                 }
             }
             Err(wgpu::SurfaceError::Lost) => {
