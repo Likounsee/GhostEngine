@@ -3754,7 +3754,7 @@ impl GpuOffscreenTarget<'static> {
             });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         let multisample_attachment =
-            create_multisample_attachment(self.context, width, height, self.sample_count);
+            create_multisample_attachment(&self.context, width, height, self.sample_count);
         let (multisample_texture, multisample_view) = match multisample_attachment {
             Some((texture, view)) => (Some(texture), Some(view)),
             None => (None, None),
