@@ -6416,16 +6416,26 @@ impl GpuComputeBuffer {
     pub const fn byte_size(&self) -> u64 { self.byte_size }
 
     /// Updates an existing buffer range without reallocating the GPU resource.
+    /// Use the same GpuContext that created this buffer.
     ///
     /// Queue writes are ordered before later compute submissions on the same
     /// queue. Empty updates are accepted as no-ops.
     pub fn write_u32(&self, context: &GpuContext, element_offset: u32, values: &[u32]) -> Result<(), GpuComputeError> {
-        if values.is_empty() { return Ok(()); }
-        let end = element_offset.checked_add(values.len() as u32).ok_or(GpuComputeError::InvalidBufferRange)?;
-        if end > self.element_count || values.len() > u32::MAX as usize {
+        if values.is_empty() {
+            return Ok(());
+        }
+        let value_count = u32::try_from(values.len()).map_err(|_| GpuComputeError::InvalidBufferRange)?;
+        let end = element_offset
+            .checked_add(value_count)
+            .ok_or(GpuComputeError::InvalidBufferRange)?;
+        if end > self.element_count {
             return Err(GpuComputeError::InvalidBufferRange);
         }
-        let mut bytes = Vec::with_capacity(values.len() * 4);
+        let byte_len = values.len().checked_mul(4).ok_or(GpuComputeError::BufferTooLarge {
+            requested_bytes: u64::MAX,
+            limit_bytes: self.byte_size,
+        })?;
+        let mut bytes = Vec::with_capacity(byte_len);
         for value in values {
             bytes.extend_from_slice(&value.to_le_bytes());
         }
@@ -6434,6 +6444,7 @@ impl GpuComputeBuffer {
     }
 
     /// Reads the complete storage buffer into caller-owned CPU memory.
+    /// Use the same GpuContext that created this buffer.
     /// This submits a copy and waits for mapping; do not call it in a real-time frame loop.
     pub fn read_u32(&self, context: &GpuContext) -> Result<Vec<u32>, GpuComputeError> {
         let staging = context._device.create_buffer(&wgpu::BufferDescriptor {
@@ -6513,7 +6524,8 @@ impl GpuComputePipeline {
         Ok(Self { pipeline, bind_group_layout })
     }
 
-    /// Submits compute work without a CPU readback. value is passed as the first
+    /// Submits compute work without a CPU readback. Use the same GpuContext
+    /// used to create this pipeline and buffer. value is passed as the first
     /// uniform word; the second word is the storage buffer's element count.
     pub fn dispatch(&self, context: &GpuContext, buffer: &GpuComputeBuffer, value: u32, workgroups: [u32; 3]) -> Result<(), GpuComputeError> {
         let max_groups = context._device.limits().max_compute_workgroups_per_dimension;
