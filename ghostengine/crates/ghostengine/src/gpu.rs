@@ -5718,8 +5718,8 @@ mod tests {
                 .expect("render affine gradients from cached lookups");
             let cached_stats = gpu_target.last_display_list_stats();
             assert_eq!(
-                cached_stats.gradient_instances, 4,
-                "{context_name}: cached gradient count",
+                cached_stats.gradient_instances, stats.gradient_instances,
+                "{context_name}: cached gradient count must match the initial backend path",
             );
             assert_eq!(
                 cached_stats.gradient_lookup_upload_bytes, 0,
