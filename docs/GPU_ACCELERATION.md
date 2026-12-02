@@ -14,10 +14,10 @@ This document separates source-code implementation from runtime validation. The 
 | Presentation, resize lifecycle and device-loss recovery | 14% | 10% | 1.4 points |
 | Correctness tests, pixel parity and CI validation | 14% | 26% | 3.64 points |
 | Physical-device compatibility and repeatable benchmarks | 14% | 0% | 0.0 points |
-| General-purpose WGSL compute pipeline and buffer API | 7% | 95% | 6.65 points |
-| **Total** | **100%** |  | **47.54 points ≈ 48%** |
+| General-purpose WGSL compute pipeline and buffer API | 7% | 97% | 6.79 points |
+| **Total** | **100%** |  | **47.68 points ≈ 48%** |
 
-The workstream scores are engineering judgements from the implementation inventory below. They are not percentages of functions or lines of code. The estimate should move only when code, automated test results or hardware evidence closes one of the listed gaps. In particular, no speedup is implied by the 48% figure.
+The compute workstream is now estimated at 97% after adding explicit per-binding read-only/read-write storage access and a positive/negative validation test. The overall release estimate remains 48% because presentation, device recovery, broader pixel parity, CI and physical-device validation dominate the remaining work. The workstream scores are engineering judgements from the implementation inventory below. They are not percentages of functions or lines of code. The estimate should move only when code, automated test results or hardware evidence closes one of the listed gaps. In particular, no speedup is implied by the 48% figure.
 
 ### Compute buffer readback and dispatch
 
