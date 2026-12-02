@@ -2035,31 +2035,6 @@ struct VertexOutput {
             width,
             height,
         })
-impl GpuOffscreenTarget<'static> {
-    /// Creates an off-screen target that owns a shared WGPU context handle.
-    ///
-    /// This is intended for event-loop integrations that initialize the GPU
-    /// after a native window is created and must keep the target independently
-    /// owned by the event-loop application state.
-    pub fn new_owned(
-        context: GpuContext,
-        width: u32,
-        height: u32,
-    ) -> Result<Self, GpuRenderError> {
-        Self::new_with_context(context, width, height, GpuAntialiasingMode::Multisample)
-    }
-
-    /// Owned-context variant with an explicit target-wide antialiasing policy.
-    pub fn new_owned_with_antialiasing(
-        context: GpuContext,
-        width: u32,
-        height: u32,
-        antialiasing: GpuAntialiasingMode,
-    ) -> Result<Self, GpuRenderError> {
-        Self::new_with_context(context, width, height, antialiasing)
-    }
-}
-
     }
 
     /// Returns statistics from the most recently completed display-list submission.
@@ -4108,6 +4083,31 @@ impl GpuOffscreenTarget<'static> {
         }
         self.context._queue.submit(Some(encoder.finish()));
         Ok(())
+    }
+}
+
+impl GpuOffscreenTarget<'static> {
+    /// Creates an off-screen target that owns a shared WGPU context handle.
+    ///
+    /// This is intended for event-loop integrations that initialize the GPU
+    /// after a native window is created and must keep the target independently
+    /// owned by the event-loop application state.
+    pub fn new_owned(
+        context: GpuContext,
+        width: u32,
+        height: u32,
+    ) -> Result<Self, GpuRenderError> {
+        Self::new_with_context(context, width, height, GpuAntialiasingMode::Multisample)
+    }
+
+    /// Owned-context variant with an explicit target-wide antialiasing policy.
+    pub fn new_owned_with_antialiasing(
+        context: GpuContext,
+        width: u32,
+        height: u32,
+        antialiasing: GpuAntialiasingMode,
+    ) -> Result<Self, GpuRenderError> {
+        Self::new_with_context(context, width, height, antialiasing)
     }
 }
 
