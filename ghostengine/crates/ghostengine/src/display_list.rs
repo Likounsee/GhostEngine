@@ -5352,15 +5352,8 @@ fn gpu_append_shaped_text_run(
     retained_text_texture: &mut Option<Arc<Texture>>,
     texture_scratch: &mut TextureDrawScratch,
 ) -> Result<bool, crate::gpu::GpuRenderError> {
-    struct Placement {
-        glyph: Arc<crate::GlyphBitmap>,
-        left: i32,
-        top: i32,
-        visible: (u32, u32, u32, u32),
-        color: Color,
-    }
-
-    let mut placements = Vec::new();
+    let placements = texture_scratch.gpu_atlas_placements_mut();
+    placements.clear();
     let mut bounds = None::<(u32, u32, u32, u32)>;
 
     for command in commands {
@@ -5456,7 +5449,7 @@ fn gpu_append_shaped_text_run(
                                 .saturating_mul(core::mem::size_of::<Placement>()),
                         }
                     })?;
-                    placements.push(Placement {
+                    placements.push(crate::texture::GpuAtlasGlyphPlacement {
                         glyph,
                         left: glyph_left,
                         top: glyph_top,
