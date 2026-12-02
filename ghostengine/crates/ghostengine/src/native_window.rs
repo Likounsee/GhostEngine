@@ -445,7 +445,7 @@ where
             return;
         }
         self.input.process_window_event(&event);
-        if is_f11_press(&event) {
+        if is_fullscreen_toggle(&event) {
             if let Some(window) = &self.window {
                 if self.fullscreen {
                     window.set_fullscreen(None);
@@ -580,13 +580,17 @@ where
 }
 
 /// Detects a non-repeating physical F11 press for the native fullscreen shortcut.
-fn is_f11_press(event: &WindowEvent) -> bool {
+fn is_f11_press(state: ElementState, repeat: bool, physical_key: PhysicalKey) -> bool {
+    state == ElementState::Pressed
+        && !repeat
+        && matches!(physical_key, PhysicalKey::Code(KeyCode::F11))
+}
+
+fn is_fullscreen_toggle(event: &WindowEvent) -> bool {
     matches!(
         event,
         WindowEvent::KeyboardInput { event, .. }
-            if event.state == ElementState::Pressed
-                && !event.repeat
-                && matches!(event.physical_key, PhysicalKey::Code(KeyCode::F11))
+            if is_f11_press(event.state, event.repeat, event.physical_key)
     )
 }
 
@@ -723,19 +727,26 @@ mod tests {
 
     #[test]
     fn f11_toggles_only_on_a_non_repeating_physical_key_press() {
-        assert!(super::is_f11_press(&WindowEvent::KeyboardInput {
-            device_id: unsafe { std::mem::zeroed() },
-            event: winit::event::KeyEvent {
-                physical_key: PhysicalKey::Code(KeyCode::F11),
-                logical_key: winit::keyboard::Key::Named(winit::keyboard::NamedKey::F11),
-                text: None,
-                location: winit::keyboard::KeyLocation::Standard,
-                state: ElementState::Pressed,
-                repeat: false,
-                ..unsafe { std::mem::zeroed() }
-            },
-            is_synthetic: false,
-        }));
+        assert!(is_f11_press(
+            ElementState::Pressed,
+            false,
+            PhysicalKey::Code(KeyCode::F11)
+        ));
+        assert!(!is_f11_press(
+            ElementState::Pressed,
+            true,
+            PhysicalKey::Code(KeyCode::F11)
+        ));
+        assert!(!is_f11_press(
+            ElementState::Released,
+            false,
+            PhysicalKey::Code(KeyCode::F11)
+        ));
+        assert!(!is_f11_press(
+            ElementState::Pressed,
+            false,
+            PhysicalKey::Code(KeyCode::F10)
+        ));
     }
 
     #[test]
