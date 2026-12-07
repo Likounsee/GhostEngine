@@ -123,7 +123,11 @@ Adapter-backed tests currently cover:
 11. every native sample count advertised by the active adapter (4x and/or 2x) creates a real
     multisample attachment, target selection matches the adapter's highest supported count,
     and CPU-coverage mode remains single-sample;
-12. a controlled `Device::destroy()` event reaches the registered WGPU device-lost callback,
+12. the complete display-list renderer is exercised at each adapter-supported native count
+    (4x and/or 2x) through a test-only sample-count override, with hard-edge pixels,
+    untouched clear pixels and per-coverage execution counters checked; the same test runs
+    the CPU-coverage fallback at 1x;
+13. a controlled `Device::destroy()` event reaches the registered WGPU device-lost callback,
     rejects full and regional readback, rendering and resize with `GpuRenderError::DeviceLost`,
     leaves caller-owned readback storage and target dimensions unchanged, and permits target
     recreation on a replacement context while restoring cached CPU texture assets and
@@ -133,9 +137,6 @@ Still required before completion:
 
 - broader pixel-reference comparisons for translucent hard/AA/hard and overlapping
   native-MSAA runs, especially edge pixels where CPU supersampling and GPU MSAA differ;
-- explicit forced end-to-end rendering coverage for 4x, 2x and 1x sample counts (the new
-  adapter-backed test creates every supported attachment and verifies selection, but does not
-  force the full renderer through each sample count independently);
 - physical device-loss scenarios such as driver resets, TDRs, GPU removal and recovery
   on representative hardware; the automated `Device::destroy()` test validates WGPU's
   callback and GhostEngine's recovery path but is not a substitute for those events;
