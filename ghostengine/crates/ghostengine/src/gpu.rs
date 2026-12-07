@@ -4411,9 +4411,18 @@ mod tests {
         let cached_bytes = original.cached_texture_bytes();
         let cache_budget = original.texture_cache_budget_bytes();
 
+        // Request a second independent WGPU context so this regression
+        // exercises resource re-upload onto a replacement device, not merely
+        // target reconstruction on the original device.
+        let replacement_context =
+            match pollster::block_on(GpuContext::request(GpuRequestOptions::default())) {
+                Ok(context) => context,
+                Err(GpuInitError::AdapterUnavailable(_)) => return,
+                Err(error) => panic!("replacement GPU context could not initialize: {error}"),
+            };
         let mut replacement = original
-            .recreate_owned(context.clone())
-            .expect("recreate target and restore resident textures");
+            .recreate_owned(replacement_context)
+            .expect("recreate target and restore resident textures on a new context");
         assert!(!replacement.is_device_lost());
         assert_eq!(replacement.width, 8);
         assert_eq!(replacement.height, 6);
