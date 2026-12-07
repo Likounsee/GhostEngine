@@ -4200,6 +4200,88 @@ mod tests {
     }
 
     #[test]
+    fn translucent_rectangle_compositing_matches_cpu_framebuffer() {
+        let context = match block_on(GpuContext::request(GpuRequestOptions::default())) {
+            Ok(context) => context,
+            Err(GpuInitError::AdapterUnavailable(_)) => {
+                let fallback = GpuRequestOptions {
+                    force_fallback_adapter: true,
+                    ..GpuRequestOptions::default()
+                };
+                match block_on(GpuContext::request(fallback)) {
+                    Ok(context) => context,
+                    Err(GpuInitError::AdapterUnavailable(_)) => return,
+                    Err(error) => panic!("fallback GPU adapter could not initialize: {error}"),
+                }
+            }
+            Err(error) => panic!("GPU adapter could not initialize: {error}"),
+        };
+
+        let width = 13;
+        let height = 9;
+        let clear = crate::Color::TRANSPARENT;
+        let rectangles = [
+            (
+                crate::Rect::new(1, 1, 9, 6),
+                crate::Color::rgba(220, 35, 70, 128),
+            ),
+            (
+                crate::Rect::new(4, 2, 8, 6),
+                crate::Color::rgba(25, 180, 95, 160),
+            ),
+            (
+                crate::Rect::new(6, 0, 4, 8),
+                crate::Color::rgba(45, 80, 230, 72),
+            ),
+        ];
+        let gpu_rectangles: Vec<_> = rectangles
+            .iter()
+            .map(|(rect, color)| {
+                GpuRectInstance::new(
+                    GpuRect::new(
+                        rect.x as f32,
+                        rect.y as f32,
+                        rect.width as f32,
+                        rect.height as f32,
+                    ),
+                    GpuColor::from(*color),
+                )
+            })
+            .collect();
+
+        let mut gpu_target = GpuOffscreenTarget::new_with_antialiasing(
+            &context,
+            width,
+            height,
+            GpuAntialiasingMode::CpuCoverage,
+        )
+        .expect("create translucent compositing GPU target");
+        gpu_target
+            .render_rects(&gpu_rectangles, GpuColor::from(clear))
+            .expect("render overlapping translucent GPU rectangles");
+        let gpu_pixels = gpu_target
+            .read_pixels()
+            .expect("read translucent GPU rectangle pixels");
+
+        let mut cpu_target = crate::Framebuffer::new(width, height, clear)
+            .expect("create translucent compositing CPU reference");
+        for (rect, color) in rectangles {
+            cpu_target.fill_rect(rect, color);
+        }
+        let cpu_pixels: Vec<u8> = cpu_target
+            .pixels()
+            .iter()
+            .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
+            .collect();
+
+        assert_bilinear_rgba_matches_cpu(
+            &gpu_pixels,
+            &cpu_pixels,
+            "overlapping translucent rectangles",
+        );
+    }
+
+    #[test]
     fn nearest_texture_uv_edges_match_cpu_pixel_center_mapping() {
         for (source_start, source_extent, destination_extent) in
             [(3.0, 2.0, 5.0), (2.0, 7.0, 3.0), (1.0, 1.0, 4.0)]
