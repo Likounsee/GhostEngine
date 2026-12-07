@@ -69,10 +69,8 @@ The implementation needs:
 - sample-count-N pipelines for native AA draws, created only for sample counts supported
   by the target format (currently 4x, 2x, or 1x);
 - a reusable multisample render attachment;
-- a reusable single-sample resolve/layer texture with render-attachment and texture-binding
-  usage;
-- a composite pipeline and bind group that sample the resolved layer and blend it over the
-  authoritative target;
+- a reusable single-sample snapshot texture and seed pipeline that initialize every MSAA
+  sample from the authoritative target before each native-AA run;
 - resize/device-recreation handling for both scratch resources and their bind groups.
 
 The existing texture, gradient lookup and vertex resources should remain shared. Run
@@ -93,7 +91,7 @@ behavior on every error path.
 
 ## Required regression coverage
 
-Before enabling the new mode, add adapter-backed tests for:
+Before considering the implementation complete, add adapter-backed tests for:
 
 1. hard-edge geometry before and after a GPU-MSAA run remains pixel-center crisp;
 2. CPU-coverage geometry is not multisampled a second time;
@@ -111,7 +109,7 @@ that this feature is implemented.
 
 ## Rollout
 
-Keep the public default on the current target-wide mode until the per-command path passes
-the full GPU CI matrix and parity suite. Expose a distinct opt-in mode only after the
-translation metadata, render-pass segmentation, compositing and fallback behavior are
-complete. Do not silently change the semantics of the existing `Multisample` mode.
+Keep the public default unchanged until the per-command path passes the full GPU CI matrix
+and parity suite. The current implementation changes the execution of the existing
+`Multisample` mode to honor translated per-run coverage semantics; verify compatibility and
+render-output parity before considering this behavior complete.
