@@ -197,13 +197,11 @@ where
         // against the current window size rather than presenting an old-sized
         // off-screen image into the replacement swapchain.
         if size.width != 0 && size.height != 0 {
-            offscreen
-                .resize(width, height)
-                .map_err(|error| {
-                    NativeWindowError::Backend(format!(
-                        "could not resize restored GPU render target: {error}"
-                    ))
-                })?;
+            offscreen.resize(width, height).map_err(|error| {
+                NativeWindowError::Backend(format!(
+                    "could not resize restored GPU render target: {error}"
+                ))
+            })?;
         }
         let mut surface = GpuSurfaceTarget::new_owned(context, window.clone(), width, height)
             .map_err(|error| {
