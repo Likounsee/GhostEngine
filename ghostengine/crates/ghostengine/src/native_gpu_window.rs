@@ -18,7 +18,7 @@ use winit::{
     dpi::PhysicalSize,
     event::WindowEvent,
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop},
-    window::{Window, WindowAttributes, WindowId},
+    window::{Fullscreen, Window, WindowAttributes, WindowId},
 };
 
 impl NativeWindowSurface {
@@ -248,6 +248,19 @@ where
             HostRunControl::Wait => {
                 self.redraw_deadline = None;
                 event_loop.set_control_flow(ControlFlow::Wait);
+            }
+            HostRunControl::ToggleFullscreen => {
+                self.redraw_deadline = None;
+                event_loop.set_control_flow(ControlFlow::Wait);
+                if let Some(window) = &self.window {
+                    let fullscreen = if window.fullscreen().is_some() {
+                        None
+                    } else {
+                        Some(Fullscreen::Borderless(None))
+                    };
+                    window.set_fullscreen(fullscreen);
+                    window.request_redraw();
+                }
             }
             HostRunControl::Exit => unreachable!("exit is handled before scheduling"),
         }
