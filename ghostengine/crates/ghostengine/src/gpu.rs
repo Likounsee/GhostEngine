@@ -5278,7 +5278,8 @@ mod tests {
             "CPU preparation/encoding timing must be populated",
         );
         assert!(
-            frame_stats.cpu_resource_prepare_upload_time_ns
+            frame_stats
+                .cpu_resource_prepare_upload_time_ns
                 .saturating_add(frame_stats.cpu_encode_submit_time_ns)
                 <= frame_stats.cpu_prepare_encode_submit_time_ns,
             "the measured sub-phases must fit within the combined CPU frame timing",
