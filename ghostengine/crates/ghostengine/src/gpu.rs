@@ -448,6 +448,9 @@ impl GpuRectInstance {
 /// Cached immutable GPU copy of a GhostEngine texture.
 struct GpuTextureResource {
     byte_size: u64,
+    // Keep the immutable CPU asset so a replacement device can rebuild this
+    // cache entry after device loss. The GPU handles themselves are disposable.
+    source: Arc<crate::Texture>,
     _texture: wgpu::Texture,
     _view: wgpu::TextureView,
     nearest_bind_group: wgpu::BindGroup,
@@ -1314,6 +1317,38 @@ pub struct GpuOffscreenTarget<'a> {
 }
 
 impl<'a> GpuOffscreenTarget<'a> {
+    /// Rebuilds this target and its resident texture cache on a replacement
+    /// context.
+    ///
+    /// The off-screen pixels are intentionally cleared: render-target contents
+    /// are transient GPU state and are not retained as a recovery source.
+    /// Immutable textures currently resident in the cache are retained as CPU
+    /// assets and uploaded again. Entries evicted before device loss are not
+    /// part of the cache and will be uploaded normally when next drawn.
+    ///
+    /// This method may be called even when the original context is lost.
+    pub fn recreate<'b>(
+        &self,
+        context: &'b GpuContext,
+    ) -> Result<GpuOffscreenTarget<'b>, GpuRenderError> {
+        let retained_textures: Vec<Arc<crate::Texture>> = self
+            .texture_cache
+            .values()
+            .map(|resource| Arc::clone(&resource.source))
+            .collect();
+        let mut replacement = GpuOffscreenTarget::new_with_antialiasing(
+            context,
+            self.width,
+            self.height,
+            self.antialiasing_mode,
+        )?;
+        replacement.set_texture_cache_budget_bytes(self.texture_cache_budget_bytes);
+        for texture in &retained_textures {
+            replacement.ensure_texture_cached(texture)?;
+        }
+        Ok(replacement)
+    }
+
     fn ensure_device_available(&self) -> Result<(), GpuRenderError> {
         self.context
             .device_loss_reason()
@@ -3108,6 +3143,7 @@ struct VertexOutput {
                 texture_id,
                 GpuTextureResource {
                     byte_size,
+                    source: Arc::new(texture.clone()),
                     _texture: gpu_texture,
                     _view: view,
                     nearest_bind_group,
