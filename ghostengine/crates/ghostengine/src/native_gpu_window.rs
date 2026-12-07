@@ -174,8 +174,7 @@ where
         const MAX_RECOVERY_ATTEMPTS: u8 = 3;
         if self.recovery_attempts >= MAX_RECOVERY_ATTEMPTS {
             return Err(NativeWindowError::Backend(
-                "GPU device recovery failed repeatedly; refusing an endless recreation loop"
-                    .into(),
+                "GPU device recovery failed repeatedly; refusing an endless recreation loop".into(),
             ));
         }
         self.recovery_attempts += 1;
@@ -183,31 +182,23 @@ where
         let size = window.inner_size();
         let width = size.width.max(1);
         let height = size.height.max(1);
-        let context = pollster::block_on(GpuContext::request_for_window(
-            self.gpu_options,
-            &window,
-        ))
-        .map_err(|error| {
-            NativeWindowError::Backend(format!("could not recreate GPU context: {error}"))
-        })?;
+        let context = pollster::block_on(GpuContext::request_for_window(self.gpu_options, &window))
+            .map_err(|error| {
+                NativeWindowError::Backend(format!("could not recreate GPU context: {error}"))
+            })?;
 
         let previous = self.offscreen.as_ref().ok_or_else(|| {
             NativeWindowError::Backend("GPU render target is unavailable during recovery".into())
         })?;
-        let offscreen = previous
-            .recreate_owned(context.clone())
-            .map_err(|error| {
-                NativeWindowError::Backend(format!("could not restore GPU render resources: {error}"))
-            })?;
-        let mut surface = GpuSurfaceTarget::new_owned(
-            context,
-            window.clone(),
-            width,
-            height,
-        )
-        .map_err(|error| {
-            NativeWindowError::Backend(format!("could not recreate GPU presentation surface: {error}"))
+        let offscreen = previous.recreate_owned(context.clone()).map_err(|error| {
+            NativeWindowError::Backend(format!("could not restore GPU render resources: {error}"))
         })?;
+        let mut surface = GpuSurfaceTarget::new_owned(context, window.clone(), width, height)
+            .map_err(|error| {
+                NativeWindowError::Backend(format!(
+                    "could not recreate GPU presentation surface: {error}"
+                ))
+            })?;
         if size.width == 0 || size.height == 0 {
             surface
                 .resize(size.width, size.height)
