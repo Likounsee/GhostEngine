@@ -1491,19 +1491,19 @@ impl<'a> GpuOffscreenTarget<'a> {
             .map_or(Ok(()), |reason| Err(GpuRenderError::DeviceLost(reason)))
     }
 
-    /// Creates an off-screen target using the default target-wide MSAA mode.
+    /// Creates an off-screen target using the default per-command antialiasing policy.
     ///
-    /// Use the explicit antialiasing constructor with CpuCoverage when commands
-    /// that did not request antialiasing must retain hard edges.
+    /// Antialiased geometry uses native MSAA when supported; commands whose
+    /// coverage is already generated on the CPU retain that representation.
     pub fn new(context: &'a GpuContext, width: u32, height: u32) -> Result<Self, GpuRenderError> {
         Self::new_with_antialiasing(context, width, height, GpuAntialiasingMode::Multisample)
     }
 
     /// Creates an off-screen target with an explicit antialiasing policy.
     ///
-    /// Multisample applies MSAA to the whole target and therefore also affects
-    /// commands that did not request antialiasing. CpuCoverage disables MSAA;
-    /// antialiased path/stroke commands use GhostEngine's CPU coverage fallback.
+    /// Multisample executes eligible antialiased geometry in ordered native-MSAA
+    /// runs while preserving hard-edge and CPU-coverage runs. CpuCoverage keeps
+    /// all rendering single-sample and uses GhostEngine's CPU coverage fallback.
     #[rustfmt::skip]
     pub fn new_with_antialiasing(
         context: &'a GpuContext,
@@ -9273,7 +9273,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             assert_eq!(target.antialiasing_sample_count(), sample_count);
 
             let mut list = crate::DisplayList::new();
-            list.clear(crate::Color::rgb(11, 17, 23));
+            list.clear_color(crate::Color::rgb(11, 17, 23));
             list.fill_rect(
                 crate::Rect::new(2, 2, 10, 8),
                 crate::Color::rgb(220, 40, 30),
