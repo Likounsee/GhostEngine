@@ -915,6 +915,29 @@ fn display_list_draw_call_count(
     draw_calls
 }
 
+fn gpu_batch_coverage(batch: &GpuDisplayListBatch) -> GpuBatchCoverage {
+    match batch {
+        GpuDisplayListBatch::Rectangles { coverage, .. }
+        | GpuDisplayListBatch::Triangles { coverage, .. }
+        | GpuDisplayListBatch::Textures { coverage, .. }
+        | GpuDisplayListBatch::Gradients { coverage, .. } => *coverage,
+    }
+}
+
+/// Splits the ordered batch stream into maximal contiguous coverage runs.
+///
+/// Primitive types remain interleaved inside each run, so a future encoder can
+/// open one render pass per coverage strategy without sorting or changing
+/// source-over compositing order. This is metadata only; the current encoder
+/// still submits the complete stream through its target-wide attachment.
+fn display_list_coverage_runs(
+    batches: &[GpuDisplayListBatch],
+) -> impl Iterator<Item = (GpuBatchCoverage, &[GpuDisplayListBatch])> {
+    batches
+        .chunk_by(|left, right| gpu_batch_coverage(left) == gpu_batch_coverage(right))
+        .map(|run| (gpu_batch_coverage(&run[0]), run))
+}
+
 fn display_list_coverage_batch_counts(batches: &[GpuDisplayListBatch]) -> (u64, u64, u64) {
     let mut hard_edge = 0_u64;
     let mut cpu_coverage = 0_u64;
@@ -9077,6 +9100,50 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             &cpu_pixels,
             "antialiased open stroke cap/join coverage",
         );
+    }
+
+    #[test]
+    fn display_list_coverage_runs_preserve_order_and_only_merge_adjacent_intents() {
+        use super::{display_list_coverage_runs, GpuBatchCoverage, GpuDisplayListBatch};
+
+        let batches = [
+            GpuDisplayListBatch::Rectangles {
+                start: 0,
+                count: 1,
+                coverage: GpuBatchCoverage::HardEdge,
+            },
+            GpuDisplayListBatch::Triangles {
+                start: 0,
+                count: 1,
+                coverage: GpuBatchCoverage::HardEdge,
+            },
+            GpuDisplayListBatch::Triangles {
+                start: 1,
+                count: 1,
+                coverage: GpuBatchCoverage::GpuMultisample,
+            },
+            GpuDisplayListBatch::Textures {
+                start: 0,
+                count: 1,
+                coverage: GpuBatchCoverage::CpuCoverage,
+            },
+            GpuDisplayListBatch::Gradients {
+                start: 0,
+                count: 1,
+                coverage: GpuBatchCoverage::HardEdge,
+            },
+        ];
+
+        let runs: Vec<_> = display_list_coverage_runs(&batches).collect();
+        assert_eq!(runs.len(), 4);
+        assert_eq!(runs[0].0, GpuBatchCoverage::HardEdge);
+        assert_eq!(runs[0].1, &batches[..2]);
+        assert_eq!(runs[1].0, GpuBatchCoverage::GpuMultisample);
+        assert_eq!(runs[1].1, &batches[2..3]);
+        assert_eq!(runs[2].0, GpuBatchCoverage::CpuCoverage);
+        assert_eq!(runs[2].1, &batches[3..4]);
+        assert_eq!(runs[3].0, GpuBatchCoverage::HardEdge);
+        assert_eq!(runs[3].1, &batches[4..]);
     }
 
     #[test]
