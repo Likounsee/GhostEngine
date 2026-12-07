@@ -9,6 +9,15 @@ use crate::{
 #[cfg(feature = "native-input")]
 use std::time::{Duration, Instant};
 
+/// A physical keyboard transition captured by a native window adapter.
+/// The key name is the debug identity of the platform-independent physical key
+/// (for example `KeyA`, `ArrowLeft`, or `Enter`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeyInputEvent {
+    pub physical_key: String,
+    pub pressed: bool,
+}
+
 /// Input sampled once per application frame.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct InputState {
@@ -39,6 +48,8 @@ pub struct InputState {
     pub text_events: Vec<TextInputEvent>,
     /// Printable key identities captured for configurable command shortcuts.
     pub shortcut_keys: Vec<char>,
+    /// Physical key-down and key-up transitions, including non-printable keys.
+    pub key_events: Vec<KeyInputEvent>,
     /// Legacy printable-key fallback for the minifb adapter (limited layout support).
     pub pressed_characters: Vec<char>,
     pub backspace_pressed: bool,
