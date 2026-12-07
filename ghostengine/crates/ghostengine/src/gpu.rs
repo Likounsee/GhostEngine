@@ -9220,7 +9220,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         // Compare interior pixels only: GPU MSAA and CPU supersampling may
         // legitimately differ at geometric edges, but must agree after full
         // coverage, including translucent texture/gradient composition.
-        for (x, y) in [(4_usize, 4_usize), (13, 13), (21, 15), (33, 5), (32, 24)] {
+        for (x, y) in [(4_usize, 4_usize), (13, 13), (21, 15), (33, 5), (28, 25)] {
             let offset = (y * width as usize + x) * 4;
             super::tests::assert_premultiplied_rgba_matches_cpu(
                 &gpu_pixels[offset..offset + 4],
