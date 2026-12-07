@@ -9342,14 +9342,50 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
                 &[11, 17, 23, 255],
                 "clear color changed outside geometry at {sample_count}x"
             );
-            for (x, y) in [(4, 4), (20, 10)] {
-                let offset = (y * 32 + x) * 4;
-                super::tests::assert_premultiplied_rgba_matches_cpu(
-                    pixel_at(x, y),
-                    &cpu_pixels[offset..offset + 4],
-                    &format!("forced {sample_count}x CPU/GPU interior pixel ({x}, {y})"),
+            fn distance_to_segment(
+                point: (f32, f32),
+                start: (f32, f32),
+                end: (f32, f32),
+            ) -> f32 {
+                let segment = (end.0 - start.0, end.1 - start.1);
+                let relative = (point.0 - start.0, point.1 - start.1);
+                let length_squared = segment.0 * segment.0 + segment.1 * segment.1;
+                let projection = ((relative.0 * segment.0 + relative.1 * segment.1)
+                    / length_squared)
+                    .clamp(0.0, 1.0);
+                let nearest = (
+                    start.0 + projection * segment.0,
+                    start.1 + projection * segment.1,
                 );
+                (point.0 - nearest.0).hypot(point.1 - nearest.1)
             }
+
+            let triangle = [(12.25, 3.5), (29.0, 5.25), (20.5, 21.0)];
+            let mut compared_pixels = 0_usize;
+            for y in 0..24_usize {
+                for x in 0..32_usize {
+                    let center = (x as f32 + 0.5, y as f32 + 0.5);
+                    let boundary_distance = distance_to_segment(center, triangle[0], triangle[1])
+                        .min(distance_to_segment(center, triangle[1], triangle[2]))
+                        .min(distance_to_segment(center, triangle[2], triangle[0]));
+                    if boundary_distance < 1.25 {
+                        continue;
+                    }
+                    let offset = (y * 32 + x) * 4;
+                    super::tests::assert_premultiplied_rgba_matches_cpu(
+                        pixel_at(x, y),
+                        &cpu_pixels[offset..offset + 4],
+                        &format!(
+                            "forced {sample_count}x CPU/GPU interior pixel ({x}, {y})"
+                        ),
+                    );
+                    compared_pixels += 1;
+                }
+            }
+            assert!(
+                compared_pixels > (32 * 24) / 2,
+                "CPU/GPU parity mask must cover most of the target at {sample_count}x; got {compared_pixels} pixels"
+            );
         }
     }
 
