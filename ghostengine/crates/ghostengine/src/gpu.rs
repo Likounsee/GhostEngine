@@ -502,13 +502,24 @@ struct GpuGradientLookupCacheEntry {
     offset_bytes: u64,
 }
 
+/// Coverage strategy selected by translation for one emitted command range.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum GpuBatchCoverage {
+    /// Pixel-center geometry; preserve crisp, non-antialiased edges.
+    HardEdge,
+    /// Fractional coverage is already encoded in CPU-generated pixels/alpha.
+    CpuCoverage,
+    /// Native geometry expects multisample rasterization for edge coverage.
+    GpuMultisample,
+}
+
 /// One ordered run in a translated display-list batch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum GpuDisplayListBatch {
-    Rectangles { start: usize, count: usize },
-    Triangles { start: usize, count: usize },
-    Textures { start: usize, count: usize },
-    Gradients { start: usize, count: usize },
+    Rectangles { start: usize, count: usize, coverage: GpuBatchCoverage },
+    Triangles { start: usize, count: usize, coverage: GpuBatchCoverage },
+    Textures { start: usize, count: usize, coverage: GpuBatchCoverage },
+    Gradients { start: usize, count: usize, coverage: GpuBatchCoverage },
 }
 
 /// Borrowed inputs for replaying one translated, ordered display-list frame.
@@ -868,7 +879,7 @@ fn display_list_draw_call_count(
             | GpuDisplayListBatch::Gradients { .. } => {
                 draw_calls = draw_calls.saturating_add(1);
             }
-            GpuDisplayListBatch::Textures { start, count } => {
+            GpuDisplayListBatch::Textures { start, count, .. } => {
                 let end = start + count;
                 let mut index = start;
                 while index < end {
@@ -895,7 +906,7 @@ fn validate_display_list_batches(
 
     for batch in batches {
         match *batch {
-            GpuDisplayListBatch::Rectangles { start, count } => {
+            GpuDisplayListBatch::Rectangles { start, count, .. } => {
                 if count == 0 || start != next_rectangle {
                     return Err(GpuRenderError::InvalidBatchRange);
                 }
@@ -904,7 +915,7 @@ fn validate_display_list_batches(
                     .filter(|end| *end <= rectangles_len)
                     .ok_or(GpuRenderError::InvalidBatchRange)?;
             }
-            GpuDisplayListBatch::Triangles { start, count } => {
+            GpuDisplayListBatch::Triangles { start, count, .. } => {
                 if count == 0 || start != next_triangle {
                     return Err(GpuRenderError::InvalidBatchRange);
                 }
@@ -913,7 +924,7 @@ fn validate_display_list_batches(
                     .filter(|end| *end <= triangles_len)
                     .ok_or(GpuRenderError::InvalidBatchRange)?;
             }
-            GpuDisplayListBatch::Textures { start, count } => {
+            GpuDisplayListBatch::Textures { start, count, .. } => {
                 if count == 0 || start != next_texture {
                     return Err(GpuRenderError::InvalidBatchRange);
                 }
@@ -922,7 +933,7 @@ fn validate_display_list_batches(
                     .filter(|end| *end <= textures_len)
                     .ok_or(GpuRenderError::InvalidBatchRange)?;
             }
-            GpuDisplayListBatch::Gradients { start, count } => {
+            GpuDisplayListBatch::Gradients { start, count, .. } => {
                 if count == 0 || start != next_gradient {
                     return Err(GpuRenderError::InvalidBatchRange);
                 }
@@ -2926,7 +2937,7 @@ struct VertexOutput {
             pass.set_bind_group(0, &self.bind_group, &[]);
             for batch in batches {
                 match *batch {
-                    GpuDisplayListBatch::Rectangles { start, count } => {
+                    GpuDisplayListBatch::Rectangles { start, count, .. } => {
                         // Complete-range validation and rectangle_count prove
                         // these indices fit in u32.
                         let start = start as u32;
@@ -2963,7 +2974,7 @@ struct VertexOutput {
                             index = run_end;
                         }
                     }
-                    GpuDisplayListBatch::Triangles { start, count } => {
+                    GpuDisplayListBatch::Triangles { start, count, .. } => {
                         // triangle_vertex_count was checked before the pass;
                         // validated contiguous ranges therefore fit in u32.
                         let first = (start * 3) as u32;
@@ -2972,7 +2983,7 @@ struct VertexOutput {
                         pass.set_vertex_buffer(0, self.triangle_vertex_buffer.slice(..));
                         pass.draw(first..end, 0..1);
                     }
-                    GpuDisplayListBatch::Gradients { start, count } => {
+                    GpuDisplayListBatch::Gradients { start, count, .. } => {
                         let first = u32::try_from(start).expect("gradient ranges validated");
                         let end = u32::try_from(start + count).expect("gradient ranges validated");
                         pass.set_pipeline(&self.gradient_pipeline);
@@ -6449,10 +6460,10 @@ mod tests {
     #[test]
     fn display_list_batch_validation_accepts_ordered_complete_ranges() {
         let batches = [
-            super::GpuDisplayListBatch::Rectangles { start: 0, count: 2 },
-            super::GpuDisplayListBatch::Triangles { start: 0, count: 1 },
-            super::GpuDisplayListBatch::Rectangles { start: 2, count: 3 },
-            super::GpuDisplayListBatch::Triangles { start: 1, count: 2 },
+            super::GpuDisplayListBatch::Rectangles { start: 0, count: 2, coverage: GpuBatchCoverage::HardEdge },
+            super::GpuDisplayListBatch::Triangles { start: 0, count: 1, coverage: GpuBatchCoverage::HardEdge },
+            super::GpuDisplayListBatch::Rectangles { start: 2, count: 3, coverage: GpuBatchCoverage::HardEdge },
+            super::GpuDisplayListBatch::Triangles { start: 1, count: 2, coverage: GpuBatchCoverage::HardEdge },
         ];
         assert_eq!(
             super::validate_display_list_batches(5, 3, 0, 0, &batches),
@@ -6477,8 +6488,8 @@ mod tests {
     #[test]
     fn display_list_batch_validation_accepts_gradient_ranges() {
         let batches = [
-            GpuDisplayListBatch::Gradients { start: 0, count: 2 },
-            GpuDisplayListBatch::Gradients { start: 2, count: 1 },
+            GpuDisplayListBatch::Gradients { start: 0, count: 2, coverage: GpuBatchCoverage::HardEdge },
+            GpuDisplayListBatch::Gradients { start: 2, count: 1, coverage: GpuBatchCoverage::HardEdge },
         ];
         assert!(validate_display_list_batches(0, 0, 0, 3, &batches).is_ok());
     }
