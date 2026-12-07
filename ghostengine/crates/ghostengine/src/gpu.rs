@@ -1353,6 +1353,12 @@ impl<'a> GpuOffscreenTarget<'a> {
         Ok(replacement)
     }
 
+    /// Returns whether WGPU has reported loss of this target's device.
+    #[must_use]
+    pub fn is_device_lost(&self) -> bool {
+        self.context.is_device_lost()
+    }
+
     fn ensure_device_available(&self) -> Result<(), GpuRenderError> {
         self.context
             .device_loss_reason()
@@ -4177,6 +4183,35 @@ struct VertexOutput {
 }
 
 impl GpuOffscreenTarget<'static> {
+    /// Rebuilds this target and its resident texture cache on an owned replacement context.
+    ///
+    /// The returned target is independent of the old device. Transient render-target
+    /// pixels are cleared; immutable textures still resident in the old cache are
+    /// uploaded again from their retained CPU assets.
+    pub fn recreate_owned(
+        &self,
+        context: GpuContext,
+    ) -> Result<GpuOffscreenTarget<'static>, GpuRenderError> {
+        let retained_textures: Vec<Arc<crate::Texture>> = self
+            .texture_cache_lru
+            .order
+            .values()
+            .filter_map(|texture_id| self.texture_cache.get(texture_id))
+            .map(|resource| Arc::clone(&resource.source))
+            .collect();
+        let mut replacement = GpuOffscreenTarget::new_with_context(
+            context,
+            self.width,
+            self.height,
+            self.antialiasing_mode,
+        )?;
+        replacement.set_texture_cache_budget_bytes(self.texture_cache_budget_bytes);
+        for texture in &retained_textures {
+            replacement.ensure_texture_cached(texture)?;
+        }
+        Ok(replacement)
+    }
+
     /// Creates an off-screen target that owns a shared WGPU context handle.
     ///
     /// This is intended for event-loop integrations that initialize the GPU

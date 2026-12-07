@@ -63,6 +63,7 @@ impl NativeWindowSurface {
             window: None,
             pending_events: Vec::new(),
             redraw_deadline: None,
+            recovery_attempts: 0,
             failure: None,
             draw,
         };
@@ -113,6 +114,8 @@ struct NativeGpuApp<F> {
     window: Option<Arc<Window>>,
     pending_events: Vec<HostEvent>,
     redraw_deadline: Option<Instant>,
+    /// Consecutive recovery attempts since the last successfully presented frame.
+    recovery_attempts: u8,
     failure: Option<NativeWindowError>,
     draw: F,
 }
@@ -156,6 +159,65 @@ where
         self.offscreen = Some(offscreen);
         self.surface = Some(surface);
         self.window = Some(window.clone());
+        self.pending_events.push(HostEvent::Resized {
+            width: size.width,
+            height: size.height,
+        });
+        self.pending_events.push(HostEvent::ScaleFactorChanged {
+            scale_factor: window.scale_factor(),
+        });
+        window.request_redraw();
+        Ok(())
+    }
+
+    fn recover_gpu(&mut self, window: Arc<Window>) -> Result<(), NativeWindowError> {
+        const MAX_RECOVERY_ATTEMPTS: u8 = 3;
+        if self.recovery_attempts >= MAX_RECOVERY_ATTEMPTS {
+            return Err(NativeWindowError::Backend(
+                "GPU device recovery failed repeatedly; refusing an endless recreation loop"
+                    .into(),
+            ));
+        }
+        self.recovery_attempts += 1;
+
+        let size = window.inner_size();
+        let width = size.width.max(1);
+        let height = size.height.max(1);
+        let context = pollster::block_on(GpuContext::request_for_window(
+            self.gpu_options,
+            &window,
+        ))
+        .map_err(|error| {
+            NativeWindowError::Backend(format!("could not recreate GPU context: {error}"))
+        })?;
+
+        let previous = self.offscreen.as_ref().ok_or_else(|| {
+            NativeWindowError::Backend("GPU render target is unavailable during recovery".into())
+        })?;
+        let offscreen = previous
+            .recreate_owned(context.clone())
+            .map_err(|error| {
+                NativeWindowError::Backend(format!("could not restore GPU render resources: {error}"))
+            })?;
+        let mut surface = GpuSurfaceTarget::new_owned(
+            context,
+            window.clone(),
+            width,
+            height,
+        )
+        .map_err(|error| {
+            NativeWindowError::Backend(format!("could not recreate GPU presentation surface: {error}"))
+        })?;
+        if size.width == 0 || size.height == 0 {
+            surface
+                .resize(size.width, size.height)
+                .map_err(|error| NativeWindowError::Backend(error.to_string()))?;
+        }
+
+        self.offscreen = Some(offscreen);
+        self.surface = Some(surface);
+        self.window = Some(window.clone());
+        self.drawable_size = (size.width, size.height);
         self.pending_events.push(HostEvent::Resized {
             width: size.width,
             height: size.height,
@@ -341,19 +403,50 @@ where
                 }
             }
             WindowEvent::RedrawRequested => {
+                if self
+                    .offscreen
+                    .as_ref()
+                    .is_some_and(GpuOffscreenTarget::is_device_lost)
+                {
+                    if let Some(window) = self.window.clone() {
+                        if let Err(error) = self.recover_gpu(window) {
+                            self.failure = Some(error);
+                            event_loop.exit();
+                        }
+                    }
+                    return;
+                }
+
                 let input = self.input.take_frame();
                 self.pending_events.push(HostEvent::RedrawRequested);
                 self.pending_events.push(HostEvent::Input(input));
                 let events = std::mem::take(&mut self.pending_events);
-                let Some(offscreen) = self.offscreen.as_mut() else {
-                    self.failure = Some(NativeWindowError::Backend(
-                        "GPU render target is not initialized".into(),
-                    ));
-                    event_loop.exit();
-                    return;
+                let draw_result = {
+                    let Some(offscreen) = self.offscreen.as_mut() else {
+                        self.failure = Some(NativeWindowError::Backend(
+                            "GPU render target is not initialized".into(),
+                        ));
+                        event_loop.exit();
+                        return;
+                    };
+                    (self.draw)(offscreen, events, &mut self.clipboard)
                 };
-                let control = match (self.draw)(offscreen, events, &mut self.clipboard) {
+                let control = match draw_result {
                     Ok(control) => control,
+                    Err(error)
+                        if self
+                            .offscreen
+                            .as_ref()
+                            .is_some_and(GpuOffscreenTarget::is_device_lost) =>
+                    {
+                        if let Some(window) = self.window.clone() {
+                            if let Err(recovery_error) = self.recover_gpu(window) {
+                                self.failure = Some(recovery_error);
+                                event_loop.exit();
+                            }
+                        }
+                        return;
+                    }
                     Err(error) => {
                         self.failure = Some(NativeWindowError::Backend(error.to_string()));
                         event_loop.exit();
@@ -365,10 +458,24 @@ where
                     return;
                 }
                 if let Err(error) = self.present() {
-                    self.failure = Some(error);
-                    event_loop.exit();
+                    if self
+                        .offscreen
+                        .as_ref()
+                        .is_some_and(GpuOffscreenTarget::is_device_lost)
+                    {
+                        if let Some(window) = self.window.clone() {
+                            if let Err(recovery_error) = self.recover_gpu(window) {
+                                self.failure = Some(recovery_error);
+                                event_loop.exit();
+                            }
+                        }
+                    } else {
+                        self.failure = Some(error);
+                        event_loop.exit();
+                    }
                     return;
                 }
+                self.recovery_attempts = 0;
                 self.schedule_next_frame(event_loop, control);
             }
             WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
