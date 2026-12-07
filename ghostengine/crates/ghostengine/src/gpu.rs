@@ -8394,9 +8394,9 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         // alternate so a fallback cannot silently soften neighboring geometry.
         list.fill_rect(crate::Rect::new(1, 1, 8, 6), crate::Color::rgb(221, 43, 29));
         list.fill_triangle(
-            crate::Point::new(11, 2),
+            crate::Point::new(10, 2),
             crate::Point::new(25, 4),
-            crate::Point::new(16, 13),
+            crate::Point::new(17, 14),
             crate::Color::rgb(27, 113, 219),
         )
         .expect("record hard-edge triangle");
