@@ -1353,6 +1353,17 @@ impl<'a> GpuOffscreenTarget<'a> {
         Ok(replacement)
     }
 
+    /// Rebuilds this target as an owned target on a replacement context.
+    ///
+    /// The new target has a 'static lifetime suitable for native event-loop
+    /// ownership and restores resident immutable textures from CPU assets.
+    pub fn recreate_owned(
+        &self,
+        context: GpuContext,
+    ) -> Result<GpuOffscreenTarget<'static>, GpuRenderError> {
+        GpuOffscreenTarget::recreate_from(self, context)
+    }
+
     /// Returns whether WGPU has reported loss of this target's device.
     #[must_use]
     pub fn is_device_lost(&self) -> bool {
@@ -4183,29 +4194,24 @@ struct VertexOutput {
 }
 
 impl GpuOffscreenTarget<'static> {
-    /// Rebuilds this target and its resident texture cache on an owned replacement context.
-    ///
-    /// The returned target is independent of the old device. Transient render-target
-    /// pixels are cleared; immutable textures still resident in the old cache are
-    /// uploaded again from their retained CPU assets.
-    pub fn recreate_owned(
-        &self,
+    fn recreate_from(
+        source: &GpuOffscreenTarget<'_>,
         context: GpuContext,
     ) -> Result<GpuOffscreenTarget<'static>, GpuRenderError> {
-        let retained_textures: Vec<Arc<crate::Texture>> = self
+        let retained_textures: Vec<Arc<crate::Texture>> = source
             .texture_cache_lru
             .order
             .values()
-            .filter_map(|texture_id| self.texture_cache.get(texture_id))
+            .filter_map(|texture_id| source.texture_cache.get(texture_id))
             .map(|resource| Arc::clone(&resource.source))
             .collect();
         let mut replacement = GpuOffscreenTarget::new_with_context(
             context,
-            self.width,
-            self.height,
-            self.antialiasing_mode,
+            source.width,
+            source.height,
+            source.antialiasing_mode,
         )?;
-        replacement.set_texture_cache_budget_bytes(self.texture_cache_budget_bytes);
+        replacement.set_texture_cache_budget_bytes(source.texture_cache_budget_bytes);
         for texture in &retained_textures {
             replacement.ensure_texture_cached(texture)?;
         }
@@ -4872,7 +4878,7 @@ mod tests {
             .iter()
             .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
             .collect();
-        assert_bilinear_rgba_matches_cpu(
+        assert_premultiplied_rgba_matches_cpu(
             &atlas_gpu_pixels,
             &atlas_cpu_rgba,
             "direct bilinear atlas region",
@@ -4916,7 +4922,7 @@ mod tests {
             .iter()
             .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
             .collect();
-        assert_bilinear_rgba_matches_cpu(
+        assert_premultiplied_rgba_matches_cpu(
             &atlas_list_gpu_pixels,
             &atlas_list_cpu_rgba,
             "display-list bilinear atlas region",
@@ -4986,7 +4992,7 @@ mod tests {
             .iter()
             .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
             .collect();
-        assert_bilinear_rgba_matches_cpu(
+        assert_premultiplied_rgba_matches_cpu(
             &nine_slice_gpu_pixels,
             &nine_slice_cpu_rgba,
             "display-list bilinear nine-slice atlas",
@@ -5081,7 +5087,7 @@ mod tests {
 
                 match filter {
                     crate::texture::TextureFilter::Bilinear => {
-                        assert_bilinear_rgba_matches_cpu(
+                        assert_premultiplied_rgba_matches_cpu(
                             &narrow_gpu_pixels,
                             &narrow_cpu_rgba,
                             "single-texel-axis bilinear atlas region",
@@ -5192,7 +5198,7 @@ mod tests {
             1,
             "the visible text run must be emitted exactly once after an invisible leading command",
         );
-        assert_bilinear_rgba_matches_cpu(
+        assert_premultiplied_rgba_matches_cpu(
             &target.read_pixels().expect("read shaped text GPU pixels"),
             &cpu_pixels,
             "shaped text glyph atlas",
@@ -5231,7 +5237,7 @@ mod tests {
             target.display_list_cpu_workspace_bytes() > 0,
             "text atlas scratch must be recreated on demand after release",
         );
-        assert_bilinear_rgba_matches_cpu(
+        assert_premultiplied_rgba_matches_cpu(
             &target
                 .read_pixels()
                 .expect("read text after workspace release"),
@@ -5327,7 +5333,7 @@ mod tests {
             1,
             "the affine compatibility text run must be submitted exactly once",
         );
-        assert_bilinear_rgba_matches_cpu(
+        assert_premultiplied_rgba_matches_cpu(
             &target.read_pixels().expect("read affine text GPU pixels"),
             &cpu_pixels,
             "affine shaped text CPU fallback",
@@ -5519,7 +5525,7 @@ mod tests {
                             );
                         }
                         crate::texture::TextureFilter::Bilinear => {
-                            assert_bilinear_rgba_matches_cpu(&gpu_rgba, &cpu_rgba, &context);
+                            assert_premultiplied_rgba_matches_cpu(&gpu_rgba, &cpu_rgba, &context);
                         }
                     }
                 }
@@ -5675,7 +5681,7 @@ mod tests {
             stats.buffer_reallocations >= 2,
             "two radial gradients must grow both the instance and lookup buffers",
         );
-        assert_bilinear_rgba_matches_cpu(
+        assert_premultiplied_rgba_matches_cpu(
             &gpu_target
                 .read_pixels()
                 .expect("read radial gradient GPU pixels"),
@@ -5791,7 +5797,7 @@ mod tests {
             stats.buffer_reallocations >= 2,
             "three mixed gradients must grow both instance and lookup buffers",
         );
-        assert_bilinear_rgba_matches_cpu(
+        assert_premultiplied_rgba_matches_cpu(
             &gpu_target
                 .read_pixels()
                 .expect("read mixed gradient GPU pixels"),
@@ -5808,7 +5814,7 @@ mod tests {
         assert_eq!(cached_stats.gradient_instances, 3);
         assert_eq!(cached_stats.gradient_lookup_upload_bytes, 0);
         assert_eq!(cached_stats.buffer_reallocations, 0);
-        assert_bilinear_rgba_matches_cpu(
+        assert_premultiplied_rgba_matches_cpu(
             &gpu_target
                 .read_pixels()
                 .expect("read cached gradient GPU pixels"),
@@ -5963,7 +5969,7 @@ mod tests {
                 stats.gradient_lookup_upload_bytes, expected_lookup_bytes,
                 "{context_name}: lookup upload size",
             );
-            assert_bilinear_rgba_matches_cpu(
+            assert_premultiplied_rgba_matches_cpu(
                 &gpu_target
                     .read_pixels()
                     .expect("read affine gradient GPU pixels"),
@@ -5989,7 +5995,7 @@ mod tests {
                 cached_stats.buffer_reallocations, 0,
                 "{context_name}: cached gradients must not grow GPU buffers",
             );
-            assert_bilinear_rgba_matches_cpu(
+            assert_premultiplied_rgba_matches_cpu(
                 &gpu_target
                     .read_pixels()
                     .expect("read cached affine gradient GPU pixels"),
