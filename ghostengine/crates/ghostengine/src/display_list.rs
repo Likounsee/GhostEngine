@@ -2727,16 +2727,23 @@ impl DisplayList {
                     let Some(effective_clip) = clip.intersection(target_bounds) else {
                         continue;
                     };
-                    if !gpu_append_native_stroke(
-                        geometry,
-                        *style,
-                        *color,
-                        *antialias && !gpu_multisampling,
-                        effective_clip,
-                        width,
-                        height,
-                        triangles,
-                    )? {
+                    // The CPU stroke rasterizer applies analytic edge coverage
+                    // even when a command does not request supersampling. Without
+                    // target-wide MSAA, a native triangle mesh would turn those
+                    // fractional edge pixels into hard edges, so retain the CPU
+                    // coverage path for every stroke in single-sample mode.
+                    if !gpu_multisampling
+                        || !gpu_append_native_stroke(
+                            geometry,
+                            *style,
+                            *color,
+                            false,
+                            effective_clip,
+                            width,
+                            height,
+                            triangles,
+                        )?
+                    {
                         gpu_append_stroke_path(
                             geometry,
                             *style,

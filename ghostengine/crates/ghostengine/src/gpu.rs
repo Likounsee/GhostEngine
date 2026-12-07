@@ -931,11 +931,14 @@ pub enum GpuAntialiasingMode {
     /// that did not request antialiasing.
     #[default]
     Multisample,
-    /// Disable target-wide MSAA and preserve antialiased commands through the
-    /// existing CPU coverage path before uploading their result to the GPU.
+    /// Disable target-wide MSAA and preserve CPU stroke edge coverage and
+    /// antialiased path coverage through the existing CPU rasterizers before
+    /// uploading their result to the GPU.
     ///
-    /// This avoids implicitly antialiasing commands that explicitly requested
-    /// hard edges, at the cost of CPU work for antialiased paths and strokes.
+    /// The CPU stroke renderer applies analytic edge coverage even when a
+    /// stroke command does not request supersampling. Consequently, all strokes
+    /// use this fallback in single-sample mode to avoid changing their edges
+    /// into hard triangle boundaries.
     CpuCoverage,
 }
 
@@ -8500,9 +8503,10 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
             .collect();
 
-        assert_eq!(
-            gpu_pixels, cpu_pixels,
-            "GPU open strokes must preserve CPU cap/join geometry and clipping for all combinations"
+        assert_premultiplied_rgba_matches_cpu(
+            &gpu_pixels,
+            &cpu_pixels,
+            "open stroke cap/join coverage",
         );
     }
 
@@ -8577,9 +8581,10 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
             .collect();
 
-        assert_eq!(
-            gpu_pixels, cpu_pixels,
-            "GPU CPU-coverage fallback must preserve antialiased caps, joins, transforms and clipping"
+        assert_premultiplied_rgba_matches_cpu(
+            &gpu_pixels,
+            &cpu_pixels,
+            "antialiased open stroke cap/join coverage",
         );
     }
 }
