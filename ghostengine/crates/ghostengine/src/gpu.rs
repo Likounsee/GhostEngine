@@ -9221,6 +9221,163 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     }
 
     #[test]
+    fn multisample_hard_edge_aa_hard_edge_translucent_pixels_match_cpu_reference() {
+        let Some(context) = test_context() else {
+            return;
+        };
+
+        let width = 36;
+        let height = 30;
+        let clear = crate::Color::rgb(13, 19, 27);
+        let first = crate::Color::rgba(225, 35, 55, 137);
+        let antialiased = crate::Color::rgba(25, 175, 225, 163);
+        let last = crate::Color::rgba(35, 210, 105, 119);
+
+        let mut path = crate::Path::new();
+        path.move_to(crate::Vector::new(7.25, 3.5))
+            .line_to(crate::Vector::new(29.5, 8.25))
+            .line_to(crate::Vector::new(20.5, 26.5))
+            .close();
+
+        let mut list = crate::DisplayList::new();
+        list.clear_color(clear);
+        list.fill_rect(crate::Rect::new(2, 2, 16, 16), first);
+        list.fill_path_aa(
+            path.clone(),
+            crate::Transform2D::IDENTITY,
+            antialiased,
+            0.2,
+        )
+        .expect("record translucent native-MSAA path between hard-edge layers");
+        list.fill_rect(crate::Rect::new(17, 12, 17, 16), last);
+
+        // The CPU framebuffer stores straight-alpha draw results. Composite
+        // each command as its own transparent layer to build the same
+        // source-over reference used by the GPU render pipelines.
+        let mut cpu_target =
+            crate::Framebuffer::new(width, height, clear).expect("create CPU reference");
+        let mut first_layer = crate::Framebuffer::new(
+            width,
+            height,
+            crate::Color::TRANSPARENT,
+        )
+        .expect("create first CPU layer");
+        let mut first_list = crate::DisplayList::new();
+        first_list.fill_rect(crate::Rect::new(2, 2, 16, 16), first);
+        crate::DisplayListRenderer::new().replay(&first_list, &mut first_layer);
+        for (destination, source) in cpu_target
+            .pixels_mut()
+            .iter_mut()
+            .zip(first_layer.pixels())
+        {
+            *destination = source.blend_over(*destination);
+        }
+
+        let mut aa_layer = crate::Framebuffer::new(
+            width,
+            height,
+            crate::Color::TRANSPARENT,
+        )
+        .expect("create antialiased CPU layer");
+        let mut aa_list = crate::DisplayList::new();
+        aa_list
+            .fill_path_aa(
+                path,
+                crate::Transform2D::IDENTITY,
+                antialiased,
+                0.2,
+            )
+            .expect("record CPU-reference antialiased path");
+        crate::DisplayListRenderer::new().replay(&aa_list, &mut aa_layer);
+        for (destination, source) in cpu_target
+            .pixels_mut()
+            .iter_mut()
+            .zip(aa_layer.pixels())
+        {
+            *destination = source.blend_over(*destination);
+        }
+
+        let mut last_layer = crate::Framebuffer::new(
+            width,
+            height,
+            crate::Color::TRANSPARENT,
+        )
+        .expect("create trailing CPU layer");
+        let mut last_list = crate::DisplayList::new();
+        last_list.fill_rect(crate::Rect::new(17, 12, 17, 16), last);
+        crate::DisplayListRenderer::new().replay(&last_list, &mut last_layer);
+        for (destination, source) in cpu_target
+            .pixels_mut()
+            .iter_mut()
+            .zip(last_layer.pixels())
+        {
+            *destination = source.blend_over(*destination);
+        }
+        let cpu_pixels: Vec<u8> = cpu_target
+            .pixels()
+            .iter()
+            .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
+            .collect();
+
+        let mut gpu_target = GpuOffscreenTarget::new_with_antialiasing(
+            &context,
+            width,
+            height,
+            GpuAntialiasingMode::Multisample,
+        )
+        .expect("create translucent mixed-coverage target");
+        let sample_count = gpu_target.antialiasing_sample_count();
+        assert!(
+            matches!(sample_count, 1 | 2 | 4),
+            "unsupported multisample count selected: {sample_count}"
+        );
+        gpu_target
+            .render_display_list(&list)
+            .expect("render hard-edge/MSAA/hard-edge sequence");
+        let stats = gpu_target.last_display_list_stats();
+        assert!(
+            stats.hard_edge_batches >= 2,
+            "hard-edge commands on both sides of AA must remain distinct ordered runs"
+        );
+        if sample_count > 1 {
+            assert!(
+                stats.gpu_multisample_batches > 0,
+                "native-MSAA geometry must execute on a multisample-capable adapter"
+            );
+        } else {
+            assert_eq!(
+                stats.gpu_multisample_batches, 0,
+                "single-sample adapters must use the CPU-coverage fallback"
+            );
+        }
+
+        let gpu_pixels = gpu_target
+            .read_pixels()
+            .expect("read translucent mixed-coverage output");
+        let pixel_at = |pixels: &[u8], x: usize, y: usize| {
+            let offset = (y * width as usize + x) * 4;
+            &pixels[offset..offset + 4]
+        };
+
+        // These fully covered samples include the first layer alone, both
+        // hard-edge layers, and both layers beneath/above the native-AA path.
+        // Avoid geometric boundaries where CPU supersampling and MSAA may
+        // intentionally choose different edge samples.
+        for (x, y) in [(4, 4), (12, 12), (19, 18), (25, 20), (31, 25)] {
+            super::tests::assert_premultiplied_rgba_matches_cpu(
+                pixel_at(&gpu_pixels, x, y),
+                pixel_at(&cpu_pixels, x, y),
+                &format!("translucent hard-edge/AA/hard-edge pixel ({x}, {y})"),
+            );
+        }
+        assert_eq!(
+            pixel_at(&gpu_pixels, 0, 0),
+            &[13, 19, 27, 255],
+            "mixed-sample compositing must not modify pixels outside all geometry"
+        );
+    }
+
+    #[test]
     fn multisample_runs_preserve_texture_gradient_and_translucent_order() {
         let Some(context) = test_context() else {
             return;
