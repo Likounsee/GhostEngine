@@ -5260,7 +5260,10 @@ mod tests {
             "CPU display-list translation timing must be populated",
         );
         assert!(
-            target.last_display_list_stats().cpu_prepare_encode_submit_time_ns > 0,
+            target
+                .last_display_list_stats()
+                .cpu_prepare_encode_submit_time_ns
+                > 0,
             "CPU preparation/encoding timing must be populated",
         );
 
