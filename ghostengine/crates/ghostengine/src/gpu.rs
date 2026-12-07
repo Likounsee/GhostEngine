@@ -4420,6 +4420,17 @@ mod tests {
         assert_eq!(replacement.cached_texture_count(), 1);
         assert_eq!(replacement.cached_texture_bytes(), cached_bytes);
         assert_eq!(replacement.texture_cache_budget_bytes(), cache_budget);
+
+        // A replacement target must remain usable when the native window was
+        // resized while the previous device was being lost.
+        replacement
+            .resize(11, 7)
+            .expect("resize the restored target");
+        assert_eq!(replacement.width, 11);
+        assert_eq!(replacement.height, 7);
+        assert_eq!(replacement.cached_texture_count(), 1);
+        assert_eq!(replacement.cached_texture_bytes(), cached_bytes);
+
         replacement
             .render_texture(
                 &texture,

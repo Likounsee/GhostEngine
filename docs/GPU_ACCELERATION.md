@@ -24,7 +24,7 @@ The general-purpose WGSL compute API is a supporting capability, not the definit
 | Physical-device compatibility and repeatable benchmarks | 10% | 0% | 0.0 points |
 | **Total** | **100%** |  | **54.55 points ≈ 55%** |
 
-The general-purpose WGSL compute API is a supporting capability and is deliberately excluded from this release percentage. Its implementation status remains separately estimated at 98%; that number does not increase the completion estimate for the 2D GPU renderer. The native GPU host, owned GPU render target and owned WGPU surface now form an application-facing source path with resize and redraw scheduling. This raises implementation coverage, but the path is not yet compiled or run on a desktop in this environment. Automatic native-host device recreation and complete GPU/CPU pixel parity remain open. Off-screen targets now expose an explicit replacement-context recovery operation that rebuilds the target and re-uploads CPU-backed textures that were resident in the old target's cache; transient render-target pixels and evicted cache entries are intentionally not restored. These percentages are engineering judgements from the implementation inventory below, not percentages of functions or lines of code. The estimate should move only when code, automated test results or hardware evidence closes one of the listed gaps. In particular, no speedup is implied by the 54.55% figure.
+The general-purpose WGSL compute API is a supporting capability and is deliberately excluded from this release percentage. Its implementation status remains separately estimated at 98%; that number does not increase the completion estimate for the 2D GPU renderer. The native GPU host, owned GPU render target and owned WGPU surface form an application-facing frame path with resize and redraw scheduling. The native host now attempts to recreate the context, surface and off-screen target after device loss, then restores CPU-backed textures that were resident in the old target's cache. Recovery also resizes the replacement target to the window's current non-zero drawable size, including when a resize races with device loss. Transient render-target pixels and evicted cache entries are intentionally not restored. Automated tests cover cache restoration and post-recreation target resizing on an available adapter, but they do not simulate actual hardware device loss or prove cross-device recovery. Physical desktop validation and complete GPU/CPU pixel parity remain open. These percentages are engineering judgements from the implementation inventory below, not percentages of functions or lines of code. The estimate should move only when code, automated test results or hardware evidence closes one of the listed gaps. In particular, no speedup is implied by the 54.55% figure.
 
 ### Compute buffer readback and dispatch
 
@@ -128,10 +128,10 @@ Both the per-font glyph caches and the GPU texture cache now maintain timestamp-
 - [ ] Add pixel-reference tests comparing GPU output with CPU output for each supported primitive, texture mode, gradient, fill rule, clip and supported stroke topology.
 - [ ] Exercise alpha compositing and overlapping geometry, especially native stroke meshes where overdraw can change translucent results.
 - [x] Detect device loss and return stable terminal errors from render and compute operations; document context/resource recreation requirements.
-- [ ] Implement automatic context and GPU-resource recreation after device loss.
+- [x] Implement native-host context, surface and off-screen target recreation after device loss; real device-loss injection and cross-device hardware validation remain open.
 - [x] Validate non-zero target dimensions against the device limit before target creation or resize.
-- [ ] Add adapter-backed pixel readback/parity tests, minimized-window policy and target recreation coverage.
-- [ ] Define and test resource-cache retention/invalidation across target resize and device recreation.
+- [x] Add adapter-backed translucent-rectangle parity and off-screen target/cache recreation coverage; real device-loss injection and broader primitive parity remain open.
+- [x] Restore resident CPU-backed texture-cache entries when recreating an off-screen target; test cache retention through subsequent target resize. Transient target pixels and evicted entries are intentionally not restored.
 
 ### P1 — coverage
 - [x] Add multiple read-write storage bindings and caller-sized uniform parameter blocks through `new_with_storage_bindings()` and `dispatch_buffers()`; adapter-backed parity coverage and a dedicated example are authored but not yet run.
@@ -144,7 +144,7 @@ Both the per-font glyph caches and the GPU texture cache now maintain timestamp-
 - [x] Add regression coverage for native multi-bend strokes and collinear retracing; restrict retraced paths with square/round caps to CPU coverage fallback so cap geometry remains attached to the real path endpoints.
 - [ ] Expand native stroke/fill geometry only where overlap, winding, clipping and alpha behavior can be proven correct.
 - [ ] Keep unsupported features on the existing CPU fallback; never silently drop commands.
-- [ ] Compile and run the integrated DesktopHost GPU path on Windows, Linux (X11 and Wayland) and macOS where available; add surface lifecycle and GPU-vs-CPU pixel-parity tests.
+- [ ] Compile and run the integrated DesktopHost GPU path on physical Windows, Linux (X11 and Wayland) and macOS systems; add surface lifecycle and broader GPU-vs-CPU pixel-parity tests.
 
 ### P1 — performance
 - [x] Reuse one uniform parameter buffer per compute pipeline across dispatches; the bind group is still rebuilt per dispatch and should be profiled before adding a cache.

@@ -190,9 +190,21 @@ where
         let previous = self.offscreen.as_ref().ok_or_else(|| {
             NativeWindowError::Backend("GPU render target is unavailable during recovery".into())
         })?;
-        let offscreen = previous.recreate_owned(context.clone()).map_err(|error| {
+        let mut offscreen = previous.recreate_owned(context.clone()).map_err(|error| {
             NativeWindowError::Backend(format!("could not restore GPU render resources: {error}"))
         })?;
+        // A resize can arrive in the same interval as device loss. Recreate
+        // against the current window size rather than presenting an old-sized
+        // off-screen image into the replacement swapchain.
+        if size.width != 0 && size.height != 0 {
+            offscreen
+                .resize(width, height)
+                .map_err(|error| {
+                    NativeWindowError::Backend(format!(
+                        "could not resize restored GPU render target: {error}"
+                    ))
+                })?;
+        }
         let mut surface = GpuSurfaceTarget::new_owned(context, window.clone(), width, height)
             .map_err(|error| {
                 NativeWindowError::Backend(format!(
