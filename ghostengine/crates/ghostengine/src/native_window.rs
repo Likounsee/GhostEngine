@@ -535,6 +535,24 @@ where
                         self.redraw_deadline = None;
                         event_loop.set_control_flow(ControlFlow::Wait);
                     }
+                    HostRunControl::ToggleFullscreen => {
+                        self.redraw_deadline = None;
+                        event_loop.set_control_flow(ControlFlow::Wait);
+                        if let Some(window) = &self.window {
+                            if self.fullscreen {
+                                window.set_fullscreen(None);
+                                self.pending_windowed_restore = Some(self.windowed_size);
+                                let _ = window.request_inner_size(self.windowed_size);
+                                self.fullscreen = false;
+                            } else {
+                                self.pending_windowed_restore = None;
+                                self.windowed_size = window.inner_size();
+                                window.set_fullscreen(Some(Fullscreen::Borderless(None)));
+                                self.fullscreen = true;
+                            }
+                            window.request_redraw();
+                        }
+                    }
                     HostRunControl::Exit => unreachable!("exit returns before presentation"),
                 }
             }
