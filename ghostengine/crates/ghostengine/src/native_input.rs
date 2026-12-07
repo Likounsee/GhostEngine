@@ -11,7 +11,7 @@
 //! `ComponentTree::handle_window_input`.
 
 use crate::{
-    input::{ClickTracker, InputState},
+    input::{ClickTracker, InputState, KeyInputEvent},
     ClipboardAction, Point, TextInputEvent,
 };
 use arboard::Clipboard;
@@ -183,6 +183,10 @@ impl NativeInputAdapter {
             self.escape_down = pressed;
         }
         if let PhysicalKey::Code(code) = event.physical_key {
+            self.frame.key_events.push(KeyInputEvent {
+                physical_key: format!("{code:?}"),
+                pressed,
+            });
             if code == KeyCode::Escape {
                 self.escape_down = pressed;
             }
