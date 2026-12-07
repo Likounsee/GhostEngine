@@ -8998,14 +8998,28 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             crate::Rect::new(25, 18, 12, 9),
             crate::Color::rgb(43, 197, 91),
         );
+        // A second native-AA run after the hard-edge rectangle verifies that
+        // each run is seeded from the latest resolved image, not stale pixels.
+        let mut trailing_path = crate::Path::new();
+        trailing_path.move_to(crate::Vector::new(2.5, 17.5));
+        trailing_path.line_to(crate::Vector::new(22.5, 19.5));
+        trailing_path.line_to(crate::Vector::new(14.5, 30.5));
+        trailing_path.close();
+        list.fill_path_aa(
+            trailing_path,
+            crate::Transform2D::IDENTITY,
+            crate::Color::rgba(225, 175, 35, 177),
+            0.25,
+        )
+        .expect("record trailing native-MSAA antialiased path");
 
         target
             .render_display_list(&list)
             .expect("execute ordered hard-edge/MSAA/hard-edge runs");
         let stats = target.last_display_list_stats();
         if sample_count > 1 {
-            assert!(stats.gpu_multisample_batches > 0);
-            assert!(stats.hard_edge_batches > 0);
+            assert!(stats.gpu_multisample_batches >= 2);
+            assert!(stats.hard_edge_batches >= 2);
         } else {
             // Unsupported adapters deliberately take the single-sample path.
             assert_eq!(stats.gpu_multisample_batches, 0);
