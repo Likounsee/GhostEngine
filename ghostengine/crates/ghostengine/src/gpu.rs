@@ -1029,20 +1029,20 @@ const GPU_MSAA_FALLBACK_SAMPLE_COUNT: u32 = 2;
 /// Controls how antialiased display-list commands are rasterized by the GPU target.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum GpuAntialiasingMode {
-    /// Use the highest supported target-wide MSAA mode (4x, 2x, or 1x).
+    /// Use the highest supported native MSAA mode (4x, 2x, or 1x) for
+    /// display-list batches whose geometry requests GPU antialiasing.
     ///
-    /// MSAA affects every GPU primitive in a submission, including commands
-    /// that did not request antialiasing.
+    /// Hard-edge and already CPU-covered batches remain single-sample. The
+    /// renderer preserves their ordering around native-MSAA runs.
     #[default]
     Multisample,
-    /// Disable target-wide MSAA and preserve CPU stroke edge coverage and
-    /// antialiased path coverage through the existing CPU rasterizers before
-    /// uploading their result to the GPU.
+    /// Force the target to single-sample rendering and preserve CPU-generated
+    /// stroke edge coverage and antialiased path coverage before GPU upload.
     ///
     /// The CPU stroke renderer applies analytic edge coverage even when a
     /// stroke command does not request supersampling. Consequently, all strokes
-    /// use this fallback in single-sample mode to avoid changing their edges
-    /// into hard triangle boundaries.
+    /// retain that CPU-generated coverage rather than being rasterized as
+    /// hard triangle boundaries.
     CpuCoverage,
 }
 
