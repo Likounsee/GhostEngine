@@ -111,9 +111,9 @@ Adapter-backed tests currently cover:
 3. existing mixed-AA tests preserve hard edges when CPU coverage is used;
 4. existing translucent primitive tests preserve source-over order in the single-sample path;
 5. native-MSAA runs are exercised between hard-edge runs, including repeated resolve runs;
-6. a dedicated translucent hard-edge/AA/hard-edge sequence compares fully covered interior
-   pixels against a layered CPU source-over reference and checks an untouched background
-   pixel;
+6. a dedicated translucent hard-edge/AA/hard-edge sequence compares more than half
+   the target pixel-by-pixel against a layered CPU source-over reference, excluding only a
+   narrow band around the AA triangle boundary, and checks an untouched background pixel;
 7. texture and gradient draws, including translucent overlays, remain correctly ordered
    around native-MSAA geometry, with CPU-reference checks at fully covered interior pixels;
 8. a Clear following both hard-edge and antialiased path commands discards all prior

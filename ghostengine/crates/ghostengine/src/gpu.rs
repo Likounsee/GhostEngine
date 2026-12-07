@@ -9387,6 +9387,47 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
                 &format!("translucent hard-edge/AA/hard-edge pixel ({x}, {y})"),
             );
         }
+
+        // Compare every pixel whose center is safely away from the triangle
+        // boundary. CPU supersampling and GPU MSAA may select different edge
+        // samples, but fully covered and fully uncovered pixels must agree.
+        fn distance_to_segment(point: (f32, f32), start: (f32, f32), end: (f32, f32)) -> f32 {
+            let segment = (end.0 - start.0, end.1 - start.1);
+            let relative = (point.0 - start.0, point.1 - start.1);
+            let length_squared = segment.0 * segment.0 + segment.1 * segment.1;
+            let projection = ((relative.0 * segment.0 + relative.1 * segment.1)
+                / length_squared)
+                .clamp(0.0, 1.0);
+            let nearest = (
+                start.0 + projection * segment.0,
+                start.1 + projection * segment.1,
+            );
+            (point.0 - nearest.0).hypot(point.1 - nearest.1)
+        }
+        let triangle = [(7.25, 3.5), (29.5, 8.25), (20.5, 26.5)];
+        let mut compared_pixels = 0_usize;
+        for y in 0..height as usize {
+            for x in 0..width as usize {
+                let center = (x as f32 + 0.5, y as f32 + 0.5);
+                let boundary_distance = distance_to_segment(center, triangle[0], triangle[1])
+                    .min(distance_to_segment(center, triangle[1], triangle[2]))
+                    .min(distance_to_segment(center, triangle[2], triangle[0]));
+                if boundary_distance < 1.25 {
+                    continue;
+                }
+                super::tests::assert_premultiplied_rgba_matches_cpu(
+                    pixel_at(&gpu_pixels, width, x, y),
+                    pixel_at(&cpu_pixels, width, x, y),
+                    &format!("translucent mixed-coverage interior pixel ({x}, {y})"),
+                );
+                compared_pixels += 1;
+            }
+        }
+        assert!(
+            compared_pixels > (width * height) as usize / 2,
+            "the CPU/GPU parity mask must cover most of the target, got {compared_pixels} pixels"
+        );
+
         assert_eq!(
             pixel_at(&gpu_pixels, width, 0, 0),
             &[13, 19, 27, 255],
