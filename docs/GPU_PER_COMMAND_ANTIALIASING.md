@@ -7,8 +7,10 @@
 pass for the entire display list. It therefore antialiases hard-edge commands too.
 Translation now labels each emitted ordered batch as `HardEdge`, `CpuCoverage`, or
 `GpuMultisample`, and adjacent batches are coalesced only when both primitive type and
-coverage semantics match. This metadata is validated by translation tests but is not yet
-consumed by the render-pass encoder. `GpuAntialiasingMode::CpuCoverage` remains the
+coverage semantics match. A tested `display_list_coverage_runs` helper now derives maximal
+contiguous runs across primitive types while preserving the original batch order. This
+provides the pass-segmentation boundary for the next encoder change, but neither the run
+helper nor the per-batch metadata is consumed by the render-pass encoder yet. `GpuAntialiasingMode::CpuCoverage` remains the
 correctness fallback when hard edges and CPU-generated coverage must coexist.
 
 This document records the implementation boundary so a future change does not accidentally
