@@ -9709,7 +9709,9 @@ mod tests {
     #[test]
     fn gpu_mixed_translation_supports_stroke_rect_with_clipping() {
         let mut list = DisplayList::new();
-        list.push_clip(Rect::new(2, 2, 3, 3));
+        // Intersect the clip with the top and left half-pixel-centered
+        // edges so the fixture exercises visible, clipped outline segments.
+        list.push_clip(Rect::new(1, 1, 3, 3));
         list.stroke_rect(Rect::new(1, 1, 5, 5), Color::GREEN);
         let mut rectangles = Vec::new();
         let mut triangles = Vec::new();
@@ -9739,10 +9741,10 @@ mod tests {
         assert!(triangles.is_empty());
         assert!(!rectangles.is_empty());
         assert!(rectangles.iter().all(|instance| {
-            instance.rect.x >= 2.0
-                && instance.rect.y >= 2.0
-                && instance.rect.x < 5.0
-                && instance.rect.y < 5.0
+            instance.rect.x >= 1.0
+                && instance.rect.y >= 1.0
+                && instance.rect.x < 4.0
+                && instance.rect.y < 4.0
                 && instance.color.green == 1.0
         }));
     }
