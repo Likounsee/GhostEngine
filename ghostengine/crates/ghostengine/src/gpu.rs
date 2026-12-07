@@ -4330,7 +4330,7 @@ mod tests {
             })
             .collect();
 
-        let mut gpu_target = GpuOffscreenTarget::new_with_antialiasing(
+        let mut gpu_target = super::GpuOffscreenTarget::new_with_antialiasing(
             &context,
             width,
             height,
@@ -8406,7 +8406,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             &context,
             width,
             height,
-            GpuAntialiasingMode::CpuCoverage,
+            super::GpuAntialiasingMode::CpuCoverage,
         )
         .expect("create vector path parity GPU target");
         gpu_target
