@@ -5854,7 +5854,7 @@ fn gpu_record_display_list_batch(
     batches: &mut Vec<crate::gpu::GpuDisplayListBatch>,
     batch: crate::gpu::GpuDisplayListBatch,
 ) -> Result<(), crate::gpu::GpuRenderError> {
-    use crate::gpu::{GpuBatchCoverage, GpuDisplayListBatch as Batch};
+    use crate::gpu::GpuDisplayListBatch as Batch;
 
     match batch {
         Batch::Rectangles { count: 0, .. }
@@ -9941,6 +9941,7 @@ mod tests {
             [crate::gpu::GpuDisplayListBatch::Rectangles {
                 start: 0,
                 count: rectangles.len(),
+                coverage: crate::gpu::GpuBatchCoverage::CpuCoverage,
             }]
         );
         assert!(antialias_scratch.stroke.allocated_bytes() > 0);
@@ -10115,6 +10116,7 @@ mod tests {
             [crate::gpu::GpuDisplayListBatch::Gradients {
                 start: 0,
                 count: gradients.len(),
+                coverage: crate::gpu::GpuBatchCoverage::HardEdge,
             }]
         );
     }
@@ -10188,6 +10190,7 @@ mod tests {
             [crate::gpu::GpuDisplayListBatch::Rectangles {
                 start: 0,
                 count: rectangles.len(),
+                coverage: crate::gpu::GpuBatchCoverage::HardEdge,
             }]
         );
     }
