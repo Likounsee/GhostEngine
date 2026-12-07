@@ -133,7 +133,7 @@ impl Texture {
             id: next_texture_id(),
             width: self.width,
             height: self.height,
-            pixels,
+            pixels: Arc::new(pixels),
             fully_opaque: self.fully_opaque,
         })
     }
