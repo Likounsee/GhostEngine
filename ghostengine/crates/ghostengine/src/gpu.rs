@@ -8979,7 +8979,10 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         let mut list = crate::DisplayList::new();
         // Content before Clear must not leak into the authoritative image or
         // into the first MSAA snapshot.
-        list.fill_rect(crate::Rect::new(30, 1, 8, 8), crate::Color::rgb(231, 19, 173));
+        list.fill_rect(
+            crate::Rect::new(30, 1, 8, 8),
+            crate::Color::rgb(231, 19, 173),
+        );
         list.clear_color(crate::Color::rgb(11, 17, 23));
         list.fill_rect(crate::Rect::new(1, 1, 8, 8), crate::Color::rgb(221, 43, 29));
         let mut path = crate::Path::new();
