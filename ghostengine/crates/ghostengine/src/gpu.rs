@@ -4324,9 +4324,9 @@ mod tests {
         gpu_device_limits, next_gpu_buffer_capacity, select_msaa_sample_count,
         select_msaa_sample_count_for_mode, texture_sampling_bounds, texture_sampling_edges,
         validate_display_list_batches, viewport_uniform_bytes, GpuAntialiasingMode,
-        GpuBatchCoverage, GpuColor,
-        GpuContext, GpuDisplayListBatch, GpuFrameStats, GpuInitError, GpuOffscreenTarget, GpuRect,
-        GpuRectInstance, GpuRenderError, GpuRequestOptions, GpuTriangle,
+        GpuBatchCoverage, GpuColor, GpuContext, GpuDisplayListBatch, GpuFrameStats, GpuInitError,
+        GpuOffscreenTarget, GpuRect, GpuRectInstance, GpuRenderError, GpuRequestOptions,
+        GpuTriangle,
     };
 
     // WGPU source-over blending stores premultiplied RGB in the RGBA8 target,
@@ -6566,7 +6566,7 @@ mod tests {
     #[test]
     fn display_list_batch_validation_rejects_texture_gaps() {
         use super::{GpuDisplayListBatch as Batch, GpuRenderError};
-let batches = [Batch::Textures {
+        let batches = [Batch::Textures {
             start: 1,
             count: 1,
             coverage: GpuBatchCoverage::HardEdge,
@@ -6581,7 +6581,7 @@ let batches = [Batch::Textures {
     fn display_list_batch_validation_rejects_gaps_overlaps_and_empty_ranges() {
         use super::{GpuDisplayListBatch as Batch, GpuRenderError};
 
-let gap = [Batch::Rectangles {
+        let gap = [Batch::Rectangles {
             start: 1,
             count: 1,
             coverage: GpuBatchCoverage::HardEdge,
@@ -6608,7 +6608,7 @@ let gap = [Batch::Rectangles {
             Err(GpuRenderError::InvalidBatchRange)
         );
 
-let empty = [Batch::Triangles {
+        let empty = [Batch::Triangles {
             start: 0,
             count: 0,
             coverage: GpuBatchCoverage::HardEdge,
@@ -6623,7 +6623,7 @@ let empty = [Batch::Triangles {
     fn display_list_batch_validation_rejects_overflow_and_unreferenced_geometry() {
         use super::{GpuDisplayListBatch as Batch, GpuRenderError};
 
-let overflow = [Batch::Rectangles {
+        let overflow = [Batch::Rectangles {
             start: usize::MAX,
             count: 2,
             coverage: GpuBatchCoverage::HardEdge,
@@ -6633,7 +6633,7 @@ let overflow = [Batch::Rectangles {
             Err(GpuRenderError::InvalidBatchRange)
         );
 
-let unreferenced = [Batch::Triangles {
+        let unreferenced = [Batch::Triangles {
             start: 0,
             count: 1,
             coverage: GpuBatchCoverage::HardEdge,
