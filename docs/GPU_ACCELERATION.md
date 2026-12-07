@@ -153,7 +153,7 @@ Both the per-font glyph caches and the GPU texture cache now maintain timestamp-
 - [x] Add validated GPU-to-GPU range copies with `copy_u32_from()`; source/destination bounds are checked and zero-length copies are no-ops without allocating CPU staging memory.
 - [ ] Add timestamp-query GPU timing when supported, with a CPU wall-clock fallback and explicit capability reporting.
 - [x] Cache the most recently used compute bind group by stable buffer identity across direct and indirect dispatches; expose `release_cached_bind_group()` so retained resource references can be dropped explicitly. The cache is intentionally one-entry to bound retention.
-- [ ] Measure CPU translation and staging serialization separately from queue uploads and GPU execution.
+- [ ] Complete finer-grained CPU timing by separating resource staging/uploads from command encoding and queue submission; `GpuFrameStats` now exposes translation and combined post-translation preparation/encoding/submission wall-clock timings. GPU execution timing remains a separate timestamp-query task.
 - [ ] Measure cache hit/miss behavior and upload volume for textures and gradient lookup tables.
 - [ ] Profile draw-call count, pipeline switches, buffer growth and command submission.
 - [x] Batch adjacent CPU-rasterized text commands into one transparent layer and one cropped GPU texture upload; replay borrows commands to avoid copying strings/shaped runs, and mixed command boundaries remain ordered.
