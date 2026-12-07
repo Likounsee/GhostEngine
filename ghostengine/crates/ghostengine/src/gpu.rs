@@ -9068,7 +9068,17 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         };
         assert_eq!(hard_edge_pixel(3, 3), &[221, 43, 29, 255]);
         assert_eq!(hard_edge_pixel(33, 22), &[43, 197, 91, 255]);
-        assert_eq!(hard_edge_pixel(34, 3), &[11, 17, 23, 255]);
+        // Check the whole pre-Clear fixture region, not only one sentinel
+        // pixel: neither the discarded rectangle nor the AA path may survive.
+        for y in 1..9 {
+            for x in 30..38 {
+                assert_eq!(
+                    hard_edge_pixel(x, y),
+                    &[11, 17, 23, 255],
+                    "pre-Clear content leaked at ({x}, {y})"
+                );
+            }
+        }
 
         // Resizing recreates both the authoritative and MSAA seed textures;
         // rendering again catches stale snapshot dimensions/bind groups.
