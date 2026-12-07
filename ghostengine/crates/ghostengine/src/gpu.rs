@@ -8980,6 +8980,9 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         let sample_count = target.antialiasing_sample_count();
 
         let mut list = crate::DisplayList::new();
+        // Content before Clear must not leak into the authoritative image or
+        // into the first MSAA snapshot.
+        list.fill_rect(crate::Rect::new(30, 1, 8, 8), crate::Color::rgb(231, 19, 173));
         list.clear_color(crate::Color::rgb(11, 17, 23));
         list.fill_rect(crate::Rect::new(1, 1, 8, 8), crate::Color::rgb(221, 43, 29));
         let mut path = crate::Path::new();
@@ -8994,6 +8997,13 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             0.25,
         )
         .expect("record native-MSAA antialiased path");
+        // CPU-generated coverage must remain a single-sample run between
+        // two native-MSAA runs.
+        list.line_aa(
+            crate::Point::new(1, 29),
+            crate::Point::new(38, 15),
+            crate::Color::rgb(239, 239, 239),
+        );
         list.fill_rect(
             crate::Rect::new(25, 18, 12, 9),
             crate::Color::rgb(43, 197, 91),
@@ -9019,6 +9029,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         let stats = target.last_display_list_stats();
         if sample_count > 1 {
             assert!(stats.gpu_multisample_batches >= 2);
+            assert!(stats.cpu_coverage_batches > 0);
             assert!(stats.hard_edge_batches >= 2);
         } else {
             // Unsupported adapters deliberately take the single-sample path.
@@ -9032,6 +9043,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         };
         assert_eq!(hard_edge_pixel(3, 3), &[221, 43, 29, 255]);
         assert_eq!(hard_edge_pixel(33, 22), &[43, 197, 91, 255]);
+        assert_eq!(hard_edge_pixel(34, 3), &[11, 17, 23, 255]);
 
         // Resizing recreates both the authoritative and MSAA seed textures;
         // rendering again catches stale snapshot dimensions/bind groups.
