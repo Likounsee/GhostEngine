@@ -10364,9 +10364,21 @@ mod tests {
         assert_eq!(
             batches,
             [
-                crate::gpu::GpuDisplayListBatch::Rectangles { start: 0, count: 2, coverage: crate::gpu::GpuBatchCoverage::HardEdge },
-                crate::gpu::GpuDisplayListBatch::Triangles { start: 0, count: 1, coverage: crate::gpu::GpuBatchCoverage::HardEdge },
-                crate::gpu::GpuDisplayListBatch::Rectangles { start: 2, count: 1, coverage: crate::gpu::GpuBatchCoverage::HardEdge },
+                crate::gpu::GpuDisplayListBatch::Rectangles {
+                    start: 0,
+                    count: 2,
+                    coverage: crate::gpu::GpuBatchCoverage::HardEdge,
+                },
+                crate::gpu::GpuDisplayListBatch::Triangles {
+                    start: 0,
+                    count: 1,
+                    coverage: crate::gpu::GpuBatchCoverage::HardEdge,
+                },
+                crate::gpu::GpuDisplayListBatch::Rectangles {
+                    start: 2,
+                    count: 1,
+                    coverage: crate::gpu::GpuBatchCoverage::HardEdge,
+                },
             ]
         );
         let retained_capacities = (
@@ -10483,7 +10495,11 @@ mod tests {
         assert_eq!(rectangles.len(), 1);
         assert_eq!(
             batches,
-            [crate::gpu::GpuDisplayListBatch::Rectangles { start: 0, count: 1, coverage: crate::gpu::GpuBatchCoverage::HardEdge }]
+            [crate::gpu::GpuDisplayListBatch::Rectangles {
+                start: 0,
+                count: 1,
+                coverage: crate::gpu::GpuBatchCoverage::HardEdge,
+            }]
         );
     }
     #[cfg(feature = "gpu-wgpu")]
@@ -10972,9 +10988,21 @@ mod tests {
         assert_eq!(
             batches,
             [
-                Batch::Textures { start: 0, count: 1, coverage: crate::gpu::GpuBatchCoverage::HardEdge },
-                Batch::Rectangles { start: 0, count: 1, coverage: crate::gpu::GpuBatchCoverage::HardEdge },
-                Batch::Textures { start: 1, count: 1, coverage: crate::gpu::GpuBatchCoverage::HardEdge },
+                Batch::Textures {
+                    start: 0,
+                    count: 1,
+                    coverage: crate::gpu::GpuBatchCoverage::HardEdge,
+                },
+                Batch::Rectangles {
+                    start: 0,
+                    count: 1,
+                    coverage: crate::gpu::GpuBatchCoverage::HardEdge,
+                },
+                Batch::Textures {
+                    start: 1,
+                    count: 1,
+                    coverage: crate::gpu::GpuBatchCoverage::HardEdge,
+                },
             ],
         );
     }
@@ -10987,25 +11015,45 @@ mod tests {
         let mut batches = Vec::new();
         super::gpu_record_display_list_batch(
             &mut batches,
-            Batch::Rectangles { start: 0, count: 1, coverage: Coverage::HardEdge },
+            Batch::Rectangles {
+                start: 0,
+                count: 1,
+                coverage: Coverage::HardEdge,
+            },
         )
         .unwrap();
         super::gpu_record_display_list_batch(
             &mut batches,
-            Batch::Rectangles { start: 1, count: 1, coverage: Coverage::CpuCoverage },
+            Batch::Rectangles {
+                start: 1,
+                count: 1,
+                coverage: Coverage::CpuCoverage,
+            },
         )
         .unwrap();
         super::gpu_record_display_list_batch(
             &mut batches,
-            Batch::Rectangles { start: 2, count: 2, coverage: Coverage::CpuCoverage },
+            Batch::Rectangles {
+                start: 2,
+                count: 2,
+                coverage: Coverage::CpuCoverage,
+            },
         )
         .unwrap();
 
         assert_eq!(
             batches,
             [
-                Batch::Rectangles { start: 0, count: 1, coverage: Coverage::HardEdge },
-                Batch::Rectangles { start: 1, count: 3, coverage: Coverage::CpuCoverage },
+                Batch::Rectangles {
+                    start: 0,
+                    count: 1,
+                    coverage: Coverage::HardEdge,
+                },
+                Batch::Rectangles {
+                    start: 1,
+                    count: 3,
+                    coverage: Coverage::CpuCoverage,
+                },
             ]
         );
     }
