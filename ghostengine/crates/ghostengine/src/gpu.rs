@@ -4315,8 +4315,8 @@ mod tests {
                 let row_start = y as usize * width as usize;
                 for x in clipped.x..clipped.x + clipped.width {
                     let index = row_start + x as usize;
-                    cpu_target.pixels_mut()[index] =
-                        color.blend_over(cpu_target.pixels()[index]);
+                    let destination = cpu_target.pixels()[index];
+                    cpu_target.pixels_mut()[index] = color.blend_over(destination);
                 }
             }
         }
