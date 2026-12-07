@@ -8324,6 +8324,90 @@ mod compute_pipeline_tests {
     }
 
     #[test]
+    fn recreated_target_restores_texture_cache_and_native_msaa_resources() {
+        let Some(original_context) = test_context() else {
+            return;
+        };
+        let Some(replacement_context) = test_context() else {
+            return;
+        };
+
+        let texture = Arc::new(
+            crate::Texture::new(
+                2,
+                2,
+                vec![
+                    crate::Color::rgb(231, 17, 29),
+                    crate::Color::rgb(19, 223, 41),
+                    crate::Color::rgb(37, 53, 239),
+                    crate::Color::rgb(211, 197, 23),
+                ],
+            )
+            .expect("create retained texture asset"),
+        );
+        let mut original = GpuOffscreenTarget::new_with_antialiasing(
+            &original_context,
+            24,
+            20,
+            GpuAntialiasingMode::Multisample,
+        )
+        .expect("create original multisample target");
+        original
+            .ensure_texture_cached(Arc::clone(&texture))
+            .expect("upload texture into original target cache");
+
+        let mut recreated = original
+            .recreate(&replacement_context)
+            .expect("recreate target on replacement GPU context");
+        assert_eq!(recreated.width, 24);
+        assert_eq!(recreated.height, 20);
+        assert_eq!(recreated.antialiasing_sample_count(), original.antialiasing_sample_count());
+        assert_eq!(recreated.texture_cache.len(), 1);
+        let restored = recreated
+            .texture_cache
+            .get(&texture.id())
+            .expect("resident texture must be restored");
+        assert!(
+            Arc::ptr_eq(&restored.source, &texture),
+            "recreation must retain the immutable CPU-side texture asset"
+        );
+
+        let mut list = crate::DisplayList::new();
+        list.clear_color(crate::Color::rgb(7, 11, 17));
+        list.draw_texture(
+            Arc::clone(&texture),
+            crate::Rect::new(1, 1, 8, 8),
+            crate::TextureFilter::Nearest,
+        );
+        let mut path = crate::Path::new();
+        path.move_to(crate::Vector::new(5.5, 3.5))
+            .line_to(crate::Vector::new(21.5, 5.5))
+            .line_to(crate::Vector::new(13.5, 18.5))
+            .close();
+        list.fill_path_aa(
+            path,
+            crate::Transform2D::IDENTITY,
+            crate::Color::rgba(223, 71, 149, 181),
+            0.25,
+        )
+        .expect("record AA geometry for recreated target");
+
+        recreated
+            .render_display_list(&list)
+            .expect("render texture and native-AA geometry after recreation");
+        let stats = recreated.last_display_list_stats();
+        if recreated.antialiasing_sample_count() > 1 {
+            assert!(stats.gpu_multisample_batches > 0);
+        } else {
+            assert_eq!(stats.gpu_multisample_batches, 0);
+        }
+        assert_eq!(
+            recreated.read_pixels().expect("read recreated target").len(),
+            24 * 20 * 4
+        );
+    }
+
+    #[test]
     fn compute_pipeline_dispatches_and_reads_back_non_multiple_workgroup_length() {
         let Some(context) = test_context() else {
             return;
