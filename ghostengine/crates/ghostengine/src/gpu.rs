@@ -2395,7 +2395,7 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, };
             ._device
             .create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("GhostEngine MSAA run seed bind group"),
-                layout: &seed_layout,
+                layout: &seed_bind_group_layout,
                 entries: &[wgpu::BindGroupEntry {
                     binding: 0,
                     resource: wgpu::BindingResource::TextureView(&snapshot_view),
