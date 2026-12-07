@@ -8995,6 +8995,19 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             crate::Rect::new(30, 1, 8, 8),
             crate::Color::rgb(231, 19, 173),
         );
+        let mut discarded_aa_path = crate::Path::new();
+        discarded_aa_path
+            .move_to(crate::Vector::new(29.25, 1.5))
+            .line_to(crate::Vector::new(39.0, 1.5))
+            .line_to(crate::Vector::new(34.0, 10.5))
+            .close();
+        list.fill_path_aa(
+            discarded_aa_path,
+            crate::Transform2D::IDENTITY,
+            crate::Color::rgba(19, 233, 197, 211),
+            0.25,
+        )
+        .expect("record antialiased content that Clear must discard");
         list.clear_color(crate::Color::rgb(11, 17, 23));
         list.fill_rect(crate::Rect::new(1, 1, 8, 8), crate::Color::rgb(221, 43, 29));
         let mut path = crate::Path::new();
