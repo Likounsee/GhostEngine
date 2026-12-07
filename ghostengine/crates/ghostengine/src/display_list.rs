@@ -2114,6 +2114,7 @@ impl DisplayList {
             let triangle_start = triangles.len();
             let texture_start = textures.len();
             let gradient_start = gradients.len();
+            let mut coverage = crate::gpu::GpuBatchCoverage::HardEdge;
             match command {
                 Command::Clear(color) => {
                     clear_color = *color;
@@ -2199,6 +2200,9 @@ impl DisplayList {
                     antialias,
                     clip,
                 } => {
+                    if *antialias {
+                        coverage = crate::gpu::GpuBatchCoverage::CpuCoverage;
+                    }
                     let Some(effective_clip) = clip.intersection(target_bounds) else {
                         continue;
                     };
@@ -2260,6 +2264,7 @@ impl DisplayList {
                         PathFillRule::EvenOddAntialiased | PathFillRule::NonZeroAntialiased
                     ) && !gpu_multisampling
                     {
+                        coverage = crate::gpu::GpuBatchCoverage::CpuCoverage;
                         // Preserve the established CPU coverage path when the
                         // adapter cannot multisample this target format.
                         gpu_append_antialiased_path(
@@ -2276,6 +2281,7 @@ impl DisplayList {
                         fill_rule,
                         PathFillRule::EvenOddAntialiased | PathFillRule::NonZeroAntialiased
                     ) {
+                        coverage = crate::gpu::GpuBatchCoverage::GpuMultisample;
                         // 4x MSAA computes edge coverage during GPU rasterization.
                         // Keep the original fill-rule tessellation and clipping;
                         // only the coverage implementation changes.
@@ -2424,6 +2430,9 @@ impl DisplayList {
                     }
                 }
                 Command::DrawText { .. } | Command::DrawShapedText { .. } => {
+                    // Glyph edge coverage is already stored in the CPU-rasterized
+                    // atlas; do not classify these texture quads as MSAA geometry.
+                    coverage = crate::gpu::GpuBatchCoverage::CpuCoverage;
                     // Adjacent text commands share one ordered glyph atlas where
                     // possible. Complex affine/fallback text retains the CPU path.
                     // The first command in a consecutive text run processes the
@@ -2732,8 +2741,8 @@ impl DisplayList {
                     // target-wide MSAA, a native triangle mesh would turn those
                     // fractional edge pixels into hard edges, so retain the CPU
                     // coverage path for every stroke in single-sample mode.
-                    if !gpu_multisampling
-                        || !gpu_append_native_stroke(
+                    let native_multisample = gpu_multisampling
+                        && gpu_append_native_stroke(
                             geometry,
                             *style,
                             *color,
@@ -2742,8 +2751,11 @@ impl DisplayList {
                             width,
                             height,
                             triangles,
-                        )?
-                    {
+                        )?;
+                    if native_multisample {
+                        coverage = crate::gpu::GpuBatchCoverage::GpuMultisample;
+                    } else {
+                        coverage = crate::gpu::GpuBatchCoverage::CpuCoverage;
                         gpu_append_stroke_path(
                             geometry,
                             *style,
@@ -2765,6 +2777,7 @@ impl DisplayList {
                 crate::gpu::GpuDisplayListBatch::Rectangles {
                     start: rectangle_start,
                     count: rectangles.len().saturating_sub(rectangle_start),
+                    coverage,
                 },
             )?;
             gpu_record_display_list_batch(
@@ -2772,6 +2785,7 @@ impl DisplayList {
                 crate::gpu::GpuDisplayListBatch::Triangles {
                     start: triangle_start,
                     count: triangles.len().saturating_sub(triangle_start),
+                    coverage,
                 },
             )?;
             gpu_record_display_list_batch(
@@ -2779,6 +2793,7 @@ impl DisplayList {
                 crate::gpu::GpuDisplayListBatch::Textures {
                     start: texture_start,
                     count: textures.len().saturating_sub(texture_start),
+                    coverage,
                 },
             )?;
             gpu_record_display_list_batch(
@@ -2786,6 +2801,7 @@ impl DisplayList {
                 crate::gpu::GpuDisplayListBatch::Gradients {
                     start: gradient_start,
                     count: gradients.len().saturating_sub(gradient_start),
+                    coverage,
                 },
             )?;
         }
@@ -5838,86 +5854,70 @@ fn gpu_record_display_list_batch(
     batches: &mut Vec<crate::gpu::GpuDisplayListBatch>,
     batch: crate::gpu::GpuDisplayListBatch,
 ) -> Result<(), crate::gpu::GpuRenderError> {
+    use crate::gpu::{GpuBatchCoverage, GpuDisplayListBatch as Batch};
+
     match batch {
-        crate::gpu::GpuDisplayListBatch::Rectangles { count: 0, .. }
-        | crate::gpu::GpuDisplayListBatch::Triangles { count: 0, .. }
-        | crate::gpu::GpuDisplayListBatch::Textures { count: 0, .. }
-        | crate::gpu::GpuDisplayListBatch::Gradients { count: 0, .. } => return Ok(()),
+        Batch::Rectangles { count: 0, .. }
+        | Batch::Triangles { count: 0, .. }
+        | Batch::Textures { count: 0, .. }
+        | Batch::Gradients { count: 0, .. } => return Ok(()),
         _ => {}
     }
+
     if let Some(previous) = batches.last_mut() {
-        match (previous, batch) {
+        let merged = match (previous, batch) {
             (
-                crate::gpu::GpuDisplayListBatch::Rectangles { start, count },
-                crate::gpu::GpuDisplayListBatch::Rectangles {
-                    start: next_start,
-                    count: next_count,
-                },
-            ) if start.saturating_add(*count) == next_start => {
+                Batch::Rectangles { start, count, coverage },
+                Batch::Rectangles { start: next_start, count: next_count, coverage: next_coverage },
+            ) if *coverage == next_coverage && start.checked_add(*count) == Some(next_start) => {
                 *count = count.checked_add(next_count).ok_or(
-                    crate::gpu::GpuRenderError::AllocationFailed {
-                        requested_bytes: usize::MAX,
-                    },
+                    crate::gpu::GpuRenderError::AllocationFailed { requested_bytes: usize::MAX },
                 )?;
-                return Ok(());
+                true
             }
             (
-                crate::gpu::GpuDisplayListBatch::Triangles { start, count },
-                crate::gpu::GpuDisplayListBatch::Triangles {
-                    start: next_start,
-                    count: next_count,
-                },
-            ) if start.saturating_add(*count) == next_start => {
+                Batch::Triangles { start, count, coverage },
+                Batch::Triangles { start: next_start, count: next_count, coverage: next_coverage },
+            ) if *coverage == next_coverage && start.checked_add(*count) == Some(next_start) => {
                 *count = count.checked_add(next_count).ok_or(
-                    crate::gpu::GpuRenderError::AllocationFailed {
-                        requested_bytes: usize::MAX,
-                    },
+                    crate::gpu::GpuRenderError::AllocationFailed { requested_bytes: usize::MAX },
                 )?;
-                return Ok(());
+                true
             }
             (
-                crate::gpu::GpuDisplayListBatch::Textures { start, count },
-                crate::gpu::GpuDisplayListBatch::Textures {
-                    start: next_start,
-                    count: next_count,
-                },
-            ) if start.saturating_add(*count) == next_start => {
+                Batch::Textures { start, count, coverage },
+                Batch::Textures { start: next_start, count: next_count, coverage: next_coverage },
+            ) if *coverage == next_coverage && start.checked_add(*count) == Some(next_start) => {
                 *count = count.checked_add(next_count).ok_or(
-                    crate::gpu::GpuRenderError::AllocationFailed {
-                        requested_bytes: usize::MAX,
-                    },
+                    crate::gpu::GpuRenderError::AllocationFailed { requested_bytes: usize::MAX },
                 )?;
-                return Ok(());
+                true
             }
             (
-                crate::gpu::GpuDisplayListBatch::Gradients { start, count },
-                crate::gpu::GpuDisplayListBatch::Gradients {
-                    start: next_start,
-                    count: next_count,
-                },
-            ) if start.saturating_add(*count) == next_start => {
+                Batch::Gradients { start, count, coverage },
+                Batch::Gradients { start: next_start, count: next_count, coverage: next_coverage },
+            ) if *coverage == next_coverage && start.checked_add(*count) == Some(next_start) => {
                 *count = count.checked_add(next_count).ok_or(
-                    crate::gpu::GpuRenderError::AllocationFailed {
-                        requested_bytes: usize::MAX,
-                    },
+                    crate::gpu::GpuRenderError::AllocationFailed { requested_bytes: usize::MAX },
                 )?;
-                return Ok(());
+                true
             }
-            _ => {}
+            _ => false,
+        };
+        if merged {
+            return Ok(());
         }
     }
-    batches
-        .try_reserve(1)
-        .map_err(|_| crate::gpu::GpuRenderError::AllocationFailed {
-            requested_bytes: batches
-                .len()
-                .saturating_add(1)
-                .saturating_mul(core::mem::size_of::<crate::gpu::GpuDisplayListBatch>()),
-        })?;
+
+    batches.try_reserve(1).map_err(|_| crate::gpu::GpuRenderError::AllocationFailed {
+        requested_bytes: batches
+            .len()
+            .saturating_add(1)
+            .saturating_mul(core::mem::size_of::<crate::gpu::GpuDisplayListBatch>()),
+    })?;
     batches.push(batch);
     Ok(())
 }
-
 #[cfg(feature = "gpu-wgpu")]
 fn gpu_append_clipped_mesh_triangles(
     mesh: &[[crate::Vector; 3]],
@@ -10297,9 +10297,9 @@ mod tests {
         assert_eq!(
             batches,
             [
-                crate::gpu::GpuDisplayListBatch::Rectangles { start: 0, count: 2 },
-                crate::gpu::GpuDisplayListBatch::Triangles { start: 0, count: 1 },
-                crate::gpu::GpuDisplayListBatch::Rectangles { start: 2, count: 1 },
+                crate::gpu::GpuDisplayListBatch::Rectangles { start: 0, count: 2, coverage: crate::gpu::GpuBatchCoverage::HardEdge },
+                crate::gpu::GpuDisplayListBatch::Triangles { start: 0, count: 1, coverage: crate::gpu::GpuBatchCoverage::HardEdge },
+                crate::gpu::GpuDisplayListBatch::Rectangles { start: 2, count: 1, coverage: crate::gpu::GpuBatchCoverage::HardEdge },
             ]
         );
         let retained_capacities = (
@@ -10416,7 +10416,7 @@ mod tests {
         assert_eq!(rectangles.len(), 1);
         assert_eq!(
             batches,
-            [crate::gpu::GpuDisplayListBatch::Rectangles { start: 0, count: 1 }]
+            [crate::gpu::GpuDisplayListBatch::Rectangles { start: 0, count: 1, coverage: crate::gpu::GpuBatchCoverage::HardEdge }]
         );
     }
     #[cfg(feature = "gpu-wgpu")]
@@ -10905,9 +10905,9 @@ mod tests {
         assert_eq!(
             batches,
             [
-                Batch::Textures { start: 0, count: 1 },
-                Batch::Rectangles { start: 0, count: 1 },
-                Batch::Textures { start: 1, count: 1 },
+                Batch::Textures { start: 0, count: 1, coverage: crate::gpu::GpuBatchCoverage::HardEdge },
+                Batch::Rectangles { start: 0, count: 1, coverage: crate::gpu::GpuBatchCoverage::HardEdge },
+                Batch::Textures { start: 1, count: 1, coverage: crate::gpu::GpuBatchCoverage::HardEdge },
             ],
         );
     }
