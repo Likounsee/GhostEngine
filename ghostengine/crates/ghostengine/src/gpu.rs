@@ -9152,17 +9152,10 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
 
         // Exercise real device texture creation for every supported native
         // sample count, rather than relying only on synthetic feature flags.
-        for (sample_count, feature) in [
-            (4, Flags::MULTISAMPLE_X4),
-            (2, Flags::MULTISAMPLE_X2),
-        ] {
+        for (sample_count, feature) in [(4, Flags::MULTISAMPLE_X4), (2, Flags::MULTISAMPLE_X2)] {
             if flags.contains(feature | resolve) {
-                let attachment = super::create_multisample_attachment(
-                    &context,
-                    16,
-                    12,
-                    sample_count,
-                );
+                let attachment =
+                    super::create_multisample_attachment(&context, 16, 12, sample_count);
                 assert!(
                     attachment.is_some(),
                     "adapter advertised {sample_count}x MSAA but attachment creation failed"
