@@ -2408,9 +2408,11 @@ impl DisplayList {
                         if subpath.closed {
                             let start = points[points.len() - 1];
                             let end = points[0];
+                            // The closing edge uses the same half-pixel to pixel
+                            // mapping as the preceding segments.
                             gpu_append_line_pixels(
-                                Point::new(start.x.round() as i32, start.y.round() as i32),
-                                Point::new(end.x.round() as i32, end.y.round() as i32),
+                                Point::new(start.x.floor() as i32, start.y.floor() as i32),
+                                Point::new(end.x.floor() as i32, end.y.floor() as i32),
                                 *color,
                                 false,
                                 effective_clip,
