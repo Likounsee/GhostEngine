@@ -3315,13 +3315,13 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, };
             let multisampled_run = coverage == GpuBatchCoverage::GpuMultisample && self.sample_count > 1;
             if multisampled_run {
                 encoder.copy_texture_to_texture(
-                    wgpu::ImageCopyTexture {
+                    wgpu::TexelCopyTextureInfo {
                         texture: &self._texture,
                         mip_level: 0,
                         origin: wgpu::Origin3d::ZERO,
                         aspect: wgpu::TextureAspect::All,
                     },
-                    wgpu::ImageCopyTexture {
+                    wgpu::TexelCopyTextureInfo {
                         texture: self._snapshot_texture.as_ref().expect("MSAA run requires a seed snapshot"),
                         mip_level: 0,
                         origin: wgpu::Origin3d::ZERO,
