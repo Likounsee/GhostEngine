@@ -8409,6 +8409,14 @@ mod compute_pipeline_tests {
         } else {
             assert_eq!(stats.gpu_multisample_batches, 0);
         }
+        let restored_texture_pixel = recreated
+            .read_pixels_region(crate::Rect::new(2, 2, 1, 1))
+            .expect("read restored texture interior pixel");
+        assert_eq!(
+            restored_texture_pixel,
+            [231, 17, 29, 255],
+            "recreated target must render the restored texture cache, not merely retain its CPU asset"
+        );
         assert_eq!(
             recreated
                 .read_pixels()
