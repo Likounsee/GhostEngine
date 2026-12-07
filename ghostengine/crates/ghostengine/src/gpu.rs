@@ -5287,6 +5287,10 @@ mod tests {
             frame_stats.cpu_resource_prepare_upload_time_ns > 0,
             "CPU resource preparation/upload timing must be populated",
         );
+        assert!(
+            frame_stats.cpu_encode_submit_time_ns > 0,
+            "CPU command encoding/submission timing must be populated",
+        );
 
         target
             .render_display_list(&list)
