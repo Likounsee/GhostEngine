@@ -4201,14 +4201,14 @@ mod tests {
 
     #[test]
     fn translucent_rectangle_compositing_matches_cpu_framebuffer() {
-        let context = match block_on(GpuContext::request(GpuRequestOptions::default())) {
+        let context = match pollster::block_on(GpuContext::request(GpuRequestOptions::default())) {
             Ok(context) => context,
             Err(GpuInitError::AdapterUnavailable(_)) => {
                 let fallback = GpuRequestOptions {
                     force_fallback_adapter: true,
                     ..GpuRequestOptions::default()
                 };
-                match block_on(GpuContext::request(fallback)) {
+                match pollster::block_on(GpuContext::request(fallback)) {
                     Ok(context) => context,
                     Err(GpuInitError::AdapterUnavailable(_)) => return,
                     Err(error) => panic!("fallback GPU adapter could not initialize: {error}"),
