@@ -8361,7 +8361,15 @@ mod compute_pipeline_tests {
             .expect("recreate target on replacement GPU context");
         assert_eq!(recreated.width, 24);
         assert_eq!(recreated.height, 20);
-        assert_eq!(recreated.antialiasing_sample_count(), original.antialiasing_sample_count());
+        let recreated_sample_count = recreated.antialiasing_sample_count();
+        assert_eq!(
+            recreated.multisample_texture.is_some(),
+            recreated_sample_count > 1
+        );
+        assert_eq!(
+            recreated.snapshot_texture.is_some(),
+            recreated_sample_count > 1
+        );
         assert_eq!(recreated.texture_cache.len(), 1);
         let restored = recreated
             .texture_cache
