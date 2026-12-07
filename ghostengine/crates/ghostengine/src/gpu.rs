@@ -8219,4 +8219,89 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             "solid GPU triangles must match CPU pixel-center coverage, including clipping and degenerate geometry"
         );
     }
+
+    #[test]
+    fn mixed_display_list_primitives_match_cpu_pixel_output() {
+        let Some(context) = test_context() else {
+            return;
+        };
+
+        let width = 37;
+        let height = 29;
+        let clear = crate::Color::rgb(9, 13, 17);
+        let mut list = crate::DisplayList::new();
+        list.clear_color(clear);
+        list.fill_rect(
+            crate::Rect::new(1, 1, 11, 7),
+            crate::Color::rgba(221, 43, 29, 191),
+        );
+        list.fill_triangle(
+            crate::Point::new(5, 5),
+            crate::Point::new(20, 3),
+            crate::Point::new(12, 16),
+            crate::Color::rgb(27, 113, 219),
+        )
+        .expect("record triangle");
+        list.line(
+            crate::Point::new(0, 20),
+            crate::Point::new(35, 25),
+            crate::Color::rgb(43, 207, 91),
+        );
+        list.fill_ellipse(
+            crate::Point::new(26, 8),
+            6,
+            4,
+            crate::Color::rgba(229, 181, 31, 173),
+        )
+        .expect("record ellipse");
+        list.fill_rounded_rect(
+            crate::Rect::new(4, 17, 15, 10),
+            3,
+            crate::Color::rgb(191, 61, 173),
+        )
+        .expect("record rounded rectangle");
+        list.stroke_rect(
+            crate::Rect::new(22, 16, 12, 10),
+            crate::Color::rgb(239, 239, 239),
+        );
+
+        let clip = crate::Rect::new(8, 2, 24, 23);
+        list.push_clip(clip);
+        list.fill_ellipse(
+            crate::Point::new(20, 14),
+            11,
+            8,
+            crate::Color::rgba(37, 191, 211, 127),
+        )
+        .expect("record clipped ellipse");
+        assert!(list.pop_clip());
+
+        let mut gpu_target = super::GpuOffscreenTarget::new_with_antialiasing(
+            &context,
+            width,
+            height,
+            super::GpuAntialiasingMode::CpuCoverage,
+        )
+        .expect("create mixed-primitive GPU target");
+        gpu_target
+            .render_display_list(&list)
+            .expect("render mixed GPU display list");
+        let gpu_pixels = gpu_target
+            .read_pixels()
+            .expect("read mixed GPU display-list pixels");
+
+        let mut cpu_target =
+            crate::Framebuffer::new(width, height, clear).expect("create CPU reference");
+        crate::DisplayListRenderer::new().replay(&list, &mut cpu_target);
+        let cpu_pixels: Vec<u8> = cpu_target
+            .pixels()
+            .iter()
+            .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
+            .collect();
+
+        assert_eq!(
+            gpu_pixels, cpu_pixels,
+            "mixed GPU display-list primitives must preserve CPU output, ordering, clipping and alpha compositing"
+        );
+    }
 }
