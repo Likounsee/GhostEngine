@@ -92,6 +92,8 @@ pub struct HostCapabilities {
 pub enum HostRunControl {
     /// Close the host and finish the event loop.
     Exit,
+    /// Toggle the native window's borderless fullscreen state.
+    ToggleFullscreen,
     /// Wait until the operating system or user input requests another frame.
     /// Use RedrawAfter to request a paced animation frame.
     Wait,
