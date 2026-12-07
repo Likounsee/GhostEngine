@@ -9388,15 +9388,21 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             return;
         };
 
-        let mut target = GpuOffscreenTarget::new_with_antialiasing(
-            &context,
-            48,
-            40,
-            GpuAntialiasingMode::Multisample,
-        )
-        .expect("create mixed-resource MSAA target");
-        if target.antialiasing_sample_count() == 1 {
-            // The forced 1x test covers this adapter capability fallback. This
+        let format_flags = context
+            ._adapter
+            .get_texture_format_features(wgpu::TextureFormat::Rgba8Unorm)
+            .flags;
+        let sample_counts: Vec<u32> = [(4, wgpu::TextureFormatFeatureFlags::MULTISAMPLE_X4),
+            (2, wgpu::TextureFormatFeatureFlags::MULTISAMPLE_X2)]
+            .into_iter()
+            .filter_map(|(count, feature)| {
+                format_flags
+                    .contains(feature | wgpu::TextureFormatFeatureFlags::MULTISAMPLE_RESOLVE)
+                    .then_some(count)
+            })
+            .collect();
+        if sample_counts.is_empty() {
+            // The forced 1x test covers the adapter capability fallback. This
             // regression specifically verifies native-MSAA run interleaving.
             return;
         }
@@ -9480,24 +9486,6 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
             .collect();
 
-        target
-            .render_display_list(&list)
-            .expect("render interleaved texture/gradient/MSAA display list");
-        let stats = target.last_display_list_stats();
-        assert!(
-            stats.gpu_multisample_batches > 0,
-            "the antialiased path must execute through a native-MSAA run"
-        );
-        assert!(
-            stats.hard_edge_batches >= 4,
-            "textures and gradients on both sides of MSAA must remain hard-edge batches"
-        );
-
-        let gpu_pixels = target
-            .read_pixels()
-            .expect("read mixed-resource MSAA output");
-        assert_eq!(gpu_pixels.len(), cpu_pixels.len());
-
         fn distance_to_segment(point: (f32, f32), start: (f32, f32), end: (f32, f32)) -> f32 {
             let segment = (end.0 - start.0, end.1 - start.1);
             let relative = (point.0 - start.0, point.1 - start.1);
@@ -9511,29 +9499,60 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             (point.0 - nearest.0).hypot(point.1 - nearest.1)
         }
 
-        let mut compared_pixels = 0_usize;
-        for y in 0..40_usize {
-            for x in 0..48_usize {
-                let center = (x as f32 + 0.5, y as f32 + 0.5);
-                let boundary_distance = distance_to_segment(center, triangle[0], triangle[1])
-                    .min(distance_to_segment(center, triangle[1], triangle[2]))
-                    .min(distance_to_segment(center, triangle[2], triangle[0]));
-                if boundary_distance < 1.25 {
-                    continue;
+        for sample_count in sample_counts {
+            let mut target = GpuOffscreenTarget::new_with_context_and_sample_count(
+                context.clone(),
+                48,
+                40,
+                GpuAntialiasingMode::Multisample,
+                sample_count,
+            )
+            .expect("create mixed-resource target at supported sample count");
+            assert_eq!(target.antialiasing_sample_count(), sample_count);
+            target
+                .render_display_list(&list)
+                .expect("render interleaved texture/gradient/MSAA display list");
+            let stats = target.last_display_list_stats();
+            assert!(
+                stats.gpu_multisample_batches > 0,
+                "the antialiased path must execute through a native {sample_count}x MSAA run"
+            );
+            assert!(
+                stats.hard_edge_batches >= 4,
+                "textures and gradients on both sides of {sample_count}x MSAA must remain hard-edge batches"
+            );
+
+            let gpu_pixels = target
+                .read_pixels()
+                .expect("read mixed-resource MSAA output");
+            assert_eq!(gpu_pixels.len(), cpu_pixels.len());
+
+            let mut compared_pixels = 0_usize;
+            for y in 0..40_usize {
+                for x in 0..48_usize {
+                    let center = (x as f32 + 0.5, y as f32 + 0.5);
+                    let boundary_distance = distance_to_segment(center, triangle[0], triangle[1])
+                        .min(distance_to_segment(center, triangle[1], triangle[2]))
+                        .min(distance_to_segment(center, triangle[2], triangle[0]));
+                    if boundary_distance < 1.25 {
+                        continue;
+                    }
+                    let offset = (y * 48 + x) * 4;
+                    super::tests::assert_premultiplied_rgba_matches_cpu(
+                        &gpu_pixels[offset..offset + 4],
+                        &cpu_pixels[offset..offset + 4],
+                        &format!(
+                            "interleaved translucent resources at {sample_count}x ({x}, {y})"
+                        ),
+                    );
+                    compared_pixels += 1;
                 }
-                let offset = (y * 48 + x) * 4;
-                super::tests::assert_premultiplied_rgba_matches_cpu(
-                    &gpu_pixels[offset..offset + 4],
-                    &cpu_pixels[offset..offset + 4],
-                    &format!("interleaved translucent resources at ({x}, {y})"),
-                );
-                compared_pixels += 1;
             }
+            assert!(
+                compared_pixels > (48 * 40) / 2,
+                "mixed-resource parity at {sample_count}x must cover most of the target; got {compared_pixels} pixels"
+            );
         }
-        assert!(
-            compared_pixels > (48 * 40) / 2,
-            "mixed-resource parity must cover most of the target; got {compared_pixels} pixels"
-        );
     }
 
     #[test]
