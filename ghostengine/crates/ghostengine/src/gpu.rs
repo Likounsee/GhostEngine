@@ -8373,6 +8373,39 @@ mod compute_pipeline_tests {
             matches!(original.read_pixels(), Err(GpuRenderError::DeviceLost(_))),
             "a target backed by a destroyed device must reject readback"
         );
+        assert!(
+            matches!(
+                original.read_pixels_region(crate::Rect::new(0, 0, 1, 1)),
+                Err(GpuRenderError::DeviceLost(_))
+            ),
+            "regional readback must reject a destroyed device before allocating output"
+        );
+        let mut retained_output = vec![0xA5, 0x5A];
+        assert!(matches!(
+            original.read_pixels_into(&mut retained_output),
+            Err(GpuRenderError::DeviceLost(_))
+        ));
+        assert_eq!(
+            retained_output,
+            [0xA5, 0x5A],
+            "failed readback must leave caller-owned output untouched"
+        );
+
+        let mut rejected_list = crate::DisplayList::new();
+        rejected_list.clear_color(crate::Color::rgb(101, 103, 107));
+        assert!(matches!(
+            original.render_display_list(&rejected_list),
+            Err(GpuRenderError::DeviceLost(_))
+        ));
+        assert!(matches!(
+            original.resize(32, 28),
+            Err(GpuRenderError::DeviceLost(_))
+        ));
+        assert_eq!(
+            (original.width, original.height),
+            (24, 20),
+            "failed resize must not mutate target dimensions"
+        );
 
         let mut recreated = original
             .recreate(&replacement_context)

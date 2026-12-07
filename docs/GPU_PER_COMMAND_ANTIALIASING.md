@@ -121,8 +121,10 @@ Adapter-backed tests currently cover:
 9. target resize rebuilds the MSAA snapshot resources before another native-AA render;
 10. adapters with no supported MSAA count take the single-sample fallback branch;
 11. a controlled `Device::destroy()` event reaches the registered WGPU device-lost callback,
-    makes readback fail with `GpuRenderError::DeviceLost`, and permits target recreation on a
-    replacement context while restoring cached CPU texture assets and native-MSAA resources.
+    rejects full and regional readback, rendering and resize with `GpuRenderError::DeviceLost`,
+    leaves caller-owned readback storage and target dimensions unchanged, and permits target
+    recreation on a replacement context while restoring cached CPU texture assets and
+    native-MSAA resources.
 
 Still required before completion:
 
