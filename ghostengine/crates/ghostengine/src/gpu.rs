@@ -2329,6 +2329,7 @@ struct VertexOutput {
         result
     }
 
+    #[rustfmt::skip]
     fn render_mixed_batches(
         &mut self,
         input: GpuMixedBatchInput<'_>,
