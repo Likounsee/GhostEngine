@@ -2946,7 +2946,7 @@ struct VertexOutput {
                         pass.set_vertex_buffer(0, self.vertex_buffer.slice(..));
                         pass.draw(0..6, start..end);
                     }
-                    GpuDisplayListBatch::Textures { start, count } => {
+                    GpuDisplayListBatch::Textures { start, count, .. } => {
                         pass.set_pipeline(&self.texture_pipeline);
                         pass.set_vertex_buffer(0, self.texture_vertex_buffer.slice(..));
                         let end = start + count;
@@ -6447,10 +6447,10 @@ mod tests {
             make_draw(other, TextureFilter::Nearest),
         ];
         let batches = [
-            Batch::Rectangles { start: 0, count: 2 },
-            Batch::Textures { start: 0, count: 3 },
-            Batch::Triangles { start: 0, count: 1 },
-            Batch::Gradients { start: 0, count: 1 },
+            Batch::Rectangles { start: 0, count: 2, coverage: GpuBatchCoverage::HardEdge },
+            Batch::Textures { start: 0, count: 3, coverage: GpuBatchCoverage::HardEdge },
+            Batch::Triangles { start: 0, count: 1, coverage: GpuBatchCoverage::HardEdge },
+            Batch::Gradients { start: 0, count: 1, coverage: GpuBatchCoverage::HardEdge },
         ];
 
         // One rectangle draw, two texture runs, one triangle draw and one gradient draw.
@@ -6475,9 +6475,9 @@ mod tests {
     fn display_list_batch_validation_accepts_ordered_texture_ranges() {
         use super::GpuDisplayListBatch as Batch;
         let batches = [
-            Batch::Textures { start: 0, count: 2 },
-            Batch::Rectangles { start: 0, count: 1 },
-            Batch::Textures { start: 2, count: 1 },
+            Batch::Textures { start: 0, count: 2, coverage: GpuBatchCoverage::HardEdge },
+            Batch::Rectangles { start: 0, count: 1, coverage: GpuBatchCoverage::HardEdge },
+            Batch::Textures { start: 2, count: 1, coverage: GpuBatchCoverage::HardEdge },
         ];
         assert_eq!(
             super::validate_display_list_batches(1, 0, 3, 0, &batches),
@@ -6497,7 +6497,7 @@ mod tests {
     #[test]
     fn display_list_batch_validation_rejects_texture_gaps() {
         use super::{GpuDisplayListBatch as Batch, GpuRenderError};
-        let batches = [Batch::Textures { start: 1, count: 1 }];
+        let batches = [Batch::Textures { start: 1, count: 1, coverage: GpuBatchCoverage::HardEdge }];
         assert_eq!(
             super::validate_display_list_batches(0, 0, 2, 0, &batches),
             Err(GpuRenderError::InvalidBatchRange)
@@ -6508,22 +6508,22 @@ mod tests {
     fn display_list_batch_validation_rejects_gaps_overlaps_and_empty_ranges() {
         use super::{GpuDisplayListBatch as Batch, GpuRenderError};
 
-        let gap = [Batch::Rectangles { start: 1, count: 1 }];
+        let gap = [Batch::Rectangles { start: 1, count: 1, coverage: GpuBatchCoverage::HardEdge }];
         assert_eq!(
             super::validate_display_list_batches(2, 0, 0, 0, &gap),
             Err(GpuRenderError::InvalidBatchRange)
         );
 
         let overlap = [
-            Batch::Rectangles { start: 0, count: 2 },
-            Batch::Rectangles { start: 1, count: 1 },
+            Batch::Rectangles { start: 0, count: 2, coverage: GpuBatchCoverage::HardEdge },
+            Batch::Rectangles { start: 1, count: 1, coverage: GpuBatchCoverage::HardEdge },
         ];
         assert_eq!(
             super::validate_display_list_batches(3, 0, 0, 0, &overlap),
             Err(GpuRenderError::InvalidBatchRange)
         );
 
-        let empty = [Batch::Triangles { start: 0, count: 0 }];
+        let empty = [Batch::Triangles { start: 0, count: 0, coverage: GpuBatchCoverage::HardEdge }];
         assert_eq!(
             super::validate_display_list_batches(0, 0, 0, 0, &empty),
             Err(GpuRenderError::InvalidBatchRange)
@@ -6537,13 +6537,14 @@ mod tests {
         let overflow = [Batch::Rectangles {
             start: usize::MAX,
             count: 2,
+            coverage: GpuBatchCoverage::HardEdge,
         }];
         assert_eq!(
             super::validate_display_list_batches(0, 0, 0, 0, &overflow),
             Err(GpuRenderError::InvalidBatchRange)
         );
 
-        let unreferenced = [Batch::Triangles { start: 0, count: 1 }];
+        let unreferenced = [Batch::Triangles { start: 0, count: 1, coverage: GpuBatchCoverage::HardEdge }];
         assert_eq!(
             super::validate_display_list_batches(0, 2, 0, 0, &unreferenced),
             Err(GpuRenderError::InvalidBatchRange)
