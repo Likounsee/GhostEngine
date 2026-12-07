@@ -9291,6 +9291,14 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             )
             .expect("record AA path for forced sample count");
 
+            let mut cpu_reference = crate::Framebuffer::new(32, 24);
+            crate::DisplayListRenderer::new().replay(&list, &mut cpu_reference);
+            let cpu_pixels: Vec<u8> = cpu_reference
+                .pixels()
+                .iter()
+                .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
+                .collect();
+
             target
                 .render_display_list(&list)
                 .expect("execute full renderer at forced sample count");
@@ -9329,6 +9337,14 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
                 &[11, 17, 23, 255],
                 "clear color changed outside geometry at {sample_count}x"
             );
+            for (x, y) in [(4, 4), (20, 10)] {
+                let offset = (y * 32 + x) * 4;
+                super::tests::assert_premultiplied_rgba_matches_cpu(
+                    pixel_at(x, y),
+                    &cpu_pixels[offset..offset + 4],
+                    &format!("forced {sample_count}x CPU/GPU interior pixel ({x}, {y})"),
+                );
+            }
         }
     }
 
