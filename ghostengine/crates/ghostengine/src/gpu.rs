@@ -8379,6 +8379,79 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     }
 
     #[test]
+    fn cpu_coverage_keeps_antialiased_commands_and_hard_edges_independent() {
+        let Some(context) = test_context() else {
+            return;
+        };
+
+        let width = 32;
+        let height = 24;
+        let clear = crate::Color::rgb(13, 17, 21);
+        let mut list = crate::DisplayList::new();
+        list.clear_color(clear);
+
+        // Hard-edge commands and coverage-generated AA commands deliberately
+        // alternate so a fallback cannot silently soften neighboring geometry.
+        list.fill_rect(
+            crate::Rect::new(1, 1, 8, 6),
+            crate::Color::rgb(221, 43, 29),
+        );
+        list.fill_triangle(
+            crate::Point::new(11, 2),
+            crate::Point::new(25, 4),
+            crate::Point::new(16, 13),
+            crate::Color::rgb(27, 113, 219),
+        )
+        .expect("record hard-edge triangle");
+        list.fill_ellipse_aa(
+            crate::Point::new(9, 15),
+            5,
+            4,
+            crate::Color::rgb(43, 197, 91),
+        )
+        .expect("record antialiased ellipse");
+        list.fill_rounded_rect_aa(
+            crate::Rect::new(18, 11, 12, 10),
+            4,
+            crate::Color::rgb(229, 181, 31),
+        )
+        .expect("record antialiased rounded rectangle");
+        list.line_aa(
+            crate::Point::new(1, 22),
+            crate::Point::new(30, 17),
+            crate::Color::rgb(239, 239, 239),
+        );
+
+        let mut cpu_target =
+            crate::Framebuffer::new(width, height, clear).expect("create CPU reference");
+        crate::DisplayListRenderer::new().replay(&list, &mut cpu_target);
+        let cpu_pixels: Vec<u8> = cpu_target
+            .pixels()
+            .iter()
+            .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
+            .collect();
+
+        let mut gpu_target = super::GpuOffscreenTarget::new_with_antialiasing(
+            &context,
+            width,
+            height,
+            super::GpuAntialiasingMode::CpuCoverage,
+        )
+        .expect("create CPU-coverage mixed-AA target");
+        gpu_target
+            .render_display_list(&list)
+            .expect("render mixed antialiased and hard-edge display list");
+        let gpu_pixels = gpu_target
+            .read_pixels()
+            .expect("read mixed-AA GPU pixels");
+
+        assert_eq!(
+            gpu_pixels, cpu_pixels,
+            "CPU-coverage AA commands must match CPU output without softening adjacent hard-edge commands"
+        );
+    }
+
+    #[test]
     fn interleaved_translucent_display_list_batches_match_cpu_compositing_order() {
         let Some(context) = test_context() else {
             return;
