@@ -4171,6 +4171,28 @@ mod tests {
         GpuRectInstance, GpuRenderError, GpuRequestOptions, GpuTriangle,
     };
 
+    struct ThreadWake(std::thread::Thread);
+    impl Wake for ThreadWake {
+        fn wake(self: Arc<Self>) {
+            self.0.unpark();
+        }
+        fn wake_by_ref(self: &Arc<Self>) {
+            self.0.unpark();
+        }
+    }
+
+    fn block_on<F: Future>(future: F) -> F::Output {
+        let waker = Waker::from(Arc::new(ThreadWake(std::thread::current())));
+        let mut context = Context::from_waker(&waker);
+        let mut future = std::pin::pin!(future);
+        loop {
+            match future.as_mut().poll(&mut context) {
+                Poll::Ready(output) => return output,
+                Poll::Pending => std::thread::park(),
+            }
+        }
+    }
+
     // WGPU source-over blending stores premultiplied RGB in the RGBA8 target,
     // while the CPU framebuffer uses straight alpha. Compare equivalent values.
     fn assert_bilinear_rgba_matches_cpu(gpu: &[u8], cpu: &[u8], context: &str) {
