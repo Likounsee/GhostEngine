@@ -42,6 +42,10 @@ The general-purpose WGSL compute API is a supporting capability and is deliberat
 
 The WGPU off-screen target exposes `last_display_list_stats()` and `GpuFrameStats`. After a successful display-list submission, callers can inspect primitive counts, encoded draw-call count, geometry-buffer upload bytes, gradient-lookup upload bytes, texture pixel bytes uploaded on cache misses, texture-cache hits/misses/evictions and GPU buffer growth events. It also reports the logical CPU bytes retained by the text fallback and shaped-atlas scratch after submission (a retained-memory snapshot, not per-frame allocation volume). Texture-cache upload bytes are tracked separately from vertex-buffer uploads. Four CPU wall-clock counters now expose display-list translation, the combined post-translation phase, resource preparation/staging/uploads before command encoding, and command encoding plus queue submission. The two sub-phase measurements are bounded by the combined post-translation measurement; resource preparation includes validation, CPU staging and resource upload calls rather than claiming to isolate transfer-engine time. They do not measure asynchronous GPU execution, swapchain presentation or end-to-end frame latency; timestamp-query timing and finer-grained upload/encoding separation remain future work.
 
+## Per-command antialiasing design
+
+The planned native per-command MSAA architecture, including pass segmentation, scratch/resolve resources, compositing invariants and required regression coverage, is specified in [GPU_PER_COMMAND_ANTIALIASING.md](GPU_PER_COMMAND_ANTIALIASING.md). It is a design document; it does not indicate that per-command GPU MSAA is already implemented.
+
 ## Current implementation
 
 Source of truth: `ghostengine/crates/ghostengine/src/gpu.rs` and `display_list.rs`, behind the optional `gpu-wgpu` Cargo feature.
