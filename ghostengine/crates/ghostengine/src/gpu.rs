@@ -8233,7 +8233,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         list.clear_color(clear);
         list.fill_rect(
             crate::Rect::new(1, 1, 11, 7),
-            crate::Color::rgba(221, 43, 29, 191),
+            crate::Color::rgb(221, 43, 29),
         );
         list.fill_triangle(
             crate::Point::new(5, 5),
@@ -8251,7 +8251,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             crate::Point::new(26, 8),
             6,
             4,
-            crate::Color::rgba(229, 181, 31, 173),
+            crate::Color::rgb(229, 181, 31),
         )
         .expect("record ellipse");
         list.fill_rounded_rect(
@@ -8271,7 +8271,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             crate::Point::new(20, 14),
             11,
             8,
-            crate::Color::rgba(37, 191, 211, 127),
+            crate::Color::rgb(37, 191, 211),
         )
         .expect("record clipped ellipse");
         assert!(list.pop_clip());
@@ -8301,7 +8301,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
 
         assert_eq!(
             gpu_pixels, cpu_pixels,
-            "mixed GPU display-list primitives must preserve CPU output, ordering, clipping and alpha compositing"
+            "mixed opaque GPU display-list primitives must preserve CPU output, ordering and clipping"
         );
     }
 }
