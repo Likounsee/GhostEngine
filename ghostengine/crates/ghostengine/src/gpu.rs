@@ -4370,7 +4370,7 @@ mod tests {
             .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
             .collect();
 
-        super::tests::assert_premultiplied_rgba_matches_cpu(
+        assert_premultiplied_rgba_matches_cpu(
             &gpu_pixels,
             &cpu_pixels,
             "overlapping translucent rectangles",
@@ -4901,7 +4901,7 @@ mod tests {
             .iter()
             .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
             .collect();
-        super::tests::assert_premultiplied_rgba_matches_cpu(
+        assert_premultiplied_rgba_matches_cpu(
             &atlas_gpu_pixels,
             &atlas_cpu_rgba,
             "direct bilinear atlas region",
@@ -4945,7 +4945,7 @@ mod tests {
             .iter()
             .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
             .collect();
-        super::tests::assert_premultiplied_rgba_matches_cpu(
+        assert_premultiplied_rgba_matches_cpu(
             &atlas_list_gpu_pixels,
             &atlas_list_cpu_rgba,
             "display-list bilinear atlas region",
@@ -5015,7 +5015,7 @@ mod tests {
             .iter()
             .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
             .collect();
-        super::tests::assert_premultiplied_rgba_matches_cpu(
+        assert_premultiplied_rgba_matches_cpu(
             &nine_slice_gpu_pixels,
             &nine_slice_cpu_rgba,
             "display-list bilinear nine-slice atlas",
@@ -5110,7 +5110,7 @@ mod tests {
 
                 match filter {
                     crate::texture::TextureFilter::Bilinear => {
-                        super::tests::assert_premultiplied_rgba_matches_cpu(
+                        assert_premultiplied_rgba_matches_cpu(
                             &narrow_gpu_pixels,
                             &narrow_cpu_rgba,
                             "single-texel-axis bilinear atlas region",
@@ -5221,7 +5221,7 @@ mod tests {
             1,
             "the visible text run must be emitted exactly once after an invisible leading command",
         );
-        super::tests::assert_premultiplied_rgba_matches_cpu(
+        assert_premultiplied_rgba_matches_cpu(
             &target.read_pixels().expect("read shaped text GPU pixels"),
             &cpu_pixels,
             "shaped text glyph atlas",
@@ -5260,7 +5260,7 @@ mod tests {
             target.display_list_cpu_workspace_bytes() > 0,
             "text atlas scratch must be recreated on demand after release",
         );
-        super::tests::assert_premultiplied_rgba_matches_cpu(
+        assert_premultiplied_rgba_matches_cpu(
             &target
                 .read_pixels()
                 .expect("read text after workspace release"),
@@ -5356,7 +5356,7 @@ mod tests {
             1,
             "the affine compatibility text run must be submitted exactly once",
         );
-        super::tests::assert_premultiplied_rgba_matches_cpu(
+        assert_premultiplied_rgba_matches_cpu(
             &target.read_pixels().expect("read affine text GPU pixels"),
             &cpu_pixels,
             "affine shaped text CPU fallback",
@@ -5704,7 +5704,7 @@ mod tests {
             stats.buffer_reallocations >= 2,
             "two radial gradients must grow both the instance and lookup buffers",
         );
-        super::tests::assert_premultiplied_rgba_matches_cpu(
+        assert_premultiplied_rgba_matches_cpu(
             &gpu_target
                 .read_pixels()
                 .expect("read radial gradient GPU pixels"),
@@ -5820,7 +5820,7 @@ mod tests {
             stats.buffer_reallocations >= 2,
             "three mixed gradients must grow both instance and lookup buffers",
         );
-        super::tests::assert_premultiplied_rgba_matches_cpu(
+        assert_premultiplied_rgba_matches_cpu(
             &gpu_target
                 .read_pixels()
                 .expect("read mixed gradient GPU pixels"),
@@ -5837,7 +5837,7 @@ mod tests {
         assert_eq!(cached_stats.gradient_instances, 3);
         assert_eq!(cached_stats.gradient_lookup_upload_bytes, 0);
         assert_eq!(cached_stats.buffer_reallocations, 0);
-        super::tests::assert_premultiplied_rgba_matches_cpu(
+        assert_premultiplied_rgba_matches_cpu(
             &gpu_target
                 .read_pixels()
                 .expect("read cached gradient GPU pixels"),
@@ -5992,7 +5992,7 @@ mod tests {
                 stats.gradient_lookup_upload_bytes, expected_lookup_bytes,
                 "{context_name}: lookup upload size",
             );
-            super::tests::assert_premultiplied_rgba_matches_cpu(
+            assert_premultiplied_rgba_matches_cpu(
                 &gpu_target
                     .read_pixels()
                     .expect("read affine gradient GPU pixels"),
@@ -6018,7 +6018,7 @@ mod tests {
                 cached_stats.buffer_reallocations, 0,
                 "{context_name}: cached gradients must not grow GPU buffers",
             );
-            super::tests::assert_premultiplied_rgba_matches_cpu(
+            assert_premultiplied_rgba_matches_cpu(
                 &gpu_target
                     .read_pixels()
                     .expect("read cached affine gradient GPU pixels"),
