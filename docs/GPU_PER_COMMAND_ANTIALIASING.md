@@ -125,8 +125,8 @@ Adapter-backed tests currently cover:
     and CPU-coverage mode remains single-sample;
 12. the complete display-list renderer is exercised at each adapter-supported native count
     (4x and/or 2x) through a test-only sample-count override, with hard-edge pixels,
-    untouched clear pixels and per-coverage execution counters checked; the same test runs
-    the CPU-coverage fallback at 1x;
+    untouched clear pixels, per-coverage execution counters and CPU-reference parity over
+    more than half of the target checked; the same test runs the CPU-coverage fallback at 1x;
 13. a controlled `Device::destroy()` event reaches the registered WGPU device-lost callback,
     rejects full and regional readback, rendering and resize with `GpuRenderError::DeviceLost`,
     leaves caller-owned readback storage and target dimensions unchanged, and permits target
