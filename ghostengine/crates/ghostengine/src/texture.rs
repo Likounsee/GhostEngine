@@ -2,7 +2,6 @@
 
 use crate::{simd::blend_variable_opaque_quad, Color, Framebuffer, Rect, Transform2D};
 use core::sync::atomic::{AtomicU64, Ordering};
-#[cfg(feature = "gpu-wgpu")]
 use std::sync::Arc;
 
 static NEXT_TEXTURE_ID: AtomicU64 = AtomicU64::new(1);
@@ -53,7 +52,7 @@ pub struct Texture {
     id: u64,
     width: u32,
     height: u32,
-    pixels: Vec<Color>,
+    pixels: Arc<Vec<Color>>,
     fully_opaque: bool,
 }
 
@@ -85,7 +84,7 @@ impl Texture {
             id: next_texture_id(),
             width,
             height,
-            pixels,
+            pixels: Arc::new(pixels),
             fully_opaque,
         })
     }
@@ -118,7 +117,7 @@ impl Texture {
             id: next_texture_id(),
             width,
             height,
-            pixels,
+            pixels: Arc::new(pixels),
             fully_opaque,
         })
     }
@@ -151,7 +150,7 @@ impl Texture {
             id: next_texture_id(),
             width: framebuffer.width(),
             height: framebuffer.height(),
-            pixels,
+            pixels: Arc::new(pixels),
             fully_opaque,
         })
     }
@@ -163,7 +162,7 @@ impl Texture {
             id: next_texture_id(),
             width: framebuffer.width(),
             height: framebuffer.height(),
-            pixels: framebuffer.pixels().to_vec(),
+            pixels: Arc::new(framebuffer.pixels().to_vec()),
             fully_opaque: framebuffer.pixels().iter().all(|pixel| pixel.a == 255),
         }
     }
@@ -180,7 +179,7 @@ impl Texture {
             id: next_texture_id(),
             width,
             height,
-            pixels,
+            pixels: Arc::new(pixels),
             fully_opaque,
         }
     }
@@ -212,7 +211,7 @@ impl Texture {
 
     #[must_use]
     pub fn pixels(&self) -> &[Color] {
-        &self.pixels
+        self.pixels.as_slice()
     }
 
     /// Returns logical bytes held by the immutable pixel allocation.
@@ -250,6 +249,27 @@ impl Texture {
 mod opaque_identity_copy_tests {
     use super::{draw_texture_clipped, Texture, TextureFilter};
     use crate::{Color, Framebuffer, Rect};
+    use std::sync::Arc;
+
+    #[test]
+    fn texture_clone_shares_immutable_pixel_storage() {
+        let texture = Texture::new(2, 2, vec![Color::rgb(1, 2, 3); 4]).unwrap();
+        let shared_clone = texture.clone();
+
+        assert!(Arc::ptr_eq(&texture.pixels, &shared_clone.pixels));
+        assert_eq!(texture.id, shared_clone.id);
+        assert_eq!(texture.pixels(), shared_clone.pixels());
+    }
+
+    #[test]
+    fn explicit_texture_try_clone_keeps_independent_storage() {
+        let texture = Texture::new(2, 2, vec![Color::rgb(1, 2, 3); 4]).unwrap();
+        let independent = texture.try_clone().unwrap();
+
+        assert!(!Arc::ptr_eq(&texture.pixels, &independent.pixels));
+        assert_ne!(texture.id, independent.id);
+        assert_eq!(texture, independent);
+    }
 
     #[test]
     fn clipped_one_to_one_opaque_copy_matches_reference_rows() {
