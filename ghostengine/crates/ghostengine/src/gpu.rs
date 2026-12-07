@@ -8440,6 +8440,16 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             .expect("render mixed antialiased and hard-edge display list");
         let gpu_pixels = gpu_target.read_pixels().expect("read mixed-AA GPU pixels");
 
+        let pixel_at = |x: u32, y: u32| {
+            let offset = ((y * width + x) * 4) as usize;
+            &gpu_pixels[offset..offset + 4]
+        };
+        // These adjacent samples straddle a hard triangle edge. The inside
+        // sample must remain fully covered and the outside sample untouched,
+        // even though later commands in the same display list request AA.
+        assert_eq!(pixel_at(11, 4), &[27, 113, 219, 255]);
+        assert_eq!(pixel_at(10, 4), &[13, 17, 21, 255]);
+
         assert_eq!(gpu_pixels.len(), cpu_pixels.len());
 
         // CPU and WGSL coverage blending can round an individual RGB channel
