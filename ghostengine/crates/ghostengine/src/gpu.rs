@@ -1353,9 +1353,17 @@ pub struct GpuOffscreenTarget<'a> {
     sample_count: u32,
     antialiasing_mode: GpuAntialiasingMode,
     pipeline: wgpu::RenderPipeline,
+    hard_edge_pipeline: wgpu::RenderPipeline,
     triangle_pipeline: wgpu::RenderPipeline,
+    hard_edge_triangle_pipeline: wgpu::RenderPipeline,
     texture_pipeline: wgpu::RenderPipeline,
+    hard_edge_texture_pipeline: wgpu::RenderPipeline,
     gradient_pipeline: wgpu::RenderPipeline,
+    hard_edge_gradient_pipeline: wgpu::RenderPipeline,
+    _snapshot_texture: wgpu::Texture,
+    snapshot_view: wgpu::TextureView,
+    seed_pipeline: wgpu::RenderPipeline,
+    seed_bind_group: wgpu::BindGroup,
     gradient_lookup_bind_group_layout: wgpu::BindGroupLayout,
     gradient_lookup_buffer: wgpu::Buffer,
     gradient_lookup_bind_group: wgpu::BindGroup,
@@ -1552,6 +1560,21 @@ impl<'a> GpuOffscreenTarget<'a> {
             None => (None, None),
         };
 
+        // A single-sample snapshot seeds each MSAA run with the already
+        // accumulated frame. This prevents resolving an AA run from erasing
+        // hard-edge or CPU-coverage runs that precede it.
+        let snapshot_texture = context._device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("GhostEngine per-run MSAA seed snapshot"),
+            size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let snapshot_view = snapshot_texture.create_view(&wgpu::TextureViewDescriptor::default());
+
         let shader = context
             ._device
             .create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -1709,6 +1732,49 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                 cache: None,
             });
 
+        let hard_edge_pipeline = context
+            ._device
+            .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("GhostEngine hard-edge rectangle pipeline"),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs_main"),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    buffers: &[wgpu::VertexBufferLayout {
+                        array_stride: INSTANCE_STRIDE,
+                        step_mode: wgpu::VertexStepMode::Instance,
+                        attributes: &vertex_attributes,
+                    }],
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some("fs_main"),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: wgpu::TextureFormat::Rgba8Unorm,
+                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    strip_index_format: None,
+                    front_face: wgpu::FrontFace::Ccw,
+                    cull_mode: None,
+                    unclipped_depth: false,
+                    polygon_mode: wgpu::PolygonMode::Fill,
+                    conservative: false,
+                },
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState {
+                    count: 1,
+                    ..Default::default()
+                },
+                multiview: None,
+                cache: None,
+            });
+
         let triangle_shader = context
             ._device
             .create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -1792,6 +1858,50 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                     depth_stencil: None,
                     multisample: wgpu::MultisampleState {
                         count: sample_count,
+                        ..Default::default()
+                    },
+                    multiview: None,
+                    cache: None,
+                });
+
+        let hard_edge_triangle_pipeline =
+            context
+                ._device
+                .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some("GhostEngine hard-edge triangle pipeline"),
+                    layout: Some(&pipeline_layout),
+                    vertex: wgpu::VertexState {
+                        module: &triangle_shader,
+                        entry_point: Some("vs_main"),
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                        buffers: &[wgpu::VertexBufferLayout {
+                            array_stride: 24,
+                            step_mode: wgpu::VertexStepMode::Vertex,
+                            attributes: &triangle_attributes,
+                        }],
+                    },
+                    fragment: Some(wgpu::FragmentState {
+                        module: &triangle_shader,
+                        entry_point: Some("fs_main"),
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                        targets: &[Some(wgpu::ColorTargetState {
+                            format: wgpu::TextureFormat::Rgba8Unorm,
+                            blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                            write_mask: wgpu::ColorWrites::ALL,
+                        })],
+                    }),
+                    primitive: wgpu::PrimitiveState {
+                        topology: wgpu::PrimitiveTopology::TriangleList,
+                        strip_index_format: None,
+                        front_face: wgpu::FrontFace::Ccw,
+                        cull_mode: None,
+                        unclipped_depth: false,
+                        polygon_mode: wgpu::PolygonMode::Fill,
+                        conservative: false,
+                    },
+                    depth_stencil: None,
+                    multisample: wgpu::MultisampleState {
+                        count: 1,
                         ..Default::default()
                     },
                     multiview: None,
@@ -1960,6 +2070,49 @@ struct VertexOutput {
                     depth_stencil: None,
                     multisample: wgpu::MultisampleState {
                         count: sample_count,
+                        ..Default::default()
+                    },
+                    multiview: None,
+                    cache: None,
+                });
+        let hard_edge_texture_pipeline =
+            context
+                ._device
+                .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some("GhostEngine hard-edge texture pipeline"),
+                    layout: Some(&texture_pipeline_layout),
+                    vertex: wgpu::VertexState {
+                        module: &texture_shader,
+                        entry_point: Some("vs_main"),
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                        buffers: &[wgpu::VertexBufferLayout {
+                            array_stride: 80,
+                            step_mode: wgpu::VertexStepMode::Vertex,
+                            attributes: &texture_attributes,
+                        }],
+                    },
+                    fragment: Some(wgpu::FragmentState {
+                        module: &texture_shader,
+                        entry_point: Some("fs_main"),
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                        targets: &[Some(wgpu::ColorTargetState {
+                            format: wgpu::TextureFormat::Rgba8Unorm,
+                            blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                            write_mask: wgpu::ColorWrites::ALL,
+                        })],
+                    }),
+                    primitive: wgpu::PrimitiveState {
+                        topology: wgpu::PrimitiveTopology::TriangleList,
+                        strip_index_format: None,
+                        front_face: wgpu::FrontFace::Ccw,
+                        cull_mode: None,
+                        unclipped_depth: false,
+                        polygon_mode: wgpu::PolygonMode::Fill,
+                        conservative: false,
+                    },
+                    depth_stencil: None,
+                    multisample: wgpu::MultisampleState {
+                        count: 1,
                         ..Default::default()
                     },
                     multiview: None,
@@ -2146,6 +2299,123 @@ struct VertexOutput {
                     multiview: None,
                     cache: None,
                 });
+        let hard_edge_gradient_pipeline =
+            context
+                ._device
+                .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some("GhostEngine hard-edge gradient pipeline"),
+                    layout: Some(&gradient_pipeline_layout),
+                    vertex: wgpu::VertexState {
+                        module: &gradient_shader,
+                        entry_point: Some("vs_main"),
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                        buffers: &[wgpu::VertexBufferLayout {
+                            array_stride: 92,
+                            step_mode: wgpu::VertexStepMode::Instance,
+                            attributes: &gradient_attributes,
+                        }],
+                    },
+                    fragment: Some(wgpu::FragmentState {
+                        module: &gradient_shader,
+                        entry_point: Some("fs_main"),
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                        targets: &[Some(wgpu::ColorTargetState {
+                            format: wgpu::TextureFormat::Rgba8Unorm,
+                            blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                            write_mask: wgpu::ColorWrites::ALL,
+                        })],
+                    }),
+                    primitive: wgpu::PrimitiveState {
+                        topology: wgpu::PrimitiveTopology::TriangleList,
+                        strip_index_format: None,
+                        front_face: wgpu::FrontFace::Ccw,
+                        cull_mode: None,
+                        unclipped_depth: false,
+                        polygon_mode: wgpu::PolygonMode::Fill,
+                        conservative: false,
+                    },
+                    depth_stencil: None,
+                    multisample: wgpu::MultisampleState {
+                        count: 1,
+                        ..Default::default()
+                    },
+                    multiview: None,
+                    cache: None,
+                });
+        // Seed the multisampled scratch attachment from the authoritative
+        // single-sample target before drawing each native-AA run.
+        let seed_shader = context._device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("GhostEngine MSAA run seed WGSL"),
+            source: wgpu::ShaderSource::Wgsl(r#"
+@group(0) @binding(0) var source_texture: texture_2d<f32>;
+struct VertexOutput { @builtin(position) position: vec4<f32>, };
+@vertex fn vs_main(@builtin(vertex_index) index: u32) -> VertexOutput {
+    let positions = array<vec2<f32>, 3>(
+        vec2<f32>(-1.0, -1.0),
+        vec2<f32>(3.0, -1.0),
+        vec2<f32>(-1.0, 3.0)
+    );
+    var output: VertexOutput;
+    output.position = vec4<f32>(positions[index], 0.0, 1.0);
+    return output;
+}
+@fragment fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
+    return textureLoad(source_texture, vec2<i32>(input.position.xy), 0);
+}
+"#.into()),
+        });
+        let seed_layout = context._device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("GhostEngine MSAA run seed layout"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            }],
+        });
+        let seed_bind_group = context._device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("GhostEngine MSAA run seed bind group"),
+            layout: &seed_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(&snapshot_view),
+            }],
+        });
+        let seed_pipeline_layout = context._device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("GhostEngine MSAA run seed pipeline layout"),
+            bind_group_layouts: &[&seed_layout],
+            push_constant_ranges: &[],
+        });
+        let seed_pipeline = context._device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("GhostEngine MSAA run seed pipeline"),
+            layout: Some(&seed_pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &seed_shader,
+                entry_point: Some("vs_main"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                buffers: &[],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &seed_shader,
+                entry_point: Some("fs_main"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: wgpu::TextureFormat::Rgba8Unorm,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState { count: sample_count, ..Default::default() },
+            multiview: None,
+            cache: None,
+        });
+
         let gradient_vertex_buffer = context._device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("GhostEngine gradient instances"),
             size: 92,
@@ -2181,9 +2451,17 @@ struct VertexOutput {
             sample_count,
             antialiasing_mode: antialiasing,
             pipeline,
+            hard_edge_pipeline,
             triangle_pipeline,
+            hard_edge_triangle_pipeline,
             texture_pipeline,
+            hard_edge_texture_pipeline,
             gradient_pipeline,
+            hard_edge_gradient_pipeline,
+            _snapshot_texture: snapshot_texture,
+            snapshot_view,
+            seed_pipeline,
+            seed_bind_group,
             gradient_lookup_bind_group_layout,
             gradient_lookup_buffer,
             gradient_lookup_bind_group,
@@ -2976,95 +3254,134 @@ struct VertexOutput {
         let cpu_resource_prepare_upload_time_ns =
             u64::try_from(prepare_started.elapsed().as_nanos()).unwrap_or(u64::MAX);
         let encode_submit_started = Instant::now();
-        let mut encoder =
-            self.context
-                ._device
-                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                    label: Some("GhostEngine mixed 2D display-list encoder"),
-                });
+        let mut encoder = self.context._device.create_command_encoder(
+            &wgpu::CommandEncoderDescriptor {
+                label: Some("GhostEngine ordered mixed-sample display-list encoder"),
+            },
+        );
+        let clear = wgpu::Color {
+            r: f64::from(clear_color.red * clear_color.alpha),
+            g: f64::from(clear_color.green * clear_color.alpha),
+            b: f64::from(clear_color.blue * clear_color.alpha),
+            a: f64::from(clear_color.alpha),
+        };
+        // Initialize the authoritative single-sample image exactly once.
         {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("GhostEngine ordered mixed 2D display-list pass"),
+            let _pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("GhostEngine display-list frame clear"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: self.multisample_view.as_ref().unwrap_or(&self.view),
-                    resolve_target: (self.sample_count > 1).then_some(&self.view),
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color {
-                            r: f64::from(clear_color.red * clear_color.alpha),
-                            g: f64::from(clear_color.green * clear_color.alpha),
-                            b: f64::from(clear_color.blue * clear_color.alpha),
-                            a: f64::from(clear_color.alpha),
-                        }),
-                        store: wgpu::StoreOp::Store,
-                    },
+                    view: &self.view,
+                    resolve_target: None,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(clear), store: wgpu::StoreOp::Store },
                 })],
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
                 occlusion_query_set: None,
             });
-            pass.set_bind_group(0, &self.bind_group, &[]);
-            // Keep the encoder's traversal aligned with the same contiguous
-            // coverage runs that a future multi-pass executor will consume.
-            // Runs are views into the original slice: no sorting, copying or
-            // change to source-over command order is introduced here.
-            for (_coverage, run) in display_list_coverage_runs(batches) {
+        }
+        for (coverage, run) in display_list_coverage_runs(batches) {
+            let multisampled_run = coverage == GpuBatchCoverage::GpuMultisample && self.sample_count > 1;
+            if multisampled_run {
+                encoder.copy_texture_to_texture(
+                    wgpu::ImageCopyTexture {
+                        texture: &self._texture,
+                        mip_level: 0,
+                        origin: wgpu::Origin3d::ZERO,
+                        aspect: wgpu::TextureAspect::All,
+                    },
+                    wgpu::ImageCopyTexture {
+                        texture: &self._snapshot_texture,
+                        mip_level: 0,
+                        origin: wgpu::Origin3d::ZERO,
+                        aspect: wgpu::TextureAspect::All,
+                    },
+                    wgpu::Extent3d { width: self.width, height: self.height, depth_or_array_layers: 1 },
+                );
+            }
+            {
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some(if multisampled_run {
+                        "GhostEngine native-MSAA ordered coverage run"
+                    } else {
+                        "GhostEngine single-sample ordered coverage run"
+                    }),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: if multisampled_run {
+                            self.multisample_view.as_ref().expect("MSAA run requires a multisample attachment")
+                        } else {
+                            &self.view
+                        },
+                        resolve_target: multisampled_run.then_some(&self.view),
+                        ops: wgpu::Operations {
+                            load: if multisampled_run {
+                                wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)
+                            } else {
+                                wgpu::LoadOp::Load
+                            },
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                });
+                if multisampled_run {
+                    pass.set_pipeline(&self.seed_pipeline);
+                    pass.set_bind_group(0, &self.seed_bind_group, &[]);
+                    pass.draw(0..3, 0..1);
+                }
+                pass.set_bind_group(0, &self.bind_group, &[]);
                 for batch in run {
                     match *batch {
-                    GpuDisplayListBatch::Rectangles { start, count, .. } => {
-                        // Complete-range validation and rectangle_count prove
-                        // these indices fit in u32.
-                        let start = start as u32;
-                        let end = (start as usize + count) as u32;
-                        pass.set_pipeline(&self.pipeline);
-                        pass.set_vertex_buffer(0, self.vertex_buffer.slice(..));
-                        pass.draw(0..6, start..end);
-                    }
-                    GpuDisplayListBatch::Textures { start, count, .. } => {
-                        pass.set_pipeline(&self.texture_pipeline);
-                        pass.set_vertex_buffer(0, self.texture_vertex_buffer.slice(..));
-                        let end = start + count;
-                        let mut index = start;
-                        let mut vertex_cursor = texture_vertex_range_count(textures, 0, start)
-                            .expect("validated texture vertices fit in u32");
-                        while index < end {
-                            // Consecutive draws sampling the same resource and
-                            // filter share one bind and one GPU draw call.
-                            let run_end = texture_run_end(textures, index, end);
-                            let draw = &textures[index];
-                            let cached = self.texture_cache.get(&draw.texture.gpu_cache_id())
-                                .expect("all display-list textures were cached before encoding");
-                            let bind_group = match draw.filter {
-                                crate::texture::TextureFilter::Nearest => &cached.nearest_bind_group,
-                                crate::texture::TextureFilter::Bilinear => &cached.linear_bind_group,
-                            };
-                            pass.set_bind_group(1, bind_group, &[]);
-                            let run_vertices = texture_vertex_range_count(textures, index, run_end)
-                                .expect("validated texture run fits in u32");
-                            let vertex_end = vertex_cursor + run_vertices;
-                            debug_assert!(vertex_end <= texture_vertex_count_u32);
-                            pass.draw(vertex_cursor..vertex_end, 0..1);
-                            vertex_cursor = vertex_end;
-                            index = run_end;
+                        GpuDisplayListBatch::Rectangles { start, count, .. } => {
+                            let first = start as u32;
+                            let end = (start + count) as u32;
+                            pass.set_pipeline(if multisampled_run { &self.pipeline } else { &self.hard_edge_pipeline });
+                            pass.set_vertex_buffer(0, self.vertex_buffer.slice(..));
+                            pass.draw(0..6, first..end);
+                        }
+                        GpuDisplayListBatch::Textures { start, count, .. } => {
+                            pass.set_pipeline(if multisampled_run { &self.texture_pipeline } else { &self.hard_edge_texture_pipeline });
+                            pass.set_vertex_buffer(0, self.texture_vertex_buffer.slice(..));
+                            let end = start + count;
+                            let mut index = start;
+                            let mut vertex_cursor = texture_vertex_range_count(textures, 0, start)
+                                .expect("validated texture vertices fit in u32");
+                            while index < end {
+                                let run_end = texture_run_end(textures, index, end);
+                                let draw = &textures[index];
+                                let cached = self.texture_cache.get(&draw.texture.gpu_cache_id())
+                                    .expect("all display-list textures were cached before encoding");
+                                let bind_group = match draw.filter {
+                                    crate::texture::TextureFilter::Nearest => &cached.nearest_bind_group,
+                                    crate::texture::TextureFilter::Bilinear => &cached.linear_bind_group,
+                                };
+                                pass.set_bind_group(1, bind_group, &[]);
+                                let run_vertices = texture_vertex_range_count(textures, index, run_end)
+                                    .expect("validated texture run fits in u32");
+                                let vertex_end = vertex_cursor + run_vertices;
+                                debug_assert!(vertex_end <= texture_vertex_count_u32);
+                                pass.draw(vertex_cursor..vertex_end, 0..1);
+                                vertex_cursor = vertex_end;
+                                index = run_end;
+                            }
+                        }
+                        GpuDisplayListBatch::Triangles { start, count, .. } => {
+                            let first = (start * 3) as u32;
+                            let end = ((start + count) * 3) as u32;
+                            pass.set_pipeline(if multisampled_run { &self.triangle_pipeline } else { &self.hard_edge_triangle_pipeline });
+                            pass.set_vertex_buffer(0, self.triangle_vertex_buffer.slice(..));
+                            pass.draw(first..end, 0..1);
+                        }
+                        GpuDisplayListBatch::Gradients { start, count, .. } => {
+                            let first = u32::try_from(start).expect("gradient ranges validated");
+                            let end = u32::try_from(start + count).expect("gradient ranges validated");
+                            pass.set_pipeline(if multisampled_run { &self.gradient_pipeline } else { &self.hard_edge_gradient_pipeline });
+                            pass.set_bind_group(1, &self.gradient_lookup_bind_group, &[]);
+                            pass.set_vertex_buffer(0, self.gradient_vertex_buffer.slice(..));
+                            pass.draw(0..6, first..end);
                         }
                     }
-                    GpuDisplayListBatch::Triangles { start, count, .. } => {
-                        // triangle_vertex_count was checked before the pass;
-                        // validated contiguous ranges therefore fit in u32.
-                        let first = (start * 3) as u32;
-                        let end = ((start + count) * 3) as u32;
-                        pass.set_pipeline(&self.triangle_pipeline);
-                        pass.set_vertex_buffer(0, self.triangle_vertex_buffer.slice(..));
-                        pass.draw(first..end, 0..1);
-                    }
-                    GpuDisplayListBatch::Gradients { start, count, .. } => {
-                        let first = u32::try_from(start).expect("gradient ranges validated");
-                        let end = u32::try_from(start + count).expect("gradient ranges validated");
-                        pass.set_pipeline(&self.gradient_pipeline);
-                        pass.set_bind_group(1, &self.gradient_lookup_bind_group, &[]);
-                        pass.set_vertex_buffer(0, self.gradient_vertex_buffer.slice(..));
-                        pass.draw(0..6, first..end);
-                    }
-                }
                 }
             }
         }
