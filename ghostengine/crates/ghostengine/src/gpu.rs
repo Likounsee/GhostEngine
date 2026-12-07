@@ -8422,9 +8422,76 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         )
         .expect("record trailing translucent triangle");
 
+        // CPU display-list fills write straight-alpha pixels into their
+        // framebuffer. Build the source-over reference one primitive at a
+        // time so it matches the GPU pipelines' blending contract without
+        // accidentally treating CPU replacement writes as compositing.
+        fn composite_cpu_layer(list: &crate::DisplayList, target: &mut crate::Framebuffer) {
+            let mut layer = crate::Framebuffer::new(
+                target.width(),
+                target.height(),
+                crate::Color::TRANSPARENT,
+            )
+            .expect("create translucent CPU primitive layer");
+            crate::DisplayListRenderer::new().replay(list, &mut layer);
+            for (destination, source) in target.pixels_mut().iter_mut().zip(layer.pixels()) {
+                *destination = source.blend_over(*destination);
+            }
+        }
+
+        let mut cpu_layers = Vec::with_capacity(5);
+        let mut layer = crate::DisplayList::new();
+        layer.fill_rect(
+            crate::Rect::new(3, 3, 22, 16),
+            crate::Color::rgba(225, 35, 55, 137),
+        );
+        cpu_layers.push(layer);
+
+        let mut layer = crate::DisplayList::new();
+        layer
+            .fill_triangle(
+                crate::Point::new(5, 1),
+                crate::Point::new(28, 8),
+                crate::Point::new(12, 22),
+                crate::Color::rgba(25, 175, 225, 163),
+            )
+            .expect("record CPU translucent triangle");
+        cpu_layers.push(layer);
+
+        let mut layer = crate::DisplayList::new();
+        layer.fill_rect(
+            crate::Rect::new(9, 6, 18, 14),
+            crate::Color::rgba(35, 210, 105, 119),
+        );
+        cpu_layers.push(layer);
+
+        let mut layer = crate::DisplayList::new();
+        layer
+            .fill_ellipse(
+                crate::Point::new(17, 12),
+                8,
+                6,
+                crate::Color::rgba(235, 185, 35, 151),
+            )
+            .expect("record CPU translucent ellipse");
+        cpu_layers.push(layer);
+
+        let mut layer = crate::DisplayList::new();
+        layer
+            .fill_triangle(
+                crate::Point::new(2, 20),
+                crate::Point::new(24, 13),
+                crate::Point::new(29, 23),
+                crate::Color::rgba(175, 55, 205, 107),
+            )
+            .expect("record CPU trailing translucent triangle");
+        cpu_layers.push(layer);
+
         let mut cpu_target = crate::Framebuffer::new(width, height, clear)
             .expect("create translucent CPU compositing reference");
-        crate::DisplayListRenderer::new().replay(&list, &mut cpu_target);
+        for layer in &cpu_layers {
+            composite_cpu_layer(layer, &mut cpu_target);
+        }
         let cpu_pixels: Vec<u8> = cpu_target
             .pixels()
             .iter()
