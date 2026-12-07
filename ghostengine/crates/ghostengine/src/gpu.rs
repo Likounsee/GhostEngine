@@ -8417,6 +8417,14 @@ mod compute_pipeline_tests {
             [231, 17, 29, 255],
             "recreated target must render the restored texture cache, not merely retain its CPU asset"
         );
+        let preserved_clear_pixel = recreated
+            .read_pixels_region(crate::Rect::new(22, 2, 1, 1))
+            .expect("read untouched clear-color pixel after recreation");
+        assert_eq!(
+            preserved_clear_pixel,
+            [7, 11, 17, 255],
+            "recreated target must preserve the frame clear color outside restored draws"
+        );
         assert_eq!(
             recreated
                 .read_pixels()
