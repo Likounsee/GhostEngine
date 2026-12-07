@@ -1571,6 +1571,10 @@ impl<'a> GpuOffscreenTarget<'a> {
         });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         debug_assert!(
+            antialiasing == GpuAntialiasingMode::Multisample || sample_count == 1,
+            "CPU-coverage mode must use a single-sample target"
+        );
+        debug_assert!(
             sample_count == 1
                 || (sample_count == 2
                     && context
