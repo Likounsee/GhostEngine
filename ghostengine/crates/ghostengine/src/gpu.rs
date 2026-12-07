@@ -4318,6 +4318,62 @@ mod tests {
     }
 
     #[test]
+    fn offscreen_target_recreation_restores_resident_texture_cache() {
+        let context = match pollster::block_on(GpuContext::request(GpuRequestOptions::default())) {
+            Ok(context) => context,
+            Err(GpuInitError::AdapterUnavailable(_)) => return,
+            Err(error) => panic!("available GPU adapter could not initialize: {error}"),
+        };
+        let texture = crate::Texture::new(
+            2,
+            2,
+            vec![
+                crate::Color::rgb(231, 17, 29),
+                crate::Color::rgb(19, 223, 41),
+                crate::Color::rgb(37, 53, 239),
+                crate::Color::rgb(211, 197, 23),
+            ],
+        )
+        .expect("create recovery texture");
+        let mut original = GpuOffscreenTarget::new_with_antialiasing(
+            &context,
+            8,
+            6,
+            GpuAntialiasingMode::CpuCoverage,
+        )
+        .expect("create original target");
+        original
+            .render_texture(
+                &texture,
+                GpuRect::new(2.0, 1.0, 2.0, 2.0),
+                crate::texture::TextureFilter::Nearest,
+                Some(GpuColor::from(crate::Color::TRANSPARENT)),
+            )
+            .expect("upload texture to original target");
+        assert_eq!(original.cached_texture_count(), 1);
+        let cached_bytes = original.cached_texture_bytes();
+        let cache_budget = original.texture_cache_budget_bytes();
+
+        let mut replacement = original
+            .recreate(&context)
+            .expect("recreate target and restore resident textures");
+        assert_eq!(replacement.width, 8);
+        assert_eq!(replacement.height, 6);
+        assert_eq!(replacement.cached_texture_count(), 1);
+        assert_eq!(replacement.cached_texture_bytes(), cached_bytes);
+        assert_eq!(replacement.texture_cache_budget_bytes(), cache_budget);
+        replacement
+            .render_texture(
+                &texture,
+                GpuRect::new(2.0, 1.0, 2.0, 2.0),
+                crate::texture::TextureFilter::Nearest,
+                Some(GpuColor::from(crate::Color::TRANSPARENT)),
+            )
+            .expect("render using restored texture cache");
+        assert_eq!(replacement.cached_texture_count(), 1);
+    }
+
+    #[test]
     fn nearest_texture_uv_edges_match_cpu_pixel_center_mapping() {
         for (source_start, source_extent, destination_extent) in
             [(3.0, 2.0, 5.0), (2.0, 7.0, 3.0), (1.0, 1.0, 4.0)]
