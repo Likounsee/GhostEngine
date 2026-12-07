@@ -8356,9 +8356,27 @@ mod compute_pipeline_tests {
             .ensure_texture_cached(Arc::clone(&texture))
             .expect("upload texture into original target cache");
 
+        // Exercise WGPU's real device-lost callback through a controlled
+        // Device::destroy() event. This is deterministic loss injection, not
+        // a simulation of an operating-system or physical-driver reset.
+        original_context._device.destroy();
+        let _ = original_context._device.poll(wgpu::Maintain::Wait);
+        assert!(
+            original.is_device_lost(),
+            "destroying the original device must be reported through its loss callback"
+        );
+        assert!(
+            original_context.device_status().loss_reason.is_some(),
+            "the controlled device-loss reason must be retained for diagnostics"
+        );
+        assert!(
+            matches!(original.read_pixels(), Err(GpuRenderError::DeviceLost(_))),
+            "a target backed by a destroyed device must reject readback"
+        );
+
         let mut recreated = original
             .recreate(&replacement_context)
-            .expect("recreate target on replacement GPU context");
+            .expect("recreate target on replacement GPU context after device loss");
         assert_eq!(recreated.width, 24);
         assert_eq!(recreated.height, 20);
         let recreated_sample_count = recreated.antialiasing_sample_count();
