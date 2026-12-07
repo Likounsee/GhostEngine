@@ -3003,8 +3003,13 @@ struct VertexOutput {
                 occlusion_query_set: None,
             });
             pass.set_bind_group(0, &self.bind_group, &[]);
-            for batch in batches {
-                match *batch {
+            // Keep the encoder's traversal aligned with the same contiguous
+            // coverage runs that a future multi-pass executor will consume.
+            // Runs are views into the original slice: no sorting, copying or
+            // change to source-over command order is introduced here.
+            for (_coverage, run) in display_list_coverage_runs(batches) {
+                for batch in run {
+                    match *batch {
                     GpuDisplayListBatch::Rectangles { start, count, .. } => {
                         // Complete-range validation and rectangle_count prove
                         // these indices fit in u32.
@@ -3059,6 +3064,7 @@ struct VertexOutput {
                         pass.set_vertex_buffer(0, self.gradient_vertex_buffer.slice(..));
                         pass.draw(0..6, first..end);
                     }
+                }
                 }
             }
         }
