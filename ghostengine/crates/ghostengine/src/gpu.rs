@@ -8378,6 +8378,80 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         );
     }
 
+    #[test]
+    fn interleaved_translucent_display_list_batches_match_cpu_compositing_order() {
+        let Some(context) = test_context() else {
+            return;
+        };
+
+        let width = 32;
+        let height = 24;
+        let clear = crate::Color::rgba(18, 24, 32, 96);
+        let mut list = crate::DisplayList::new();
+        list.clear_color(clear);
+
+        // Deliberately alternate primitive pipelines over the same pixels.
+        // Reordering batches by primitive type changes source-over output.
+        list.fill_rect(
+            crate::Rect::new(3, 3, 22, 16),
+            crate::Color::rgba(225, 35, 55, 137),
+        );
+        list.fill_triangle(
+            crate::Point::new(5, 1),
+            crate::Point::new(28, 8),
+            crate::Point::new(12, 22),
+            crate::Color::rgba(25, 175, 225, 163),
+        )
+        .expect("record translucent triangle");
+        list.fill_rect(
+            crate::Rect::new(9, 6, 18, 14),
+            crate::Color::rgba(35, 210, 105, 119),
+        );
+        list.fill_ellipse(
+            crate::Point::new(17, 12),
+            8,
+            6,
+            crate::Color::rgba(235, 185, 35, 151),
+        )
+        .expect("record translucent ellipse");
+        list.fill_triangle(
+            crate::Point::new(2, 20),
+            crate::Point::new(24, 13),
+            crate::Point::new(29, 23),
+            crate::Color::rgba(175, 55, 205, 107),
+        )
+        .expect("record trailing translucent triangle");
+
+        let mut cpu_target = crate::Framebuffer::new(width, height, clear)
+            .expect("create translucent CPU compositing reference");
+        crate::DisplayListRenderer::new().replay(&list, &mut cpu_target);
+        let cpu_pixels: Vec<u8> = cpu_target
+            .pixels()
+            .iter()
+            .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
+            .collect();
+
+        let mut gpu_target = GpuOffscreenTarget::new_with_antialiasing(
+            &context,
+            width,
+            height,
+            GpuAntialiasingMode::CpuCoverage,
+        )
+        .expect("create translucent mixed-batch GPU target");
+        gpu_target
+            .render_display_list(&list)
+            .expect("render interleaved translucent display-list batches");
+        let gpu_pixels = gpu_target
+            .read_pixels()
+            .expect("read interleaved translucent display-list pixels");
+
+        assert_premultiplied_rgba_matches_cpu(
+            &gpu_pixels,
+            &cpu_pixels,
+            "interleaved translucent rectangle/triangle/ellipse batches",
+        );
+    }
+
     fn rect_path_contour(
         path: &mut crate::Path,
         left: f32,
