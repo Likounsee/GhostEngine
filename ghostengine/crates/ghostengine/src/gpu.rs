@@ -6466,22 +6466,22 @@ mod tests {
             Batch::Rectangles {
                 start: 0,
                 count: 2,
-                coverage: GpuBatchCoverage::HardEdge,,
+                coverage: GpuBatchCoverage::HardEdge,
             },
             Batch::Textures {
                 start: 0,
                 count: 3,
-                coverage: GpuBatchCoverage::HardEdge,,
+                coverage: GpuBatchCoverage::HardEdge,
             },
             Batch::Triangles {
                 start: 0,
                 count: 1,
-                coverage: GpuBatchCoverage::HardEdge,,
+                coverage: GpuBatchCoverage::HardEdge,
             },
             Batch::Gradients {
                 start: 0,
                 count: 1,
-                coverage: GpuBatchCoverage::HardEdge,,
+                coverage: GpuBatchCoverage::HardEdge,
             },
         ];
 
@@ -6495,22 +6495,22 @@ mod tests {
             super::GpuDisplayListBatch::Rectangles {
                 start: 0,
                 count: 2,
-                coverage: GpuBatchCoverage::HardEdge,,
+                coverage: GpuBatchCoverage::HardEdge,
             },
             super::GpuDisplayListBatch::Triangles {
                 start: 0,
                 count: 1,
-                coverage: GpuBatchCoverage::HardEdge,,
+                coverage: GpuBatchCoverage::HardEdge,
             },
             super::GpuDisplayListBatch::Rectangles {
                 start: 2,
                 count: 3,
-                coverage: GpuBatchCoverage::HardEdge,,
+                coverage: GpuBatchCoverage::HardEdge,
             },
             super::GpuDisplayListBatch::Triangles {
                 start: 1,
                 count: 2,
-                coverage: GpuBatchCoverage::HardEdge,,
+                coverage: GpuBatchCoverage::HardEdge,
             },
         ];
         assert_eq!(
@@ -6526,17 +6526,17 @@ mod tests {
             Batch::Textures {
                 start: 0,
                 count: 2,
-                coverage: GpuBatchCoverage::HardEdge,,
+                coverage: GpuBatchCoverage::HardEdge,
             },
             Batch::Rectangles {
                 start: 0,
                 count: 1,
-                coverage: GpuBatchCoverage::HardEdge,,
+                coverage: GpuBatchCoverage::HardEdge,
             },
             Batch::Textures {
                 start: 2,
                 count: 1,
-                coverage: GpuBatchCoverage::HardEdge,,
+                coverage: GpuBatchCoverage::HardEdge,
             },
         ];
         assert_eq!(
@@ -6551,12 +6551,12 @@ mod tests {
             GpuDisplayListBatch::Gradients {
                 start: 0,
                 count: 2,
-                coverage: GpuBatchCoverage::HardEdge,,
+                coverage: GpuBatchCoverage::HardEdge,
             },
             GpuDisplayListBatch::Gradients {
                 start: 2,
                 count: 1,
-                coverage: GpuBatchCoverage::HardEdge,,
+                coverage: GpuBatchCoverage::HardEdge,
             },
         ];
         assert!(validate_display_list_batches(0, 0, 0, 3, &batches).is_ok());
@@ -6594,12 +6594,12 @@ mod tests {
             Batch::Rectangles {
                 start: 0,
                 count: 2,
-                coverage: GpuBatchCoverage::HardEdge,,
+                coverage: GpuBatchCoverage::HardEdge,
             },
             Batch::Rectangles {
                 start: 1,
                 count: 1,
-                coverage: GpuBatchCoverage::HardEdge,,
+                coverage: GpuBatchCoverage::HardEdge,
             },
         ];
         assert_eq!(
