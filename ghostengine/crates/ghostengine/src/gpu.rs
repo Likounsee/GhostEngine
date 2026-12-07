@@ -1363,6 +1363,7 @@ pub struct GpuOffscreenTarget<'a> {
     _snapshot_texture: wgpu::Texture,
     snapshot_view: wgpu::TextureView,
     seed_pipeline: wgpu::RenderPipeline,
+    seed_bind_group_layout: wgpu::BindGroupLayout,
     seed_bind_group: wgpu::BindGroup,
     gradient_lookup_bind_group_layout: wgpu::BindGroupLayout,
     gradient_lookup_buffer: wgpu::Buffer,
@@ -2377,7 +2378,7 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, };
                     .into(),
                 ),
             });
-        let seed_layout =
+        let seed_bind_group_layout =
             context
                 ._device
                 .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -2408,7 +2409,7 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, };
                 ._device
                 .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                     label: Some("GhostEngine MSAA run seed pipeline layout"),
-                    bind_group_layouts: &[&seed_layout],
+                    bind_group_layouts: &[&seed_bind_group_layout],
                     push_constant_ranges: &[],
                 });
         let seed_pipeline =
@@ -2488,6 +2489,7 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, };
             _snapshot_texture: snapshot_texture,
             snapshot_view,
             seed_pipeline,
+            seed_bind_group_layout,
             seed_bind_group,
             gradient_lookup_bind_group_layout,
             gradient_lookup_buffer,
@@ -4321,12 +4323,46 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, };
             Some((texture, view)) => (Some(texture), Some(view)),
             None => (None, None),
         };
+        // The per-run MSAA snapshot must track the authoritative target's
+        // dimensions. Rebuild its view and bind group together on resize.
+        let snapshot_texture =
+            self.context
+                ._device
+                .create_texture(&wgpu::TextureDescriptor {
+                    label: Some("GhostEngine resized MSAA seed snapshot"),
+                    size: wgpu::Extent3d {
+                        width,
+                        height,
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: wgpu::TextureFormat::Rgba8Unorm,
+                    usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
+                });
+        let snapshot_view = snapshot_texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let seed_bind_group =
+            self.context
+                ._device
+                .create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("GhostEngine resized MSAA seed bind group"),
+                    layout: &self.seed_bind_group_layout,
+                    entries: &[wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(&snapshot_view),
+                    }],
+                });
         let viewport_bytes = viewport_uniform_bytes(width, height);
         self.context
             ._queue
             .write_buffer(&self._uniform_buffer, 0, &viewport_bytes);
 
         self._texture = texture;
+        self._snapshot_texture = snapshot_texture;
+        self.snapshot_view = snapshot_view;
+        self.seed_bind_group = seed_bind_group;
         self.view = view;
         self.texture_generation = self.texture_generation.wrapping_add(1);
         self._multisample_texture = multisample_texture;
@@ -8929,6 +8965,89 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             gpu_pixels, cpu_pixels,
             "mixed opaque GPU display-list primitives must preserve CPU output, ordering and clipping"
         );
+    }
+
+    #[test]
+    fn multisample_runs_preserve_hard_edges_across_ordered_runs_and_resize() {
+        let Some(context) = test_context() else {
+            return;
+        };
+
+        let mut target = GpuOffscreenTarget::new_with_antialiasing(
+            &context,
+            40,
+            32,
+            GpuAntialiasingMode::Multisample,
+        )
+        .expect("create per-command multisample target");
+        let sample_count = target.antialiasing_sample_count();
+
+        let mut list = crate::DisplayList::new();
+        list.clear_color(crate::Color::rgb(11, 17, 23));
+        list.fill_rect(
+            crate::Rect::new(1, 1, 8, 8),
+            crate::Color::rgb(221, 43, 29),
+        );
+        let mut path = crate::Path::new();
+        path.move_to(crate::Vector::new(8.25, 4.5));
+        path.line_to(crate::Vector::new(29.5, 7.25));
+        path.line_to(crate::Vector::new(18.5, 26.5));
+        path.close();
+        list.fill_path_aa(
+            path,
+            crate::Transform2D::IDENTITY,
+            crate::Color::rgba(27, 113, 219, 191),
+            0.25,
+        )
+        .expect("record native-MSAA antialiased path");
+        list.fill_rect(
+            crate::Rect::new(25, 18, 12, 9),
+            crate::Color::rgb(43, 197, 91),
+        );
+
+        target
+            .render_display_list(&list)
+            .expect("execute ordered hard-edge/MSAA/hard-edge runs");
+        let stats = target.last_display_list_stats();
+        if sample_count > 1 {
+            assert!(stats.gpu_multisample_batches > 0);
+            assert!(stats.hard_edge_batches > 0);
+        } else {
+            // Unsupported adapters deliberately take the single-sample path.
+            assert_eq!(stats.gpu_multisample_batches, 0);
+        }
+        let pixels = target.read_pixels().expect("read mixed-sample output");
+        assert_eq!(pixels.len(), 40 * 32 * 4);
+        let hard_edge_pixel = |x: usize, y: usize| {
+            let offset = (y * 40 + x) * 4;
+            &pixels[offset..offset + 4]
+        };
+        assert_eq!(hard_edge_pixel(3, 3), &[221, 43, 29, 255]);
+        assert_eq!(hard_edge_pixel(33, 22), &[43, 197, 91, 255]);
+
+        // Resizing recreates both the authoritative and MSAA seed textures;
+        // rendering again catches stale snapshot dimensions/bind groups.
+        target.resize(53, 37).expect("resize multisample target");
+        let mut resized_list = crate::DisplayList::new();
+        resized_list.clear_color(crate::Color::rgb(5, 7, 9));
+        resized_list.fill_path_aa(
+            {
+                let mut path = crate::Path::new();
+                path.move_to(crate::Vector::new(4.5, 4.5));
+                path.line_to(crate::Vector::new(46.5, 8.5));
+                path.line_to(crate::Vector::new(24.5, 32.5));
+                path.close();
+                path
+            },
+            crate::Transform2D::IDENTITY,
+            crate::Color::rgba(225, 175, 35, 177),
+            0.25,
+        )
+        .expect("record resized antialiased path");
+        target
+            .render_display_list(&resized_list)
+            .expect("render after resizing MSAA snapshot resources");
+        assert_eq!(target.read_pixels().expect("read resized target").len(), 53 * 37 * 4);
     }
 
     #[test]
