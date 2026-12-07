@@ -2,7 +2,7 @@ name: GhostEngine CI
 
 on:
   push:
-    branches: [GhostEngine]
+    branches: [GhostEngine, stable/peaceemu-host]
     # The lockfile is already tracked and should not start a second matrix if
     # a tool ever normalizes it. License notices/audit reports are different:
     # Linux CI regenerates them and pushes a docs-only commit. That commit must
@@ -168,7 +168,7 @@ jobs:
         run: cargo install cargo-about --version 0.9.3 --locked --features cli
 
       - name: Generate and commit third-party license notices
-        if: github.event_name == 'push' && runner.os == 'Linux'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/GhostEngine' && runner.os == 'Linux'
         working-directory: ghostengine
         shell: bash
         run: |
