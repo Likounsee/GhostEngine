@@ -8431,7 +8431,6 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         );
     }
 
-
     #[test]
     fn open_stroke_caps_and_joins_match_cpu_pixels() {
         let Some(context) = test_context() else {
@@ -8490,9 +8489,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         gpu_target
             .render_display_list(&list)
             .expect("render native GPU open strokes");
-        let gpu_pixels = gpu_target
-            .read_pixels()
-            .expect("read GPU stroke pixels");
+        let gpu_pixels = gpu_target.read_pixels().expect("read GPU stroke pixels");
 
         let mut cpu_target =
             crate::Framebuffer::new(width, height, clear).expect("create CPU stroke reference");
@@ -8508,7 +8505,6 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             "GPU open strokes must preserve CPU cap/join geometry and clipping for all combinations"
         );
     }
-
 
     #[test]
     fn antialiased_open_stroke_coverage_matches_cpu_pixels() {
@@ -8586,5 +8582,4 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             "GPU CPU-coverage fallback must preserve antialiased caps, joins, transforms and clipping"
         );
     }
-
 }
