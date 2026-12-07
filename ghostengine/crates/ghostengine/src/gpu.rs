@@ -658,6 +658,13 @@ pub struct GpuFrameStats {
     pub texture_quads: u64,
     /// Number of native gradient instances translated for the frame.
     pub gradient_instances: u64,
+    /// Number of ordered batches that preserve pixel-center hard edges.
+    pub hard_edge_batches: u64,
+    /// Number of ordered batches whose fractional coverage was generated on the CPU.
+    pub cpu_coverage_batches: u64,
+    /// Number of ordered batches that require native multisample rasterization.
+    /// This reports translation intent; it does not imply per-command MSAA execution.
+    pub gpu_multisample_batches: u64,
     /// Number of draw calls encoded across all ordered batches.
     pub draw_calls: u64,
     /// Bytes uploaded to rectangle, triangle, texture and gradient vertex buffers.
@@ -906,6 +913,28 @@ fn display_list_draw_call_count(
         }
     }
     draw_calls
+}
+
+fn display_list_coverage_batch_counts(batches: &[GpuDisplayListBatch]) -> (u64, u64, u64) {
+    let mut hard_edge = 0_u64;
+    let mut cpu_coverage = 0_u64;
+    let mut gpu_multisample = 0_u64;
+    for batch in batches {
+        let coverage = match batch {
+            GpuDisplayListBatch::Rectangles { coverage, .. }
+            | GpuDisplayListBatch::Triangles { coverage, .. }
+            | GpuDisplayListBatch::Textures { coverage, .. }
+            | GpuDisplayListBatch::Gradients { coverage, .. } => coverage,
+        };
+        match coverage {
+            GpuBatchCoverage::HardEdge => hard_edge = hard_edge.saturating_add(1),
+            GpuBatchCoverage::CpuCoverage => cpu_coverage = cpu_coverage.saturating_add(1),
+            GpuBatchCoverage::GpuMultisample => {
+                gpu_multisample = gpu_multisample.saturating_add(1);
+            }
+        }
+    }
+    (hard_edge, cpu_coverage, gpu_multisample)
 }
 
 fn validate_display_list_batches(
@@ -3017,6 +3046,8 @@ struct VertexOutput {
             self.trim_display_list_cpu_workspace_to_budget(budget);
         }
         let draw_calls = display_list_draw_call_count(textures, batches);
+        let (hard_edge_batches, cpu_coverage_batches, gpu_multisample_batches) =
+            display_list_coverage_batch_counts(batches);
         // Restore the caller's cache budget after the pass has consumed all
         // referenced textures, then include any resulting evictions in telemetry.
         self.set_texture_cache_budget_bytes(original_texture_budget);
@@ -3025,6 +3056,9 @@ struct VertexOutput {
             triangles: triangles.len() as u64,
             texture_quads: textures.len() as u64,
             gradient_instances: gradients.len() as u64,
+            hard_edge_batches,
+            cpu_coverage_batches,
+            gpu_multisample_batches,
             draw_calls,
             vertex_upload_bytes: rectangle_bytes
                 .saturating_add(triangle_bytes)
@@ -9043,5 +9077,33 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             &cpu_pixels,
             "antialiased open stroke cap/join coverage",
         );
+    }
+ 
+    #[test]
+    fn display_list_coverage_batch_counts_report_each_execution_intent() {
+        let batches = [
+            GpuDisplayListBatch::Rectangles {
+                start: 0,
+                count: 1,
+                coverage: GpuBatchCoverage::HardEdge,
+            },
+            GpuDisplayListBatch::Triangles {
+                start: 0,
+                count: 2,
+                coverage: GpuBatchCoverage::CpuCoverage,
+            },
+            GpuDisplayListBatch::Textures {
+                start: 0,
+                count: 1,
+                coverage: GpuBatchCoverage::GpuMultisample,
+            },
+            GpuDisplayListBatch::Gradients {
+                start: 0,
+                count: 1,
+                coverage: GpuBatchCoverage::CpuCoverage,
+            },
+        ];
+
+        assert_eq!(display_list_coverage_batch_counts(&batches), (1, 2, 1));
     }
 }
