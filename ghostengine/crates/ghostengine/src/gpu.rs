@@ -1567,10 +1567,10 @@ impl<'a> GpuOffscreenTarget<'a> {
         let snapshot_texture = context._device.create_texture(&wgpu::TextureDescriptor {
             label: Some("GhostEngine per-run MSAA seed snapshot"),
             size: wgpu::Extent3d {
-                        width,
-                        height,
-                        depth_or_array_layers: 1,
-                    },
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -1642,7 +1642,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             context
                 ._device
                 .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("GhostEngine rectangle parameters layout"),
+                    label: Some("GhostEngine rectangle parameters layout"),
                     entries: &[wgpu::BindGroupLayoutEntry {
                         binding: 0,
                         visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
@@ -1653,7 +1653,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                         },
                         count: None,
                     }],
-        });
+                });
 
         let uniform_buffer = context._device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("GhostEngine rectangle viewport"),
@@ -1689,7 +1689,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             context
                 ._device
                 .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("GhostEngine solid rectangle pipeline layout"),
+                    label: Some("GhostEngine solid rectangle pipeline layout"),
                     bind_group_layouts: &[&bind_group_layout],
                     push_constant_ranges: &[],
                 });
@@ -1779,7 +1779,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                     },
                     multiview: None,
                     cache: None,
-            });
+                });
 
         let triangle_shader = context
             ._device
@@ -1830,7 +1830,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             context
                 ._device
                 .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("GhostEngine solid triangle pipeline"),
+                    label: Some("GhostEngine solid triangle pipeline"),
                     layout: Some(&pipeline_layout),
                     vertex: wgpu::VertexState {
                         module: &triangle_shader,
@@ -1874,7 +1874,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             context
                 ._device
                 .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("GhostEngine hard-edge triangle pipeline"),
+                    label: Some("GhostEngine hard-edge triangle pipeline"),
                     layout: Some(&pipeline_layout),
                     vertex: wgpu::VertexState {
                         module: &triangle_shader,
@@ -1918,7 +1918,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             context
                 ._device
                 .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("GhostEngine sampled texture layout"),
+                    label: Some("GhostEngine sampled texture layout"),
                     entries: &[
                         wgpu::BindGroupLayoutEntry {
                             binding: 0,
@@ -2030,7 +2030,7 @@ struct VertexOutput {
             context
                 ._device
                 .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("GhostEngine textured quad pipeline layout"),
+                    label: Some("GhostEngine textured quad pipeline layout"),
                     bind_group_layouts: &[&bind_group_layout, &texture_bind_group_layout],
                     push_constant_ranges: &[],
                 });
@@ -2042,7 +2042,7 @@ struct VertexOutput {
             context
                 ._device
                 .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("GhostEngine textured quad pipeline"),
+                    label: Some("GhostEngine textured quad pipeline"),
                     layout: Some(&texture_pipeline_layout),
                     vertex: wgpu::VertexState {
                         module: &texture_shader,
@@ -2085,7 +2085,7 @@ struct VertexOutput {
             context
                 ._device
                 .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("GhostEngine hard-edge texture pipeline"),
+                    label: Some("GhostEngine hard-edge texture pipeline"),
                     layout: Some(&texture_pipeline_layout),
                     vertex: wgpu::VertexState {
                         module: &texture_shader,
@@ -2130,7 +2130,7 @@ struct VertexOutput {
             context
                 ._device
                 .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("GhostEngine gradient lookup storage layout"),
+                    label: Some("GhostEngine gradient lookup storage layout"),
                     entries: &[wgpu::BindGroupLayoutEntry {
                         binding: 0,
                         visibility: wgpu::ShaderStages::FRAGMENT,
@@ -2153,7 +2153,7 @@ struct VertexOutput {
             context
                 ._device
                 .create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("GhostEngine gradient lookup bind group"),
+                    label: Some("GhostEngine gradient lookup bind group"),
                     layout: &gradient_lookup_bind_group_layout,
                     entries: &[wgpu::BindGroupEntry {
                         binding: 0,
@@ -2254,7 +2254,7 @@ struct VertexOutput {
             context
                 ._device
                 .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("GhostEngine native gradient pipeline layout"),
+                    label: Some("GhostEngine native gradient pipeline layout"),
                     bind_group_layouts: &[&bind_group_layout, &gradient_lookup_bind_group_layout],
                     push_constant_ranges: &[],
                 });
@@ -2266,7 +2266,7 @@ struct VertexOutput {
             context
                 ._device
                 .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("GhostEngine native gradient pipeline"),
+                    label: Some("GhostEngine native gradient pipeline"),
                     layout: Some(&gradient_pipeline_layout),
                     vertex: wgpu::VertexState {
                         module: &gradient_shader,
@@ -2309,7 +2309,7 @@ struct VertexOutput {
             context
                 ._device
                 .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("GhostEngine hard-edge gradient pipeline"),
+                    label: Some("GhostEngine hard-edge gradient pipeline"),
                     layout: Some(&gradient_pipeline_layout),
                     vertex: wgpu::VertexState {
                         module: &gradient_shader,
@@ -2379,7 +2379,7 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, };
             context
                 ._device
                 .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("GhostEngine MSAA run seed layout"),
+                    label: Some("GhostEngine MSAA run seed layout"),
                     entries: &[wgpu::BindGroupLayoutEntry {
                         binding: 0,
                         visibility: wgpu::ShaderStages::FRAGMENT,
@@ -2405,7 +2405,7 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, };
             context
                 ._device
                 .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("GhostEngine MSAA run seed pipeline layout"),
+                    label: Some("GhostEngine MSAA run seed pipeline layout"),
                     bind_group_layouts: &[&seed_bind_group_layout],
                     push_constant_ranges: &[],
                 });
@@ -2413,7 +2413,7 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, };
             context
                 ._device
                 .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("GhostEngine MSAA run seed pipeline"),
+                    label: Some("GhostEngine MSAA run seed pipeline"),
                     layout: Some(&seed_pipeline_layout),
                     vertex: wgpu::VertexState {
                         module: &seed_shader,
@@ -4244,7 +4244,7 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, };
             self.context
                 ._device
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("GhostEngine 2D triangle command encoder"),
+                    label: Some("GhostEngine 2D triangle command encoder"),
                 });
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -4322,16 +4322,16 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, };
         };
         // The per-run MSAA snapshot must track the authoritative target's
         // dimensions. Rebuild its view and bind group together on resize.
-        let snapshot_texture =
-            self.context
-                ._device
-                .create_texture(&wgpu::TextureDescriptor {
+        let snapshot_texture = self
+            .context
+            ._device
+            .create_texture(&wgpu::TextureDescriptor {
                 label: Some("GhostEngine resized MSAA seed snapshot"),
                 size: wgpu::Extent3d {
                     width,
                     height,
                     depth_or_array_layers: 1,
-                    },
+                },
                 mip_level_count: 1,
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
@@ -4340,17 +4340,17 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, };
                 view_formats: &[],
             });
         let snapshot_view = snapshot_texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let seed_bind_group =
-            self.context
-                ._device
-                .create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("GhostEngine resized MSAA seed bind group"),
-                    layout: &self.seed_bind_group_layout,
-                    entries: &[wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::TextureView(&snapshot_view),
-                    }],
-                });
+        let seed_bind_group = self
+            .context
+            ._device
+            .create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("GhostEngine resized MSAA seed bind group"),
+                layout: &self.seed_bind_group_layout,
+                entries: &[wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&snapshot_view),
+                }],
+            });
         let viewport_bytes = viewport_uniform_bytes(width, height);
         self.context
             ._queue
