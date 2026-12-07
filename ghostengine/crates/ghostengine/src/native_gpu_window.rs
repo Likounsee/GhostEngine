@@ -12,7 +12,7 @@ use crate::{
     native_window::{NativeWindowError, NativeWindowSurface},
     HostEvent, HostRunControl, HostWindowConfig, NativeClipboard, NativeInputAdapter,
 };
-use std::{sync::Arc, time::Instant};
+use std::{sync::Arc, time::{Duration, Instant}};
 use winit::{
     application::ApplicationHandler,
     dpi::PhysicalSize,
@@ -272,12 +272,12 @@ where
         Ok(())
     }
 
-    fn present(&mut self) -> Result<(), NativeWindowError> {
+    fn present(&mut self) -> Result<GpuPresentStatus, NativeWindowError> {
         if self.drawable_size.0 == 0 || self.drawable_size.1 == 0 {
-            return Ok(());
+            return Ok(GpuPresentStatus::Skipped);
         }
         let Some(window) = self.window.as_ref() else {
-            return Ok(());
+            return Ok(GpuPresentStatus::Skipped);
         };
         let offscreen = self.offscreen.as_ref().ok_or_else(|| {
             NativeWindowError::Backend("GPU render target is not initialized".into())
@@ -288,12 +288,9 @@ where
             .ok_or_else(|| NativeWindowError::Backend("GPU surface is not initialized".into()))?;
 
         window.pre_present_notify();
-        match surface
+        surface
             .present(offscreen)
-            .map_err(|error| NativeWindowError::Backend(error.to_string()))?
-        {
-            GpuPresentStatus::Presented | GpuPresentStatus::Skipped => Ok(()),
-        }
+            .map_err(|error| NativeWindowError::Backend(error.to_string()))
     }
 
     fn schedule_next_frame(&mut self, event_loop: &ActiveEventLoop, control: HostRunControl) {
@@ -470,26 +467,39 @@ where
                     event_loop.exit();
                     return;
                 }
-                if let Err(error) = self.present() {
-                    if self
-                        .offscreen
-                        .as_ref()
-                        .is_some_and(GpuOffscreenTarget::is_device_lost)
-                    {
-                        if let Some(window) = self.window.clone() {
-                            if let Err(recovery_error) = self.recover_gpu(window) {
-                                self.failure = Some(recovery_error);
-                                event_loop.exit();
+                let present_status = match self.present() {
+                    Ok(status) => status,
+                    Err(error) => {
+                        if self
+                            .offscreen
+                            .as_ref()
+                            .is_some_and(GpuOffscreenTarget::is_device_lost)
+                        {
+                            if let Some(window) = self.window.clone() {
+                                if let Err(recovery_error) = self.recover_gpu(window) {
+                                    self.failure = Some(recovery_error);
+                                    event_loop.exit();
+                                }
                             }
+                        } else {
+                            self.failure = Some(error);
+                            event_loop.exit();
                         }
-                    } else {
-                        self.failure = Some(error);
-                        event_loop.exit();
+                        return;
                     }
-                    return;
+                };
+
+                if present_status == GpuPresentStatus::Presented {
+                    self.recovery_attempts = 0;
+                    self.schedule_next_frame(event_loop, control);
+                } else {
+                    // A timed-out or temporarily outdated swapchain must not
+                    // silently stall an app whose draw callback chose Wait.
+                    self.schedule_next_frame(
+                        event_loop,
+                        HostRunControl::RedrawAfter(Duration::from_millis(16)),
+                    );
                 }
-                self.recovery_attempts = 0;
-                self.schedule_next_frame(event_loop, control);
             }
             WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
                 self.pending_events
