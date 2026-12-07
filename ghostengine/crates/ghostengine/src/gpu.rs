@@ -647,6 +647,12 @@ pub struct GpuFrameStats {
     /// CPU wall-clock nanoseconds spent preparing GPU resources, encoding commands
     /// and submitting the queue after translation. This is not GPU execution time.
     pub cpu_prepare_encode_submit_time_ns: u64,
+    /// CPU wall-clock nanoseconds spent validating and preparing CPU-side GPU
+    /// resources, staging data and issuing resource uploads before command encoding.
+    pub cpu_resource_prepare_upload_time_ns: u64,
+    /// CPU wall-clock nanoseconds spent encoding the render pass and submitting
+    /// its command buffer. This does not measure asynchronous GPU execution.
+    pub cpu_encode_submit_time_ns: u64,
 }
 
 /// Reusable GPU-to-CPU readback buffer metrics for an off-screen target.
@@ -2874,6 +2880,9 @@ struct VertexOutput {
             return Err(GpuRenderError::InvalidBatchRange);
         }
 
+        let cpu_resource_prepare_upload_time_ns =
+            u64::try_from(prepare_started.elapsed().as_nanos()).unwrap_or(u64::MAX);
+        let encode_submit_started = Instant::now();
         let mut encoder =
             self.context
                 ._device
@@ -2961,6 +2970,8 @@ struct VertexOutput {
             }
         }
         self.context._queue.submit(Some(encoder.finish()));
+        let cpu_encode_submit_time_ns =
+            u64::try_from(encode_submit_started.elapsed().as_nanos()).unwrap_or(u64::MAX);
         if let Some(budget) = self.display_list_cpu_workspace_budget_bytes {
             self.trim_display_list_cpu_workspace_to_budget(budget);
         }
@@ -2988,6 +2999,8 @@ struct VertexOutput {
             cpu_translation_time_ns,
             cpu_prepare_encode_submit_time_ns: u64::try_from(prepare_started.elapsed().as_nanos())
                 .unwrap_or(u64::MAX),
+            cpu_resource_prepare_upload_time_ns,
+            cpu_encode_submit_time_ns,
         };
         Ok(())
     }
@@ -5259,12 +5272,20 @@ mod tests {
             target.last_display_list_stats().cpu_translation_time_ns > 0,
             "CPU display-list translation timing must be populated",
         );
+        let frame_stats = target.last_display_list_stats();
         assert!(
-            target
-                .last_display_list_stats()
-                .cpu_prepare_encode_submit_time_ns
-                > 0,
+            frame_stats.cpu_prepare_encode_submit_time_ns > 0,
             "CPU preparation/encoding timing must be populated",
+        );
+        assert!(
+            frame_stats.cpu_resource_prepare_upload_time_ns
+                .saturating_add(frame_stats.cpu_encode_submit_time_ns)
+                <= frame_stats.cpu_prepare_encode_submit_time_ns,
+            "the measured sub-phases must fit within the combined CPU frame timing",
+        );
+        assert!(
+            frame_stats.cpu_resource_prepare_upload_time_ns > 0,
+            "CPU resource preparation/upload timing must be populated",
         );
 
         target
