@@ -2,114 +2,123 @@
 
 ## Status
 
-**Translation metadata implemented; mixed-sample execution not yet enabled.** The current
-`GpuAntialiasingMode::Multisample` still uses one multisampled attachment and one render
-pass for the entire display list. It therefore antialiases hard-edge commands too.
-Translation now labels each emitted ordered batch as `HardEdge`, `CpuCoverage`, or
-`GpuMultisample`, and adjacent batches are coalesced only when both primitive type and
-coverage semantics match. A tested `display_list_coverage_runs` helper derives maximal contiguous runs across
-primitive types while preserving the original batch order. The current encoder now traverses
-the batch stream through those runs, so run boundaries are part of the actual encoding path
-without changing the existing single-pass attachment strategy. The encoder still uses the
-target's configured sample count for every run; per-run sample-count switching, scratch
-resolve and compositing are not implemented yet. `GpuAntialiasingMode::CpuCoverage` remains the
-correctness fallback when hard edges and CPU-generated coverage must coexist.
+**Ordered mixed-sample execution is implemented; cross-platform GPU validation and
+render-output regression coverage are in progress.**
 
-This document records the implementation boundary so a future change does not accidentally
-reorder display-list commands or change alpha compositing.
+Translation tags ordered batches as `HardEdge`, `CpuCoverage`, or `GpuMultisample`.
+Adjacent batches are coalesced only when both primitive type and coverage semantics match.
+The encoder traverses maximal contiguous coverage runs without sorting or changing command
+order.
 
-## Required rendering model
+The authoritative image is a single-sample RGBA8 target. Hard-edge and CPU-coverage runs
+render directly into it with sample-count-1 pipelines. A native-MSAA run snapshots the
+current authoritative image, seeds every sample of the reusable multisample attachment
+from that snapshot, draws the run with sample-count-N pipelines, and resolves back into
+the authoritative target. This retains prior hard-edge and CPU-coverage pixels while
+allowing native GPU edge coverage. When the adapter cannot multisample the target format,
+translation uses the CPU-coverage fallback.
 
-The renderer must keep one single-sample RGBA8 target as the authoritative accumulated
-framebuffer. A multisample attachment is scratch storage for *one contiguous run* of
-GPU-native antialiased commands, not the framebuffer for the whole frame.
+The snapshot texture, view and bind group are rebuilt together when the target is resized.
+Target recreation after device loss constructs a fresh set of all resources.
+
+The implementation is not yet considered complete: CI must pass on all supported runners,
+and adapter-backed tests must validate pixel output and fallback behavior. Do not treat
+successful compilation alone as proof of correct compositing.
+
+## Rendering model
 
 For each ordered run:
 
-1. **Hard-edge run:** encode its existing rectangle, triangle, texture and gradient draws
-   directly into the single-sample target. Load the target; do not resolve or clear it.
-2. **GPU-MSAA run:** clear a reusable multisample scratch attachment to transparent,
-   encode every draw in the run in original order using sample-count-matched pipelines,
-   and resolve into a reusable single-sample layer texture.
-3. Composite that resolved layer over the authoritative target with premultiplied
-   source-over blending, then continue with the next run.
-4. CPU-coverage output is treated as single-sample content. It must not be sent through
-   the multisample path a second time.
+1. **Hard-edge run:** encode rectangle, triangle, texture and gradient draws directly into
+   the authoritative single-sample target with `Load`.
+2. **CPU-coverage run:** encode its precomputed coverage into the same single-sample target.
+   Do not multisample CPU-generated coverage a second time.
+3. **GPU-MSAA run:** copy the authoritative target to the reusable single-sample snapshot,
+   clear the multisample scratch attachment, seed all samples from the snapshot, draw every
+   batch in the run in original order, and resolve directly into the authoritative target.
 
-A run boundary is observable: the sequence `hard, AA, hard, AA` must remain four ordered
-runs. Runs may be coalesced only when they are adjacent and have identical rendering
-semantics. Never sort or globally group batches by primitive type.
+The seed pass is essential: resolving a transparent scratch layer over the target with the
+wrong blend convention can erase or double-compose earlier commands. Seeding every sample
+from the current accumulated image makes the resolve represent the complete composited
+result of the run.
+
+A sequence such as `hard, AA, hard, AA` remains four ordered runs. Runs may be coalesced
+only when adjacent and semantically identical. Never sort or globally group batches by
+primitive type.
 
 ## Translation contract
 
 Translation carries rendering intent alongside each ordered batch through
-`GpuBatchCoverage`. The intent distinguishes at least:
+`GpuBatchCoverage`:
 
 - `HardEdge`: geometry intended to retain pixel-center coverage;
 - `CpuCoverage`: edge coverage already encoded in CPU-generated pixel/rectangle alpha;
 - `GpuMultisample`: native GPU geometry whose edge coverage is produced by MSAA.
 
-The distinction is not identical to the public `antialias` boolean. For example, an
+The distinction is not identical to the public antialias boolean. For example, an
 antialiased line currently expands to CPU coverage rectangles, while eligible antialiased
 path fills can become native GPU triangles when multisampling is available. Unsupported
-stroke/path cases can also fall back to CPU coverage. Translation must classify the
-*emitted representation*, not merely the source command name.
+stroke/path cases can fall back to CPU coverage. Translation classifies the emitted
+representation, not merely the source command name.
 
 A command that emits multiple primitive batches must keep those batches adjacent and in
-the same semantic run. The validator must continue proving that every rectangle,
-triangle, texture and gradient range is contiguous, complete, non-overlapping and in
-bounds. It must additionally reject malformed run metadata (empty runs, gaps, overlap,
-or ranges outside the batch stream).
+the same semantic run. The validator continues to prove that rectangle, triangle, texture
+and gradient ranges are contiguous, complete, non-overlapping and in bounds.
 
 ## GPU resources and pipelines
 
-The implementation needs:
+The implementation uses:
 
-- sample-count-1 pipelines for hard-edge draws;
-- sample-count-N pipelines for native AA draws, created only for sample counts supported
-  by the target format (currently 4x, 2x, or 1x);
+- sample-count-1 pipelines for hard-edge and CPU-coverage draws;
+- sample-count-N pipelines for native AA draws, using only counts supported by the target
+  format (currently 4x, 2x, or 1x);
 - a reusable multisample render attachment;
-- a reusable single-sample snapshot texture and seed pipeline that initialize every MSAA
-  sample from the authoritative target before each native-AA run;
-- resize/device-recreation handling for both scratch resources and their bind groups.
+- a reusable single-sample snapshot texture with `COPY_DST | TEXTURE_BINDING` usage;
+- a seed pipeline and bind group that initialize every MSAA sample from the snapshot;
+- resize handling that recreates the snapshot and bind group alongside the target;
+- target recreation that rebuilds all scratch resources on the replacement device.
 
-The existing texture, gradient lookup and vertex resources should remain shared. Run
-segmentation must not force per-run re-upload of immutable texture data or gradient LUTs.
-All texture-cache entries referenced by the frame must remain resident until command
-encoding/submission has consumed them, preserving the current cache-budget restoration
-behavior on every error path.
+Texture cache entries, gradient lookup resources and vertex buffers remain shared across
+runs. Run segmentation does not trigger per-run CPU texture re-upload or LUT regeneration.
 
 ## Alpha and ordering invariants
 
 - Preserve the existing premultiplied-alpha convention at every render-target boundary.
-- Clear the MSAA scratch layer to transparent, not to the frame clear color.
-- Composite each resolved AA layer exactly once using source-over.
+- Clear the frame target once using the translated frame clear color.
+- Clear the MSAA scratch attachment to transparent before seeding it from the snapshot.
+- Seed every MSAA sample with the already accumulated authoritative image.
+- Resolve each native-AA run exactly once, directly into the authoritative target.
 - Preserve the original order of every display-list command, including translucent
   interleavings across rectangles, triangles, textures and gradients.
-- A `Clear` command resets the accumulated target and discards all prior runs.
+- A `Clear` command resets the accumulated target and discards all prior runs during
+  translation.
 - Do not use CPU readback to composite or resolve an AA run.
 
-## Required regression coverage
+## Regression coverage
 
-Before considering the implementation complete, add adapter-backed tests for:
+Adapter-backed tests currently cover:
 
-1. hard-edge geometry before and after a GPU-MSAA run remains pixel-center crisp;
-2. CPU-coverage geometry is not multisampled a second time;
-3. translucent overlapping primitives inside one AA run match a CPU source-over layer
-   reference within documented RGBA8 quantization tolerance;
-4. translucent hard/AA/hard interleavings preserve exact run order;
-5. textures and gradients interleaved with AA geometry retain their original ordering;
-6. `Clear` between runs resets both color and run state;
-7. 4x, 2x and 1x adapter fallback paths;
-8. resize and device recreation rebuild all scratch resources;
-9. an adapter without MSAA support retains the CPU-coverage fallback.
+1. coverage-run segmentation preserves source order and merges only adjacent compatible
+   batches;
+2. hard-edge and CPU-coverage translation classifications remain distinct;
+3. existing mixed-AA tests preserve hard edges when CPU coverage is used;
+4. existing translucent primitive tests preserve source-over order in the single-sample path;
+5. native-MSAA runs are exercised between hard-edge runs, including repeated resolve runs;
+6. target resize rebuilds the MSAA snapshot resources before another native-AA render;
+7. adapters with no supported MSAA count take the single-sample fallback branch.
 
-The existing mixed-AA hard-edge and translucent-order tests are prerequisites, not proof
-that this feature is implemented.
+Still required before completion:
+
+- pixel-reference comparisons for translucent hard/AA/hard and overlapping native-MSAA runs;
+- texture and gradient draws interleaved with native-MSAA geometry;
+- `Clear` between AA runs and explicit validation of the reset semantics;
+- verification on 4x, 2x and 1x adapters, including a device without MSAA support;
+- device-loss/recreation rendering tests;
+- full Linux, Windows and macOS GPU CI success.
 
 ## Rollout
 
-Keep the public default unchanged until the per-command path passes the full GPU CI matrix
-and parity suite. The current implementation changes the execution of the existing
-`Multisample` mode to honor translated per-run coverage semantics; verify compatibility and
-render-output parity before considering this behavior complete.
+The existing `GpuAntialiasingMode::Multisample` now executes the translated per-run
+coverage semantics. Keep the public default unchanged until the full GPU CI matrix and
+pixel-parity suite pass. Do not claim completion based only on the presence of the run
+encoder or a successful build.
