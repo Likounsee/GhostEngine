@@ -9816,9 +9816,13 @@ mod tests {
                     point.x >= 1.0 && point.x <= 7.0 && point.y >= 1.0 && point.y <= 7.0
                 })
         }));
-        assert!(batches
-            .iter()
-            .any(|batch| matches!(batch, crate::gpu::GpuDisplayListBatch::Triangles { .. })));
+        assert!(batches.iter().any(|batch| matches!(
+            batch,
+            crate::gpu::GpuDisplayListBatch::Triangles {
+                coverage: crate::gpu::GpuBatchCoverage::GpuMultisample,
+                ..
+            }
+        )));
         assert!(antialias_scratch.coverage.is_none());
     }
 
@@ -9874,9 +9878,13 @@ mod tests {
                     point.x >= 1.0 && point.x <= 7.0 && point.y >= 1.0 && point.y <= 7.0
                 })
         }));
-        assert!(batches
-            .iter()
-            .any(|batch| matches!(batch, crate::gpu::GpuDisplayListBatch::Triangles { .. })));
+        assert!(batches.iter().any(|batch| matches!(
+            batch,
+            crate::gpu::GpuDisplayListBatch::Triangles {
+                coverage: crate::gpu::GpuBatchCoverage::GpuMultisample,
+                ..
+            }
+        )));
         assert!(antialias_scratch.coverage.is_none());
     }
 
@@ -10252,6 +10260,20 @@ mod tests {
         assert!(batches
             .iter()
             .all(|batch| matches!(batch, crate::gpu::GpuDisplayListBatch::Rectangles { .. })));
+        assert!(batches.iter().any(|batch| matches!(
+            batch,
+            crate::gpu::GpuDisplayListBatch::Rectangles {
+                coverage: crate::gpu::GpuBatchCoverage::HardEdge,
+                ..
+            }
+        )));
+        assert!(batches.iter().any(|batch| matches!(
+            batch,
+            crate::gpu::GpuDisplayListBatch::Rectangles {
+                coverage: crate::gpu::GpuBatchCoverage::CpuCoverage,
+                ..
+            }
+        )));
     }
 
     #[cfg(feature = "gpu-wgpu")]
@@ -10912,6 +10934,37 @@ mod tests {
                 Batch::Rectangles { start: 0, count: 1, coverage: crate::gpu::GpuBatchCoverage::HardEdge },
                 Batch::Textures { start: 1, count: 1, coverage: crate::gpu::GpuBatchCoverage::HardEdge },
             ],
+        );
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
+    fn gpu_batch_coalescing_never_merges_different_coverage_semantics() {
+        use crate::gpu::{GpuBatchCoverage as Coverage, GpuDisplayListBatch as Batch};
+
+        let mut batches = Vec::new();
+        super::gpu_record_display_list_batch(
+            &mut batches,
+            Batch::Rectangles { start: 0, count: 1, coverage: Coverage::HardEdge },
+        )
+        .unwrap();
+        super::gpu_record_display_list_batch(
+            &mut batches,
+            Batch::Rectangles { start: 1, count: 1, coverage: Coverage::CpuCoverage },
+        )
+        .unwrap();
+        super::gpu_record_display_list_batch(
+            &mut batches,
+            Batch::Rectangles { start: 2, count: 2, coverage: Coverage::CpuCoverage },
+        )
+        .unwrap();
+
+        assert_eq!(
+            batches,
+            [
+                Batch::Rectangles { start: 0, count: 1, coverage: Coverage::HardEdge },
+                Batch::Rectangles { start: 1, count: 3, coverage: Coverage::CpuCoverage },
+            ]
         );
     }
 
