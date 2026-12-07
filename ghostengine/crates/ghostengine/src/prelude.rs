@@ -9,7 +9,7 @@ pub use crate::{
     ComponentTree, ComponentTreeError, ContextMenuItem, ContextMenuShortcut, DisplayList,
     DisplayListRenderer, FocusManager, FontFace, Framebuffer, FramebufferError, HostBackend,
     HostCapabilities, HostError, HostEvent, HostPlatform, HostRunControl, HostWindowConfig,
-    InputState, Insets, LayoutDirection, LayoutItem, Path, PlacedComponent, Point, Rect,
+    InputState, Insets, KeyInputEvent, LayoutDirection, LayoutItem, Path, PlacedComponent, Point, Rect,
     ScrollViewport, ShapedText, StackLayout, StrokeStyle, SurfaceDescriptor, SurfaceError,
     TextInputEvent, Texture, TextureAtlas, TextureCache, Transform2D, UiComponent, UiTheme, Vector,
 };
