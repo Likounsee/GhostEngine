@@ -1520,6 +1520,30 @@ impl<'a> GpuOffscreenTarget<'a> {
         height: u32,
         antialiasing: GpuAntialiasingMode,
     ) -> Result<Self, GpuRenderError> {
+        let format_flags = context
+            ._adapter
+            .get_texture_format_features(wgpu::TextureFormat::Rgba8Unorm)
+            .flags;
+        let sample_count = select_msaa_sample_count_for_mode(format_flags, antialiasing);
+        Self::new_with_context_and_sample_count(
+            context,
+            width,
+            height,
+            antialiasing,
+            sample_count,
+        )
+    }
+
+    // Keep sample-count selection independently testable from the resource and
+    // pipeline construction. Production callers use the adapter-selected
+    // wrapper above; tests may force each adapter-supported count end to end.
+    fn new_with_context_and_sample_count(
+        context: GpuContext,
+        width: u32,
+        height: u32,
+        antialiasing: GpuAntialiasingMode,
+        sample_count: u32,
+    ) -> Result<Self, GpuRenderError> {
         if let Some(reason) = context.device_loss_reason() {
             return Err(GpuRenderError::DeviceLost(reason));
         }
@@ -1546,12 +1570,27 @@ impl<'a> GpuOffscreenTarget<'a> {
             view_formats: &[],
         });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let sample_count = select_msaa_sample_count_for_mode(
-            context
-                ._adapter
-                .get_texture_format_features(wgpu::TextureFormat::Rgba8Unorm)
-                .flags,
-            antialiasing,
+        debug_assert!(
+            sample_count == 1
+                || (sample_count == 2
+                    && context
+                        ._adapter
+                        .get_texture_format_features(wgpu::TextureFormat::Rgba8Unorm)
+                        .flags
+                        .contains(
+                            wgpu::TextureFormatFeatureFlags::MULTISAMPLE_X2
+                                | wgpu::TextureFormatFeatureFlags::MULTISAMPLE_RESOLVE
+                        ))
+                || (sample_count == 4
+                    && context
+                        ._adapter
+                        .get_texture_format_features(wgpu::TextureFormat::Rgba8Unorm)
+                        .flags
+                        .contains(
+                            wgpu::TextureFormatFeatureFlags::MULTISAMPLE_X4
+                                | wgpu::TextureFormatFeatureFlags::MULTISAMPLE_RESOLVE
+                        )),
+            "forced sample count must be supported by the active adapter"
         );
         let multisample_attachment =
             create_multisample_attachment(&context, width, height, sample_count);
@@ -9196,6 +9235,101 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             1,
             "CPU coverage must never allocate a multisample attachment"
         );
+    }
+
+    #[test]
+    fn forced_adapter_supported_sample_counts_execute_full_display_list_renderer() {
+        let Some(context) = test_context() else {
+            return;
+        };
+
+        use wgpu::TextureFormatFeatureFlags as Flags;
+
+        let flags = context
+            ._adapter
+            .get_texture_format_features(wgpu::TextureFormat::Rgba8Unorm)
+            .flags;
+        let mut sample_counts = vec![1];
+        for (sample_count, feature) in [(4, Flags::MULTISAMPLE_X4), (2, Flags::MULTISAMPLE_X2)] {
+            if flags.contains(feature | Flags::MULTISAMPLE_RESOLVE) {
+                sample_counts.push(sample_count);
+            }
+        }
+
+        for sample_count in sample_counts {
+            let mode = if sample_count == 1 {
+                GpuAntialiasingMode::CpuCoverage
+            } else {
+                GpuAntialiasingMode::Multisample
+            };
+            let mut target = GpuOffscreenTarget::new_with_context_and_sample_count(
+                context.clone(),
+                32,
+                24,
+                mode,
+                sample_count,
+            )
+            .expect("create forced-sample-count GPU target");
+            assert_eq!(target.antialiasing_sample_count(), sample_count);
+
+            let mut list = crate::DisplayList::new();
+            list.clear(crate::Color::rgb(11, 17, 23));
+            list.fill_rect(
+                crate::Rect::new(2, 2, 10, 8),
+                crate::Color::rgb(220, 40, 30),
+            );
+            let mut path = crate::Path::new();
+            path.move_to(crate::Vector::new(12.25, 3.5))
+                .line_to(crate::Vector::new(29.0, 5.25))
+                .line_to(crate::Vector::new(20.5, 21.0))
+                .close();
+            list.fill_path_aa(
+                path,
+                crate::Transform2D::IDENTITY,
+                crate::Color::rgba(30, 190, 230, 211),
+                0.25,
+            )
+            .expect("record AA path for forced sample count");
+
+            target
+                .render_display_list(&list)
+                .expect("execute full renderer at forced sample count");
+            let stats = target.last_display_list_stats();
+            assert!(stats.hard_edge_batches > 0, "hard-edge batch missing at {sample_count}x");
+            if sample_count > 1 {
+                assert!(
+                    stats.gpu_multisample_batches > 0,
+                    "native MSAA run missing at {sample_count}x"
+                );
+                assert_eq!(
+                    stats.cpu_coverage_batches, 0,
+                    "supported native path unexpectedly fell back to CPU coverage at {sample_count}x"
+                );
+            } else {
+                assert!(
+                    stats.cpu_coverage_batches > 0,
+                    "1x mode must execute the CPU-coverage fallback"
+                );
+                assert_eq!(stats.gpu_multisample_batches, 0);
+            }
+
+            let pixels = target.read_pixels().expect("read forced-sample-count output");
+            assert_eq!(pixels.len(), 32 * 24 * 4);
+            let pixel_at = |x: usize, y: usize| {
+                let offset = (y * 32 + x) * 4;
+                &pixels[offset..offset + 4]
+            };
+            assert_eq!(
+                pixel_at(4, 4),
+                &[220, 40, 30, 255],
+                "hard-edge rectangle changed at {sample_count}x"
+            );
+            assert_eq!(
+                pixel_at(0, 0),
+                &[11, 17, 23, 255],
+                "clear color changed outside geometry at {sample_count}x"
+            );
+        }
     }
 
     #[test]
