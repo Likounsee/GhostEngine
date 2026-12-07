@@ -9383,6 +9383,163 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     }
 
     #[test]
+    fn multisample_interleaved_translucent_textures_and_gradients_match_cpu_reference() {
+        let Some(context) = test_context() else {
+            return;
+        };
+
+        let mut target = GpuOffscreenTarget::new_with_antialiasing(
+            &context,
+            48,
+            40,
+            GpuAntialiasingMode::Multisample,
+        )
+        .expect("create mixed-resource MSAA target");
+        if target.antialiasing_sample_count() == 1 {
+            // The forced 1x test covers this adapter capability fallback. This
+            // regression specifically verifies native-MSAA run interleaving.
+            return;
+        }
+
+        let texture = crate::Texture::new(
+            2,
+            2,
+            vec![
+                crate::Color::rgba(235, 45, 65, 151),
+                crate::Color::rgba(30, 190, 225, 203),
+                crate::Color::rgba(220, 175, 35, 177),
+                crate::Color::rgba(70, 210, 115, 129),
+            ],
+        )
+        .expect("create translucent test texture");
+        let gradient = crate::Gradient::new(vec![
+            crate::GradientStop {
+                position: 0.0,
+                color: crate::Color::rgba(235, 55, 95, 183),
+            },
+            crate::GradientStop {
+                position: 0.48,
+                color: crate::Color::rgba(45, 190, 225, 147),
+            },
+            crate::GradientStop {
+                position: 1.0,
+                color: crate::Color::rgba(225, 195, 45, 201),
+            },
+        ])
+        .expect("create translucent test gradient");
+
+        let mut list = crate::DisplayList::new();
+        list.clear_color(crate::Color::rgb(13, 19, 27));
+        // Hard-edge gradient and texture runs before native MSAA.
+        list.fill_linear_gradient(
+            crate::Rect::new(1, 1, 44, 35),
+            crate::Vector::new(1.0, 1.0),
+            crate::Vector::new(45.0, 32.0),
+            gradient.clone(),
+        );
+        list.draw_shared_texture(
+            Arc::new(texture.clone()),
+            crate::Rect::new(3, 5, 23, 24),
+            crate::TextureFilter::Nearest,
+        );
+
+        let triangle = [(10.25, 4.5), (42.0, 10.25), (27.5, 36.0)];
+        let mut path = crate::Path::new();
+        path.move_to(crate::Vector::new(triangle[0].0, triangle[0].1))
+            .line_to(crate::Vector::new(triangle[1].0, triangle[1].1))
+            .line_to(crate::Vector::new(triangle[2].0, triangle[2].1))
+            .close();
+        list.fill_path_aa(
+            path,
+            crate::Transform2D::IDENTITY,
+            crate::Color::rgba(35, 115, 235, 169),
+            0.25,
+        )
+        .expect("record native-MSAA path");
+
+        // Texture and gradient runs after resolve must composite over the
+        // accumulated image, not be reordered before or absorbed into MSAA.
+        list.draw_shared_texture(
+            Arc::new(texture),
+            crate::Rect::new(24, 17, 21, 19),
+            crate::TextureFilter::Nearest,
+        );
+        list.fill_linear_gradient(
+            crate::Rect::new(14, 23, 31, 14),
+            crate::Vector::new(14.0, 23.0),
+            crate::Vector::new(45.0, 37.0),
+            gradient,
+        );
+
+        let mut cpu_reference = crate::Framebuffer::new(
+            48,
+            40,
+            crate::Color::rgb(13, 19, 27),
+        )
+        .expect("create CPU reference framebuffer");
+        crate::DisplayListRenderer::new().replay(&list, &mut cpu_reference);
+        let cpu_pixels: Vec<u8> = cpu_reference
+            .pixels()
+            .iter()
+            .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
+            .collect();
+
+        target
+            .render_display_list(&list)
+            .expect("render interleaved texture/gradient/MSAA display list");
+        let stats = target.last_display_list_stats();
+        assert!(
+            stats.gpu_multisample_batches > 0,
+            "the antialiased path must execute through a native-MSAA run"
+        );
+        assert!(
+            stats.hard_edge_batches >= 4,
+            "textures and gradients on both sides of MSAA must remain hard-edge batches"
+        );
+
+        let gpu_pixels = target.read_pixels().expect("read mixed-resource MSAA output");
+        assert_eq!(gpu_pixels.len(), cpu_pixels.len());
+
+        fn distance_to_segment(point: (f32, f32), start: (f32, f32), end: (f32, f32)) -> f32 {
+            let segment = (end.0 - start.0, end.1 - start.1);
+            let relative = (point.0 - start.0, point.1 - start.1);
+            let length_squared = segment.0 * segment.0 + segment.1 * segment.1;
+            let projection = ((relative.0 * segment.0 + relative.1 * segment.1)
+                / length_squared)
+                .clamp(0.0, 1.0);
+            let nearest = (
+                start.0 + projection * segment.0,
+                start.1 + projection * segment.1,
+            );
+            (point.0 - nearest.0).hypot(point.1 - nearest.1)
+        }
+
+        let mut compared_pixels = 0_usize;
+        for y in 0..40_usize {
+            for x in 0..48_usize {
+                let center = (x as f32 + 0.5, y as f32 + 0.5);
+                let boundary_distance = distance_to_segment(center, triangle[0], triangle[1])
+                    .min(distance_to_segment(center, triangle[1], triangle[2]))
+                    .min(distance_to_segment(center, triangle[2], triangle[0]));
+                if boundary_distance < 1.25 {
+                    continue;
+                }
+                let offset = (y * 48 + x) * 4;
+                super::tests::assert_premultiplied_rgba_matches_cpu(
+                    &gpu_pixels[offset..offset + 4],
+                    &cpu_pixels[offset..offset + 4],
+                    &format!("interleaved translucent resources at ({x}, {y})"),
+                );
+                compared_pixels += 1;
+            }
+        }
+        assert!(
+            compared_pixels > (48 * 40) / 2,
+            "mixed-resource parity must cover most of the target; got {compared_pixels} pixels"
+        );
+    }
+
+    #[test]
     fn multisample_runs_preserve_hard_edges_across_ordered_runs_and_resize() {
         let Some(context) = test_context() else {
             return;
