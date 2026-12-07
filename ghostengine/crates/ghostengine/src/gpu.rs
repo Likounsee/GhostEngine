@@ -8427,12 +8427,9 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         // time so it matches the GPU pipelines' blending contract without
         // accidentally treating CPU replacement writes as compositing.
         fn composite_cpu_layer(list: &crate::DisplayList, target: &mut crate::Framebuffer) {
-            let mut layer = crate::Framebuffer::new(
-                target.width(),
-                target.height(),
-                crate::Color::TRANSPARENT,
-            )
-            .expect("create translucent CPU primitive layer");
+            let mut layer =
+                crate::Framebuffer::new(target.width(), target.height(), crate::Color::TRANSPARENT)
+                    .expect("create translucent CPU primitive layer");
             crate::DisplayListRenderer::new().replay(list, &mut layer);
             for (destination, source) in target.pixels_mut().iter_mut().zip(layer.pixels()) {
                 *destination = source.blend_over(*destination);
