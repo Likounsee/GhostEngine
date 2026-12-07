@@ -2390,9 +2390,13 @@ impl DisplayList {
                         for index in 0..points.len().saturating_sub(1) {
                             let start = points[index];
                             let end = points[index + 1];
+                            // Stroke-rectangle paths are centered on half-pixel
+                            // coordinates (for example x + 0.5). Map those centers
+                            // to their containing pixel; rounding would shift every
+                            // untransformed one-pixel outline down/right by one pixel.
                             gpu_append_line_pixels(
-                                Point::new(start.x.round() as i32, start.y.round() as i32),
-                                Point::new(end.x.round() as i32, end.y.round() as i32),
+                                Point::new(start.x.floor() as i32, start.y.floor() as i32),
+                                Point::new(end.x.floor() as i32, end.y.floor() as i32),
                                 *color,
                                 false,
                                 effective_clip,
