@@ -1376,7 +1376,7 @@ impl<'a> GpuOffscreenTarget<'a> {
         )?;
         replacement.set_texture_cache_budget_bytes(self.texture_cache_budget_bytes);
         for texture in &retained_textures {
-            replacement.ensure_texture_cached(texture)?;
+            replacement.ensure_texture_cached(Arc::clone(texture))?;
         }
         Ok(replacement)
     }
@@ -2841,7 +2841,7 @@ struct VertexOutput {
                 {
                     return Err(GpuRenderError::InvalidRectangle);
                 }
-                self.ensure_texture_cached(&draw.texture)?;
+                self.ensure_texture_cached(Arc::clone(&draw.texture))?;
                 let [bounds_x, bounds_y, bounds_width, bounds_height] = draw.sampling_bounds;
                 let uv_bounds = texture_sampling_bounds(
                     bounds_x,
@@ -3082,7 +3082,7 @@ struct VertexOutput {
     }
 
     #[rustfmt::skip]
-    fn ensure_texture_cached(&mut self, texture: &crate::Texture) -> Result<u64, GpuRenderError> {
+    fn ensure_texture_cached(&mut self, texture: Arc<crate::Texture>) -> Result<u64, GpuRenderError> {
         let texture_id = texture.gpu_cache_id();
         if self.texture_cache.contains_key(&texture_id) {
             self.pending_texture_cache_hits = self.pending_texture_cache_hits.saturating_add(1);
@@ -3213,7 +3213,7 @@ struct VertexOutput {
                 texture_id,
                 GpuTextureResource {
                     byte_size,
-                    source: Arc::new(texture.clone()),
+                    source: Arc::clone(&texture),
                     _texture: gpu_texture,
                     _view: view,
                     nearest_bind_group,
@@ -3274,7 +3274,7 @@ struct VertexOutput {
             return Err(GpuRenderError::InvalidRectangle);
         }
 
-        let texture_id = self.ensure_texture_cached(texture)?;
+        let texture_id = self.ensure_texture_cached(Arc::new(texture.clone()))?;
         let cached = self.texture_cache.get(&texture_id).expect("texture cached");
         let texture_bind_group = match filter {
             crate::texture::TextureFilter::Nearest => &cached.nearest_bind_group,
@@ -3452,7 +3452,7 @@ struct VertexOutput {
                 return Err(GpuRenderError::InvalidRectangle);
             }
         }
-        let texture_id = self.ensure_texture_cached(texture)?;
+        let texture_id = self.ensure_texture_cached(Arc::new(texture.clone()))?;
         self.texture_vertex_staging.clear();
         for &(source_x, source_y, source_width, source_height, destination) in regions {
             let [u0, u1] = texture_sampling_edges(source_x, source_width, filter);
@@ -4262,7 +4262,7 @@ impl GpuOffscreenTarget<'static> {
         )?;
         replacement.set_texture_cache_budget_bytes(source.texture_cache_budget_bytes);
         for texture in &retained_textures {
-            replacement.ensure_texture_cached(texture)?;
+            replacement.ensure_texture_cached(Arc::clone(texture))?;
         }
         Ok(replacement)
     }
@@ -7726,6 +7726,46 @@ mod compute_pipeline_tests {
             }
             Err(error) => panic!("GPU adapter could not initialize: {error}"),
         }
+    }
+ 
+    #[test]
+    fn mixed_display_list_texture_cache_retains_shared_cpu_asset() {
+        let Some(context) = test_context() else {
+            return;
+        };
+        let texture = Arc::new(
+            crate::Texture::new(
+                2,
+                2,
+                vec![
+                    crate::Color::rgb(231, 17, 29),
+                    crate::Color::rgb(19, 223, 41),
+                    crate::Color::rgb(37, 53, 239),
+                    crate::Color::rgb(211, 197, 23),
+                ],
+            )
+            .expect("create shared texture asset"),
+        );
+        let mut target = GpuOffscreenTarget::new_with_antialiasing(
+            &context,
+            4,
+            4,
+            GpuAntialiasingMode::CpuCoverage,
+        )
+        .expect("create texture-cache target");
+
+        let texture_id = target
+            .ensure_texture_cached(Arc::clone(&texture))
+            .expect("upload shared texture asset");
+        let cached = target
+            .texture_cache
+            .get(&texture_id)
+            .expect("texture must be resident");
+
+        assert!(
+            Arc::ptr_eq(&cached.source, &texture),
+            "GPU cache recovery source should share the immutable CPU texture allocation"
+        );
     }
 
     #[test]
