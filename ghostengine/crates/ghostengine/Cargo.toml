@@ -22,6 +22,10 @@ native-window = ["native-input", "dep:softbuffer"]
 gpu-native-window = ["gpu-wgpu", "native-window", "dep:pollster"]
 image-decoding = ["dep:image"]
 
+[dev-dependencies]
+# GPU adapter tests need an executor even when gpu-native-window is disabled.
+pollster = "0.4"
+
 [dependencies]
 fontdue = "0.9"
 rustybuzz = "0.20"

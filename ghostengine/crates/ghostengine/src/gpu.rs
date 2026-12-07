@@ -1331,9 +1331,13 @@ impl<'a> GpuOffscreenTarget<'a> {
         &self,
         context: &'b GpuContext,
     ) -> Result<GpuOffscreenTarget<'b>, GpuRenderError> {
+        // Replay in LRU order so restoration preserves which entries are
+        // most likely to be evicted if the replacement cache is under pressure.
         let retained_textures: Vec<Arc<crate::Texture>> = self
-            .texture_cache
+            .texture_cache_lru
+            .order
             .values()
+            .filter_map(|texture_id| self.texture_cache.get(texture_id))
             .map(|resource| Arc::clone(&resource.source))
             .collect();
         let mut replacement = GpuOffscreenTarget::new_with_antialiasing(
@@ -4209,7 +4213,7 @@ mod tests {
 
     // WGPU source-over blending stores premultiplied RGB in the RGBA8 target,
     // while the CPU framebuffer uses straight alpha. Compare equivalent values.
-    fn assert_bilinear_rgba_matches_cpu(gpu: &[u8], cpu: &[u8], context: &str) {
+    fn assert_premultiplied_rgba_matches_cpu(gpu: &[u8], cpu: &[u8], context: &str) {
         assert_eq!(
             gpu.len(),
             cpu.len(),
@@ -4301,8 +4305,20 @@ mod tests {
 
         let mut cpu_target = crate::Framebuffer::new(width, height, clear)
             .expect("create translucent compositing CPU reference");
+        // Framebuffer::fill_rect intentionally replaces pixels; compositing
+        // must be explicit in the CPU reference fixture.
         for (rect, color) in rectangles {
-            cpu_target.fill_rect(rect, color);
+            let clipped = rect
+                .intersection(crate::Rect::new(0, 0, width, height))
+                .expect("fixture rectangle intersects target");
+            for y in clipped.y..clipped.y + clipped.height {
+                let row_start = y as usize * width as usize;
+                for x in clipped.x..clipped.x + clipped.width {
+                    let index = row_start + x as usize;
+                    cpu_target.pixels_mut()[index] =
+                        color.blend_over(cpu_target.pixels()[index]);
+                }
+            }
         }
         let cpu_pixels: Vec<u8> = cpu_target
             .pixels()
@@ -4310,7 +4326,7 @@ mod tests {
             .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
             .collect();
 
-        assert_bilinear_rgba_matches_cpu(
+        assert_premultiplied_rgba_matches_cpu(
             &gpu_pixels,
             &cpu_pixels,
             "overlapping translucent rectangles",
