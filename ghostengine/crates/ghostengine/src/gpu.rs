@@ -9136,6 +9136,76 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     }
 
     #[test]
+    fn adapter_supported_msaa_counts_create_attachments_and_match_target_selection() {
+        let Some(context) = test_context() else {
+            return;
+        };
+
+        use wgpu::TextureFormatFeatureFlags as Flags;
+
+        let flags = context
+            ._adapter
+            .get_texture_format_features(wgpu::TextureFormat::Rgba8Unorm)
+            .flags;
+        let resolve = Flags::MULTISAMPLE_RESOLVE;
+        let mut supported_counts = Vec::new();
+
+        // Exercise real device texture creation for every supported native
+        // sample count, rather than relying only on synthetic feature flags.
+        for (sample_count, feature) in [
+            (4, Flags::MULTISAMPLE_X4),
+            (2, Flags::MULTISAMPLE_X2),
+        ] {
+            if flags.contains(feature | resolve) {
+                let attachment = super::create_multisample_attachment(
+                    &context,
+                    16,
+                    12,
+                    sample_count,
+                );
+                assert!(
+                    attachment.is_some(),
+                    "adapter advertised {sample_count}x MSAA but attachment creation failed"
+                );
+                supported_counts.push(sample_count);
+            }
+        }
+
+        let expected_count = supported_counts.first().copied().unwrap_or(1);
+        assert_eq!(
+            super::select_msaa_sample_count(flags),
+            expected_count,
+            "sample-count selection must prefer the highest supported resolvable count"
+        );
+
+        let multisample_target = GpuOffscreenTarget::new_with_antialiasing(
+            &context,
+            16,
+            12,
+            GpuAntialiasingMode::Multisample,
+        )
+        .expect("create adapter-selected multisample target");
+        assert_eq!(
+            multisample_target.antialiasing_sample_count(),
+            expected_count,
+            "target pipelines and attachments must use the selected sample count"
+        );
+
+        let cpu_target = GpuOffscreenTarget::new_with_antialiasing(
+            &context,
+            16,
+            12,
+            GpuAntialiasingMode::CpuCoverage,
+        )
+        .expect("create CPU-coverage target");
+        assert_eq!(
+            cpu_target.antialiasing_sample_count(),
+            1,
+            "CPU coverage must never allocate a multisample attachment"
+        );
+    }
+
+    #[test]
     fn multisample_runs_preserve_hard_edges_across_ordered_runs_and_resize() {
         let Some(context) = test_context() else {
             return;
