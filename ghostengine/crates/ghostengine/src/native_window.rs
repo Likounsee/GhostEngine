@@ -529,6 +529,7 @@ where
                 // F11 is a host-level shortcut: applications do not need to
                 // implement fullscreen independently in every frontend.
                 if event.state == winit::event::ElementState::Pressed
+                    && !event.repeat
                     && event.physical_key == PhysicalKey::Code(KeyCode::F11)
                 {
                     if let Some(window) = &self.window {
