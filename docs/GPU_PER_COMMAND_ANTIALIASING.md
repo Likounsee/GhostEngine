@@ -115,9 +115,10 @@ Adapter-backed tests currently cover:
    the target pixel-by-pixel against a layered CPU source-over reference, excluding only a
    narrow band around the AA triangle boundary, and checks an untouched background pixel;
 7. a dedicated translucent-resource sequence places a linear gradient and texture
-   before a native-MSAA path, then another texture and gradient after its resolve; more than
-   half of the target is compared pixel-by-pixel with the layered CPU display-list reference,
-   excluding only the narrow AA contour band;
+   before a native-MSAA path, then another texture and gradient after its resolve; this
+   sequence is executed at every adapter-supported native sample count (4x and/or 2x), and
+   more than half of each target is compared pixel-by-pixel with the layered CPU display-list
+   reference, excluding only the narrow AA contour band;
 8. a Clear following both hard-edge and antialiased path commands discards all prior
    content, including geometry that would otherwise enter an MSAA run;
 9. target resize rebuilds the MSAA snapshot resources before another native-AA render;
