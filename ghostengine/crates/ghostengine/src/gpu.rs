@@ -1732,50 +1732,50 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                 cache: None,
             });
 
-        let hard_edge_pipeline = context
-            ._device
-            .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("GhostEngine hard-edge rectangle pipeline"),
-                layout: Some(&pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("vs_main"),
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                    buffers: &[wgpu::VertexBufferLayout {
-                        array_stride: INSTANCE_STRIDE,
-                        step_mode: wgpu::VertexStepMode::Instance,
-                        attributes: &vertex_attributes,
-                    }],
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some("fs_main"),
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: wgpu::TextureFormat::Rgba8Unorm,
-                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                primitive: wgpu::PrimitiveState {
-                    topology: wgpu::PrimitiveTopology::TriangleList,
-                    strip_index_format: None,
-                    front_face: wgpu::FrontFace::Ccw,
-                    cull_mode: None,
-                    unclipped_depth: false,
-                    polygon_mode: wgpu::PolygonMode::Fill,
-                    conservative: false,
-                },
-                depth_stencil: None,
-                multisample: wgpu::MultisampleState {
-                    count: 1,
-                    ..Default::default()
-                },
-                multiview: None,
-                cache: None,
-            });
-
-        let triangle_shader = context
+                let hard_edge_pipeline = context
+                    ._device
+                    .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                        label: Some("GhostEngine hard-edge rectangle pipeline"),
+                        layout: Some(&pipeline_layout),
+                        vertex: wgpu::VertexState {
+                            module: &shader,
+                            entry_point: Some("vs_main"),
+                            compilation_options: wgpu::PipelineCompilationOptions::default(),
+                            buffers: &[wgpu::VertexBufferLayout {
+                                array_stride: INSTANCE_STRIDE,
+                                step_mode: wgpu::VertexStepMode::Instance,
+                                attributes: &vertex_attributes,
+                            }],
+                        },
+                        fragment: Some(wgpu::FragmentState {
+                            module: &shader,
+                            entry_point: Some("fs_main"),
+                            compilation_options: wgpu::PipelineCompilationOptions::default(),
+                            targets: &[Some(wgpu::ColorTargetState {
+                                format: wgpu::TextureFormat::Rgba8Unorm,
+                                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                                write_mask: wgpu::ColorWrites::ALL,
+                            })],
+                        }),
+                        primitive: wgpu::PrimitiveState {
+                            topology: wgpu::PrimitiveTopology::TriangleList,
+                            strip_index_format: None,
+                            front_face: wgpu::FrontFace::Ccw,
+                            cull_mode: None,
+                            unclipped_depth: false,
+                            polygon_mode: wgpu::PolygonMode::Fill,
+                            conservative: false,
+                        },
+                        depth_stencil: None,
+                        multisample: wgpu::MultisampleState {
+                            count: 1,
+                            ..Default::default()
+                        },
+                        multiview: None,
+                        cache: None,
+                    });
+        
+                let triangle_shader = context
             ._device
             .create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("GhostEngine solid triangle WGSL"),
@@ -1864,51 +1864,51 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                     cache: None,
                 });
 
-        let hard_edge_triangle_pipeline =
-            context
-                ._device
-                .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                    label: Some("GhostEngine hard-edge triangle pipeline"),
-                    layout: Some(&pipeline_layout),
-                    vertex: wgpu::VertexState {
-                        module: &triangle_shader,
-                        entry_point: Some("vs_main"),
-                        compilation_options: wgpu::PipelineCompilationOptions::default(),
-                        buffers: &[wgpu::VertexBufferLayout {
-                            array_stride: 24,
-                            step_mode: wgpu::VertexStepMode::Vertex,
-                            attributes: &triangle_attributes,
-                        }],
-                    },
-                    fragment: Some(wgpu::FragmentState {
-                        module: &triangle_shader,
-                        entry_point: Some("fs_main"),
-                        compilation_options: wgpu::PipelineCompilationOptions::default(),
-                        targets: &[Some(wgpu::ColorTargetState {
-                            format: wgpu::TextureFormat::Rgba8Unorm,
-                            blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                            write_mask: wgpu::ColorWrites::ALL,
-                        })],
-                    }),
-                    primitive: wgpu::PrimitiveState {
-                        topology: wgpu::PrimitiveTopology::TriangleList,
-                        strip_index_format: None,
-                        front_face: wgpu::FrontFace::Ccw,
-                        cull_mode: None,
-                        unclipped_depth: false,
-                        polygon_mode: wgpu::PolygonMode::Fill,
-                        conservative: false,
-                    },
-                    depth_stencil: None,
-                    multisample: wgpu::MultisampleState {
-                        count: 1,
-                        ..Default::default()
-                    },
-                    multiview: None,
-                    cache: None,
-                });
-
-        let texture_bind_group_layout =
+                let hard_edge_triangle_pipeline =
+                    context
+                        ._device
+                        .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                            label: Some("GhostEngine hard-edge triangle pipeline"),
+                            layout: Some(&pipeline_layout),
+                            vertex: wgpu::VertexState {
+                                module: &triangle_shader,
+                                entry_point: Some("vs_main"),
+                                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                                buffers: &[wgpu::VertexBufferLayout {
+                                    array_stride: 24,
+                                    step_mode: wgpu::VertexStepMode::Vertex,
+                                    attributes: &triangle_attributes,
+                                }],
+                            },
+                            fragment: Some(wgpu::FragmentState {
+                                module: &triangle_shader,
+                                entry_point: Some("fs_main"),
+                                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                                targets: &[Some(wgpu::ColorTargetState {
+                                    format: wgpu::TextureFormat::Rgba8Unorm,
+                                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                                    write_mask: wgpu::ColorWrites::ALL,
+                                })],
+                            }),
+                            primitive: wgpu::PrimitiveState {
+                                topology: wgpu::PrimitiveTopology::TriangleList,
+                                strip_index_format: None,
+                                front_face: wgpu::FrontFace::Ccw,
+                                cull_mode: None,
+                                unclipped_depth: false,
+                                polygon_mode: wgpu::PolygonMode::Fill,
+                                conservative: false,
+                            },
+                            depth_stencil: None,
+                            multisample: wgpu::MultisampleState {
+                                count: 1,
+                                ..Default::default()
+                            },
+                            multiview: None,
+                            cache: None,
+                        });
+        
+                let texture_bind_group_layout =
             context
                 ._device
                 .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -2344,9 +2344,12 @@ struct VertexOutput {
                 });
         // Seed the multisampled scratch attachment from the authoritative
         // single-sample target before drawing each native-AA run.
-        let seed_shader = context._device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("GhostEngine MSAA run seed WGSL"),
-            source: wgpu::ShaderSource::Wgsl(r#"
+        let seed_shader = context
+            ._device
+            .create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("GhostEngine MSAA run seed WGSL"),
+                source: wgpu::ShaderSource::Wgsl(
+                    r#"
 @group(0) @binding(0) var source_texture: texture_2d<f32>;
 struct VertexOutput { @builtin(position) position: vec4<f32>, };
 @vertex fn vs_main(@builtin(vertex_index) index: u32) -> VertexOutput {
@@ -2362,59 +2365,75 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, };
 @fragment fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     return textureLoad(source_texture, vec2<i32>(input.position.xy), 0);
 }
-"#.into()),
-        });
-        let seed_layout = context._device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("GhostEngine MSAA run seed layout"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-                count: None,
-            }],
-        });
-        let seed_bind_group = context._device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("GhostEngine MSAA run seed bind group"),
-            layout: &seed_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::TextureView(&snapshot_view),
-            }],
-        });
-        let seed_pipeline_layout = context._device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("GhostEngine MSAA run seed pipeline layout"),
-            bind_group_layouts: &[&seed_layout],
-            push_constant_ranges: &[],
-        });
-        let seed_pipeline = context._device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("GhostEngine MSAA run seed pipeline"),
-            layout: Some(&seed_pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &seed_shader,
-                entry_point: Some("vs_main"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                buffers: &[],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &seed_shader,
-                entry_point: Some("fs_main"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: wgpu::TextureFormat::Rgba8Unorm,
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState { count: sample_count, ..Default::default() },
-            multiview: None,
-            cache: None,
-        });
+"#
+                    .into(),
+                ),
+            });
+        let seed_layout =
+            context
+                ._device
+                .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    label: Some("GhostEngine MSAA run seed layout"),
+                    entries: &[wgpu::BindGroupLayoutEntry {
+                        binding: 0,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                            multisampled: false,
+                        },
+                        count: None,
+                    }],
+                });
+        let seed_bind_group = context
+            ._device
+            .create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("GhostEngine MSAA run seed bind group"),
+                layout: &seed_layout,
+                entries: &[wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&snapshot_view),
+                }],
+            });
+        let seed_pipeline_layout =
+            context
+                ._device
+                .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                    label: Some("GhostEngine MSAA run seed pipeline layout"),
+                    bind_group_layouts: &[&seed_layout],
+                    push_constant_ranges: &[],
+                });
+        let seed_pipeline =
+            context
+                ._device
+                .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some("GhostEngine MSAA run seed pipeline"),
+                    layout: Some(&seed_pipeline_layout),
+                    vertex: wgpu::VertexState {
+                        module: &seed_shader,
+                        entry_point: Some("vs_main"),
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                        buffers: &[],
+                    },
+                    fragment: Some(wgpu::FragmentState {
+                        module: &seed_shader,
+                        entry_point: Some("fs_main"),
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                        targets: &[Some(wgpu::ColorTargetState {
+                            format: wgpu::TextureFormat::Rgba8Unorm,
+                            blend: None,
+                            write_mask: wgpu::ColorWrites::ALL,
+                        })],
+                    }),
+                    primitive: wgpu::PrimitiveState::default(),
+                    depth_stencil: None,
+                    multisample: wgpu::MultisampleState {
+                        count: sample_count,
+                        ..Default::default()
+                    },
+                    multiview: None,
+                    cache: None,
+                });
 
         let gradient_vertex_buffer = context._device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("GhostEngine gradient instances"),
