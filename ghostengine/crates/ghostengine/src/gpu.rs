@@ -1360,10 +1360,10 @@ pub struct GpuOffscreenTarget<'a> {
     hard_edge_texture_pipeline: wgpu::RenderPipeline,
     gradient_pipeline: wgpu::RenderPipeline,
     hard_edge_gradient_pipeline: wgpu::RenderPipeline,
-    _snapshot_texture: wgpu::Texture,
+    _snapshot_texture: Option<wgpu::Texture>,
     seed_pipeline: wgpu::RenderPipeline,
     seed_bind_group_layout: wgpu::BindGroupLayout,
-    seed_bind_group: wgpu::BindGroup,
+    seed_bind_group: Option<wgpu::BindGroup>,
     gradient_lookup_bind_group_layout: wgpu::BindGroupLayout,
     gradient_lookup_buffer: wgpu::Buffer,
     gradient_lookup_bind_group: wgpu::BindGroup,
@@ -1563,21 +1563,27 @@ impl<'a> GpuOffscreenTarget<'a> {
         // A single-sample snapshot seeds each MSAA run with the already
         // accumulated frame. This prevents resolving an AA run from erasing
         // hard-edge or CPU-coverage runs that precede it.
-        let snapshot_texture = context._device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("GhostEngine per-run MSAA seed snapshot"),
-            size: wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
-            view_formats: &[],
+        // CPU-coverage and single-sample targets never need a full-frame
+        // snapshot allocation. Keep this resource only when native MSAA is active.
+        let snapshot_texture = (sample_count > 1).then(|| {
+            context._device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("GhostEngine per-run MSAA seed snapshot"),
+                size: wgpu::Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            })
         });
-        let snapshot_view = snapshot_texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let snapshot_view = snapshot_texture
+            .as_ref()
+            .map(|texture| texture.create_view(&wgpu::TextureViewDescriptor::default()));
 
         let shader = context
             ._device
@@ -2390,16 +2396,18 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, };
                         count: None,
                     }],
                 });
-        let seed_bind_group = context
-            ._device
-            .create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("GhostEngine MSAA run seed bind group"),
-                layout: &seed_bind_group_layout,
-                entries: &[wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&snapshot_view),
-                }],
-            });
+        let seed_bind_group = snapshot_view.as_ref().map(|snapshot_view| {
+            context
+                ._device
+                .create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("GhostEngine MSAA run seed bind group"),
+                    layout: &seed_bind_group_layout,
+                    entries: &[wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(snapshot_view),
+                    }],
+                })
+        });
         let seed_pipeline_layout =
             context
                 ._device
@@ -3314,7 +3322,7 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, };
                         aspect: wgpu::TextureAspect::All,
                     },
                     wgpu::ImageCopyTexture {
-                        texture: &self._snapshot_texture,
+                        texture: self._snapshot_texture.as_ref().expect("MSAA run requires a seed snapshot"),
                         mip_level: 0,
                         origin: wgpu::Origin3d::ZERO,
                         aspect: wgpu::TextureAspect::All,
@@ -3351,7 +3359,7 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, };
                 });
                 if multisampled_run {
                     pass.set_pipeline(&self.seed_pipeline);
-                    pass.set_bind_group(0, &self.seed_bind_group, &[]);
+                    pass.set_bind_group(0, self.seed_bind_group.as_ref().expect("MSAA run requires a seed bind group"), &[]);
                     pass.draw(0..3, 0..1);
                 }
                 pass.set_bind_group(0, &self.bind_group, &[]);
@@ -4320,35 +4328,39 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, };
         };
         // The per-run MSAA snapshot must track the authoritative target's
         // dimensions. Rebuild its view and bind group together on resize.
-        let snapshot_texture = self
-            .context
-            ._device
-            .create_texture(&wgpu::TextureDescriptor {
-                label: Some("GhostEngine resized MSAA seed snapshot"),
-                size: wgpu::Extent3d {
-                    width,
-                    height,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
-                view_formats: &[],
-            });
-        let snapshot_view = snapshot_texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let seed_bind_group = self
-            .context
-            ._device
-            .create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("GhostEngine resized MSAA seed bind group"),
-                layout: &self.seed_bind_group_layout,
-                entries: &[wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&snapshot_view),
-                }],
-            });
+        let snapshot_texture = (self.sample_count > 1).then(|| {
+            self.context
+                ._device
+                .create_texture(&wgpu::TextureDescriptor {
+                    label: Some("GhostEngine resized MSAA seed snapshot"),
+                    size: wgpu::Extent3d {
+                        width,
+                        height,
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: wgpu::TextureFormat::Rgba8Unorm,
+                    usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
+                })
+        });
+        let snapshot_view = snapshot_texture
+            .as_ref()
+            .map(|texture| texture.create_view(&wgpu::TextureViewDescriptor::default()));
+        let seed_bind_group = snapshot_view.as_ref().map(|snapshot_view| {
+            self.context
+                ._device
+                .create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("GhostEngine resized MSAA seed bind group"),
+                    layout: &self.seed_bind_group_layout,
+                    entries: &[wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(snapshot_view),
+                    }],
+                })
+        });
         let viewport_bytes = viewport_uniform_bytes(width, height);
         self.context
             ._queue
