@@ -9,6 +9,7 @@ use std::fmt;
 use std::marker::PhantomData;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 #[cfg(feature = "native-window")]
 mod surface;
@@ -639,6 +640,13 @@ pub struct GpuFrameStats {
     pub texture_cache_evictions: u64,
     /// Number of GPU buffers recreated to grow their capacity this frame.
     pub buffer_reallocations: u64,
+    /// CPU wall-clock nanoseconds spent translating the display list and preparing
+    /// CPU-side fallback geometry/text before GPU resource preparation begins.
+    /// This does not include GPU execution or presentation.
+    pub cpu_translation_time_ns: u64,
+    /// CPU wall-clock nanoseconds spent preparing GPU resources, encoding commands
+    /// and submitting the queue after translation. This is not GPU execution time.
+    pub cpu_prepare_encode_submit_time_ns: u64,
 }
 
 /// Reusable GPU-to-CPU readback buffer metrics for an off-screen target.
@@ -2259,6 +2267,7 @@ struct VertexOutput {
         let mut textures = core::mem::take(&mut self.display_list_textures);
         let mut gradients = core::mem::take(&mut self.display_list_gradients);
         let mut batches = core::mem::take(&mut self.display_list_batches);
+        let translation_started = Instant::now();
         let translation = display_list.gpu_mixed_batches_into(
             self.width,
             self.height,
@@ -2276,6 +2285,7 @@ struct VertexOutput {
             &mut self.display_list_text_texture_scratch,
             &mut self.display_list_text_stroke_scratch,
         );
+        let cpu_translation_time_ns = translation_started.elapsed().as_nanos().min(u128::from(u64::MAX)) as u64;
         let result = translation.and_then(|clear_color| {
             self.render_mixed_batches(
                 &rectangles,
@@ -2284,6 +2294,7 @@ struct VertexOutput {
                 &gradients,
                 &batches,
                 clear_color,
+                cpu_translation_time_ns,
             )
         });
         self.display_list_rectangles = rectangles;
@@ -2307,7 +2318,9 @@ struct VertexOutput {
         gradients: &[GpuGradientDraw],
         batches: &[GpuDisplayListBatch],
         clear_color: GpuColor,
+        cpu_translation_time_ns: u64,
     ) -> Result<(), GpuRenderError> {
+        let prepare_started = Instant::now();
         if !clear_color.is_valid() {
             return Err(GpuRenderError::InvalidColor);
         }
@@ -2969,6 +2982,8 @@ struct VertexOutput {
             texture_cache_misses: self.pending_texture_cache_misses,
             texture_cache_evictions: self.pending_texture_cache_evictions,
             buffer_reallocations,
+            cpu_translation_time_ns,
+            cpu_prepare_encode_submit_time_ns: prepare_started.elapsed().as_nanos().min(u128::from(u64::MAX)) as u64,
         };
         Ok(())
     }
