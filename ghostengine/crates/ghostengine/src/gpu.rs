@@ -8365,7 +8365,7 @@ mod compute_pipeline_tests {
         assert_eq!(recreated.texture_cache.len(), 1);
         let restored = recreated
             .texture_cache
-            .get(&texture.id())
+            .get(&texture.gpu_cache_id())
             .expect("resident texture must be restored");
         assert!(
             Arc::ptr_eq(&restored.source, &texture),
@@ -8374,7 +8374,7 @@ mod compute_pipeline_tests {
 
         let mut list = crate::DisplayList::new();
         list.clear_color(crate::Color::rgb(7, 11, 17));
-        list.draw_texture(
+        list.draw_shared_texture(
             Arc::clone(&texture),
             crate::Rect::new(1, 1, 8, 8),
             crate::TextureFilter::Nearest,
