@@ -15,7 +15,8 @@ use winit::{
     dpi::PhysicalSize,
     event::WindowEvent,
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop, OwnedDisplayHandle},
-    window::{Window, WindowAttributes, WindowId},
+    keyboard::{KeyCode, PhysicalKey},
+    window::{Fullscreen, Window, WindowAttributes, WindowId},
 };
 
 /// Errors raised while creating or running a native Winit window.
@@ -524,8 +525,26 @@ where
             // Every event that changes accumulated input must schedule a
             // redraw; otherwise wheel and modifier-only updates can remain
             // queued indefinitely when the window is otherwise idle.
-            WindowEvent::KeyboardInput { .. }
-            | WindowEvent::ModifiersChanged(_)
+            WindowEvent::KeyboardInput { event, .. } => {
+                // F11 is a host-level shortcut: applications do not need to
+                // implement fullscreen independently in every frontend.
+                if event.state == winit::event::ElementState::Pressed
+                    && event.physical_key == PhysicalKey::Code(KeyCode::F11)
+                {
+                    if let Some(window) = &self.window {
+                        let next = if window.fullscreen().is_some() {
+                            None
+                        } else {
+                            Some(Fullscreen::Borderless(None))
+                        };
+                        window.set_fullscreen(next);
+                    }
+                }
+                if let Some(window) = &self.window {
+                    window.request_redraw();
+                }
+            }
+            WindowEvent::ModifiersChanged(_)
             | WindowEvent::Ime(_)
             | WindowEvent::CursorMoved { .. }
             | WindowEvent::CursorLeft { .. }
