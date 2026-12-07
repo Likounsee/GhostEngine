@@ -8402,7 +8402,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         assert!(list.pop_clip());
         assert!(list.pop_clip());
 
-        let mut gpu_target = GpuOffscreenTarget::new_with_antialiasing(
+        let mut gpu_target = super::GpuOffscreenTarget::new_with_antialiasing(
             &context,
             width,
             height,
