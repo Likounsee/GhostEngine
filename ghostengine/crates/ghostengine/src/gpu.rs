@@ -4406,8 +4406,9 @@ mod tests {
         let cache_budget = original.texture_cache_budget_bytes();
 
         let mut replacement = original
-            .recreate(&context)
+            .recreate_owned(context.clone())
             .expect("recreate target and restore resident textures");
+        assert!(!replacement.is_device_lost());
         assert_eq!(replacement.width, 8);
         assert_eq!(replacement.height, 6);
         assert_eq!(replacement.cached_texture_count(), 1);

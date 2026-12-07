@@ -433,7 +433,7 @@ where
                 };
                 let control = match draw_result {
                     Ok(control) => control,
-                    Err(error)
+                    Err(_error)
                         if self
                             .offscreen
                             .as_ref()
