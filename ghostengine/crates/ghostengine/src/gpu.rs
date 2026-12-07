@@ -9078,7 +9078,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             "antialiased open stroke cap/join coverage",
         );
     }
- 
+
     #[test]
     fn display_list_coverage_batch_counts_report_each_execution_intent() {
         let batches = [
