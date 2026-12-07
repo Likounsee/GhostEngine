@@ -8363,11 +8363,11 @@ mod compute_pipeline_tests {
         assert_eq!(recreated.height, 20);
         let recreated_sample_count = recreated.antialiasing_sample_count();
         assert_eq!(
-            recreated.multisample_texture.is_some(),
+            recreated._multisample_texture.is_some(),
             recreated_sample_count > 1
         );
         assert_eq!(
-            recreated.snapshot_texture.is_some(),
+            recreated._snapshot_texture.is_some(),
             recreated_sample_count > 1
         );
         assert_eq!(recreated.texture_cache.len(), 1);
@@ -8410,7 +8410,10 @@ mod compute_pipeline_tests {
             assert_eq!(stats.gpu_multisample_batches, 0);
         }
         assert_eq!(
-            recreated.read_pixels().expect("read recreated target").len(),
+            recreated
+                .read_pixels()
+                .expect("read recreated target")
+                .len(),
             24 * 20 * 4
         );
     }
