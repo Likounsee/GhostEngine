@@ -9242,13 +9242,8 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         let mut list = crate::DisplayList::new();
         list.clear_color(clear);
         list.fill_rect(crate::Rect::new(2, 2, 16, 16), first);
-        list.fill_path_aa(
-            path.clone(),
-            crate::Transform2D::IDENTITY,
-            antialiased,
-            0.2,
-        )
-        .expect("record translucent native-MSAA path between hard-edge layers");
+        list.fill_path_aa(path.clone(), crate::Transform2D::IDENTITY, antialiased, 0.2)
+            .expect("record translucent native-MSAA path between hard-edge layers");
         list.fill_rect(crate::Rect::new(17, 12, 17, 16), last);
 
         // The CPU framebuffer stores straight-alpha draw results. Composite
@@ -9256,61 +9251,32 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         // source-over reference used by the GPU render pipelines.
         let mut cpu_target =
             crate::Framebuffer::new(width, height, clear).expect("create CPU reference");
-        let mut first_layer = crate::Framebuffer::new(
-            width,
-            height,
-            crate::Color::TRANSPARENT,
-        )
-        .expect("create first CPU layer");
+        let mut first_layer = crate::Framebuffer::new(width, height, crate::Color::TRANSPARENT)
+            .expect("create first CPU layer");
         let mut first_list = crate::DisplayList::new();
         first_list.fill_rect(crate::Rect::new(2, 2, 16, 16), first);
         crate::DisplayListRenderer::new().replay(&first_list, &mut first_layer);
-        for (destination, source) in cpu_target
-            .pixels_mut()
-            .iter_mut()
-            .zip(first_layer.pixels())
-        {
+        for (destination, source) in cpu_target.pixels_mut().iter_mut().zip(first_layer.pixels()) {
             *destination = source.blend_over(*destination);
         }
 
-        let mut aa_layer = crate::Framebuffer::new(
-            width,
-            height,
-            crate::Color::TRANSPARENT,
-        )
-        .expect("create antialiased CPU layer");
+        let mut aa_layer = crate::Framebuffer::new(width, height, crate::Color::TRANSPARENT)
+            .expect("create antialiased CPU layer");
         let mut aa_list = crate::DisplayList::new();
         aa_list
-            .fill_path_aa(
-                path,
-                crate::Transform2D::IDENTITY,
-                antialiased,
-                0.2,
-            )
+            .fill_path_aa(path, crate::Transform2D::IDENTITY, antialiased, 0.2)
             .expect("record CPU-reference antialiased path");
         crate::DisplayListRenderer::new().replay(&aa_list, &mut aa_layer);
-        for (destination, source) in cpu_target
-            .pixels_mut()
-            .iter_mut()
-            .zip(aa_layer.pixels())
-        {
+        for (destination, source) in cpu_target.pixels_mut().iter_mut().zip(aa_layer.pixels()) {
             *destination = source.blend_over(*destination);
         }
 
-        let mut last_layer = crate::Framebuffer::new(
-            width,
-            height,
-            crate::Color::TRANSPARENT,
-        )
-        .expect("create trailing CPU layer");
+        let mut last_layer = crate::Framebuffer::new(width, height, crate::Color::TRANSPARENT)
+            .expect("create trailing CPU layer");
         let mut last_list = crate::DisplayList::new();
         last_list.fill_rect(crate::Rect::new(17, 12, 17, 16), last);
         crate::DisplayListRenderer::new().replay(&last_list, &mut last_layer);
-        for (destination, source) in cpu_target
-            .pixels_mut()
-            .iter_mut()
-            .zip(last_layer.pixels())
-        {
+        for (destination, source) in cpu_target.pixels_mut().iter_mut().zip(last_layer.pixels()) {
             *destination = source.blend_over(*destination);
         }
         let cpu_pixels: Vec<u8> = cpu_target
@@ -9354,24 +9320,24 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         let gpu_pixels = gpu_target
             .read_pixels()
             .expect("read translucent mixed-coverage output");
-        let pixel_at = |pixels: &[u8], x: usize, y: usize| {
+        fn pixel_at(pixels: &[u8], width: u32, x: usize, y: usize) -> &[u8] {
             let offset = (y * width as usize + x) * 4;
             &pixels[offset..offset + 4]
-        };
+        }
 
         // These fully covered samples include the first layer alone, both
         // hard-edge layers, and both layers beneath/above the native-AA path.
         // Avoid geometric boundaries where CPU supersampling and MSAA may
         // intentionally choose different edge samples.
-        for (x, y) in [(4, 4), (12, 12), (19, 18), (25, 20), (31, 25)] {
+        for (x, y) in [(4, 4), (15, 12), (17, 13), (19, 18), (25, 20), (31, 25)] {
             super::tests::assert_premultiplied_rgba_matches_cpu(
-                pixel_at(&gpu_pixels, x, y),
-                pixel_at(&cpu_pixels, x, y),
+                pixel_at(&gpu_pixels, width, x, y),
+                pixel_at(&cpu_pixels, width, x, y),
                 &format!("translucent hard-edge/AA/hard-edge pixel ({x}, {y})"),
             );
         }
         assert_eq!(
-            pixel_at(&gpu_pixels, 0, 0),
+            pixel_at(&gpu_pixels, width, 0, 0),
             &[13, 19, 27, 255],
             "mixed-sample compositing must not modify pixels outside all geometry"
         );
