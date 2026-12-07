@@ -511,6 +511,17 @@ pub(crate) enum GpuDisplayListBatch {
     Gradients { start: usize, count: usize },
 }
 
+/// Borrowed inputs for replaying one translated, ordered display-list frame.
+struct GpuMixedBatchInput<'a> {
+    rectangles: &'a [GpuRectInstance],
+    triangles: &'a [GpuTriangle],
+    textures: &'a [GpuTextureDraw],
+    gradients: &'a [GpuGradientDraw],
+    batches: &'a [GpuDisplayListBatch],
+    clear_color: GpuColor,
+    cpu_translation_time_ns: u64,
+}
+
 #[cfg(feature = "gpu-wgpu")]
 type NineSliceRegion = (f32, f32, f32, f32, GpuRect);
 
@@ -2296,15 +2307,15 @@ struct VertexOutput {
         let cpu_translation_time_ns =
             u64::try_from(translation_started.elapsed().as_nanos()).unwrap_or(u64::MAX);
         let result = translation.and_then(|clear_color| {
-            self.render_mixed_batches(
-                &rectangles,
-                &triangles,
-                &textures,
-                &gradients,
-                &batches,
+            self.render_mixed_batches(GpuMixedBatchInput {
+                rectangles: &rectangles,
+                triangles: &triangles,
+                textures: &textures,
+                gradients: &gradients,
+                batches: &batches,
                 clear_color,
                 cpu_translation_time_ns,
-            )
+            })
         });
         self.display_list_rectangles = rectangles;
         self.display_list_triangles = triangles;
@@ -2318,17 +2329,19 @@ struct VertexOutput {
         result
     }
 
-    #[rustfmt::skip]
     fn render_mixed_batches(
         &mut self,
-        rectangles: &[GpuRectInstance],
-        triangles: &[GpuTriangle],
-        textures: &[GpuTextureDraw],
-        gradients: &[GpuGradientDraw],
-        batches: &[GpuDisplayListBatch],
-        clear_color: GpuColor,
-        cpu_translation_time_ns: u64,
+        input: GpuMixedBatchInput<'_>,
     ) -> Result<(), GpuRenderError> {
+        let GpuMixedBatchInput {
+            rectangles,
+            triangles,
+            textures,
+            gradients,
+            batches,
+            clear_color,
+            cpu_translation_time_ns,
+        } = input;
         let prepare_started = Instant::now();
         if !clear_color.is_valid() {
             return Err(GpuRenderError::InvalidColor);
