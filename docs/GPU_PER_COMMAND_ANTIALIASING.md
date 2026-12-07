@@ -119,7 +119,10 @@ Adapter-backed tests currently cover:
 8. a Clear following both hard-edge and antialiased path commands discards all prior
    content, including geometry that would otherwise enter an MSAA run;
 9. target resize rebuilds the MSAA snapshot resources before another native-AA render;
-10. adapters with no supported MSAA count take the single-sample fallback branch.
+10. adapters with no supported MSAA count take the single-sample fallback branch;
+11. a controlled `Device::destroy()` event reaches the registered WGPU device-lost callback,
+    makes readback fail with `GpuRenderError::DeviceLost`, and permits target recreation on a
+    replacement context while restoring cached CPU texture assets and native-MSAA resources.
 
 Still required before completion:
 
@@ -127,10 +130,10 @@ Still required before completion:
   native-MSAA runs, especially edge pixels where CPU supersampling and GPU MSAA differ;
 - explicit forced-adapter coverage for 4x, 2x and 1x sample counts (the current adapter
   test exercises the count selected by the runner, plus the 1x fallback when applicable);
-- device-loss/recreation rendering tests using a controlled loss-injection strategy;
-- successful full CI and GPU workflow for the current follow-up commit; the prior GPU
-  workflow passed on Linux, Windows and macOS, but the prior full lint/test run was
-  cancelled before completion.
+- physical device-loss scenarios such as driver resets, TDRs, GPU removal and recovery
+  on representative hardware; the automated `Device::destroy()` test validates WGPU's
+  callback and GhostEngine's recovery path but is not a substitute for those events;
+- successful full CI and GPU workflow for the current follow-up commit.
 
 ## Rollout
 
