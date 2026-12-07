@@ -9087,6 +9087,141 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     }
 
     #[test]
+    fn multisample_runs_preserve_texture_gradient_and_translucent_order() {
+        let Some(context) = test_context() else {
+            return;
+        };
+
+        let width = 40;
+        let height = 32;
+        let clear = crate::Color::rgb(13, 19, 27);
+        let texture = crate::Texture::new(
+            2,
+            2,
+            vec![
+                crate::Color::rgba(241, 37, 53, 211),
+                crate::Color::rgba(29, 223, 91, 137),
+                crate::Color::rgba(47, 83, 239, 179),
+                crate::Color::rgba(231, 197, 31, 255),
+            ],
+        )
+        .expect("create translucent texture fixture");
+        let gradient = crate::Gradient::new(vec![
+            crate::GradientStop {
+                position: 0.0,
+                color: crate::Color::rgba(31, 91, 211, 255),
+            },
+            crate::GradientStop {
+                position: 1.0,
+                color: crate::Color::rgba(219, 73, 37, 255),
+            },
+        ])
+        .expect("create linear gradient fixture");
+
+        let mut list = crate::DisplayList::new();
+        list.clear_color(clear);
+        // Hard-edge gradient and texture runs surround native-MSAA geometry.
+        list.fill_linear_gradient(
+            crate::Rect::new(1, 1, 38, 30),
+            crate::Vector::new(1.0, 1.0),
+            crate::Vector::new(39.0, 1.0),
+            gradient.clone(),
+        );
+        list.draw_texture(
+            texture,
+            crate::Rect::new(10, 8, 12, 12),
+            crate::TextureFilter::Nearest,
+        );
+
+        let mut first_path = crate::Path::new();
+        first_path
+            .move_to(crate::Vector::new(5.25, 5.5))
+            .line_to(crate::Vector::new(29.5, 9.25))
+            .line_to(crate::Vector::new(19.5, 27.5))
+            .close();
+        list.fill_path_aa(
+            first_path,
+            crate::Transform2D::IDENTITY,
+            crate::Color::rgba(233, 41, 167, 151),
+            0.2,
+        )
+        .expect("record first translucent native-MSAA path");
+
+        // A later gradient must composite over the resolved AA result, while
+        // a second AA run must seed from that updated single-sample image.
+        list.fill_linear_gradient(
+            crate::Rect::new(18, 12, 17, 15),
+            crate::Vector::new(18.0, 12.0),
+            crate::Vector::new(35.0, 12.0),
+            crate::Gradient::new(vec![
+                crate::GradientStop {
+                    position: 0.0,
+                    color: crate::Color::rgba(19, 211, 173, 193),
+                },
+                crate::GradientStop {
+                    position: 1.0,
+                    color: crate::Color::rgba(241, 151, 23, 117),
+                },
+            ])
+            .expect("create translucent overlay gradient"),
+        );
+        let mut second_path = crate::Path::new();
+        second_path
+            .move_to(crate::Vector::new(12.5, 16.5))
+            .line_to(crate::Vector::new(36.5, 19.5))
+            .line_to(crate::Vector::new(27.5, 30.5))
+            .close();
+        list.fill_path_aa(
+            second_path,
+            crate::Transform2D::IDENTITY,
+            crate::Color::rgba(37, 181, 229, 163),
+            0.2,
+        )
+        .expect("record second translucent native-MSAA path");
+
+        let mut target = GpuOffscreenTarget::new_with_antialiasing(
+            &context,
+            width,
+            height,
+            GpuAntialiasingMode::Multisample,
+        )
+        .expect("create mixed texture/gradient MSAA target");
+        let sample_count = target.antialiasing_sample_count();
+        target
+            .render_display_list(&list)
+            .expect("render interleaved texture, gradient and MSAA runs");
+        let stats = target.last_display_list_stats();
+        assert!(stats.hard_edge_batches >= 3, "gradient/texture batches must remain single-sample runs");
+        if sample_count > 1 {
+            assert!(stats.gpu_multisample_batches >= 2, "both native-AA runs must execute");
+        } else {
+            assert_eq!(stats.gpu_multisample_batches, 0, "unsupported adapters must use fallback coverage");
+        }
+
+        let gpu_pixels = target.read_pixels().expect("read mixed-sample GPU output");
+        let mut cpu_target =
+            crate::Framebuffer::new(width, height, clear).expect("create CPU reference target");
+        crate::DisplayListRenderer::new().replay(&list, &mut cpu_target);
+        let cpu_pixels: Vec<u8> = cpu_target
+            .pixels()
+            .iter()
+            .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
+            .collect();
+
+        // Compare interior pixels only: GPU MSAA and CPU supersampling may
+        // legitimately differ at geometric edges, but must agree after full
+        // coverage, including translucent texture/gradient composition.
+        for (x, y) in [(4_usize, 4_usize), (13, 13), (21, 15), (33, 5), (32, 24)] {
+            let offset = (y * width as usize + x) * 4;
+            super::tests::assert_premultiplied_rgba_matches_cpu(
+                &gpu_pixels[offset..offset + 4],
+                &cpu_pixels[offset..offset + 4],
+                &format!("mixed texture/gradient/MSAA interior pixel ({x}, {y})"),
+            );
+        }
+    }
+
+    #[test]
     fn cpu_coverage_keeps_antialiased_commands_and_hard_edges_independent() {
         let Some(context) = test_context() else {
             return;
