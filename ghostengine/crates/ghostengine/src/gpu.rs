@@ -7686,7 +7686,8 @@ mod compute_pipeline_tests {
 
     use super::{
         gpu_device_loss_reason, GpuComputeBuffer, GpuComputeError, GpuComputePipeline, GpuContext,
-        GpuDeviceStatus, GpuInitError, GpuRenderError, GpuRequestOptions, GpuStorageAccess,
+        GpuAntialiasingMode, GpuDeviceStatus, GpuInitError, GpuOffscreenTarget, GpuRenderError,
+        GpuRequestOptions, GpuStorageAccess,
     };
 
     struct ThreadWake(std::thread::Thread);
@@ -7727,7 +7728,7 @@ mod compute_pipeline_tests {
             Err(error) => panic!("GPU adapter could not initialize: {error}"),
         }
     }
- 
+
     #[test]
     fn mixed_display_list_texture_cache_retains_shared_cpu_asset() {
         let Some(context) = test_context() else {
