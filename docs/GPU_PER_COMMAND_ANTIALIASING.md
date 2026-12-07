@@ -2,8 +2,9 @@
 
 ## Status
 
-**Ordered mixed-sample execution is implemented; Linux and Windows GPU CI pass on the
-current implementation, while macOS validation and physical-device coverage remain open.**
+**Ordered mixed-sample execution is implemented; the exact implementation commit passes
+the GPU workflow and the full CI matrix on Linux, Windows and macOS. Physical-device
+coverage beyond hosted CI remains open.**
 
 Translation tags ordered batches as `HardEdge`, `CpuCoverage`, or `GpuMultisample`.
 Adjacent batches are coalesced only when both primitive type and coverage semantics match.
@@ -24,9 +25,11 @@ full-resolution allocation. The snapshot texture and bind group are rebuilt toge
 the target is resized. Target recreation after device loss constructs a fresh set of all
 resources.
 
-The implementation is not yet considered complete: macOS CI must pass, and representative
-physical GPUs must validate pixel output and fallback behavior. Do not treat successful
-compilation alone as proof of correct compositing.
+The implementation is not yet considered complete: representative physical GPUs must
+validate pixel output and fallback behavior. The exact pre-follow-up implementation commit
+passed the hosted GPU workflow, the full lint/test matrix, Rust 1.87 and the Arch, Fedora
+and Debian container builds. The follow-up pixel assertion still requires its own CI run.
+Do not treat successful compilation alone as proof of correct compositing.
 
 ## Rendering model
 
@@ -116,14 +119,13 @@ Adapter-backed tests currently cover:
 
 Still required before completion:
 
-- pixel-reference comparisons for translucent hard/AA/hard and overlapping native-MSAA runs;
 - broader pixel-reference comparisons for translucent hard/AA/hard and overlapping
   native-MSAA runs, including boundary pixels where CPU supersampling and GPU MSAA differ;
 - explicit forced-adapter coverage for 4x, 2x and 1x sample counts (the current adapter
   test exercises the count selected by the runner, plus the 1x fallback when applicable);
 - device-loss/recreation rendering tests using a controlled loss-injection strategy;
-- successful exact-HEAD Linux, Windows and macOS GPU CI runs (the latest macOS job was
-  cancelled, not passed).
+- successful CI for the follow-up pixel-assertion commit; the preceding exact-HEAD
+  implementation commit passed GPU CI and the full Linux, Windows and macOS CI matrix.
 
 ## Rollout
 
