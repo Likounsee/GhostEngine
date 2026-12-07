@@ -5867,38 +5867,78 @@ fn gpu_record_display_list_batch(
     if let Some(previous) = batches.last_mut() {
         let merged = match (previous, batch) {
             (
-                Batch::Rectangles { start, count, coverage },
-                Batch::Rectangles { start: next_start, count: next_count, coverage: next_coverage },
+                Batch::Rectangles {
+                    start,
+                    count,
+                    coverage,
+                },
+                Batch::Rectangles {
+                    start: next_start,
+                    count: next_count,
+                    coverage: next_coverage,
+                },
             ) if *coverage == next_coverage && start.checked_add(*count) == Some(next_start) => {
                 *count = count.checked_add(next_count).ok_or(
-                    crate::gpu::GpuRenderError::AllocationFailed { requested_bytes: usize::MAX },
+                    crate::gpu::GpuRenderError::AllocationFailed {
+                        requested_bytes: usize::MAX,
+                    },
                 )?;
                 true
             }
             (
-                Batch::Triangles { start, count, coverage },
-                Batch::Triangles { start: next_start, count: next_count, coverage: next_coverage },
+                Batch::Triangles {
+                    start,
+                    count,
+                    coverage,
+                },
+                Batch::Triangles {
+                    start: next_start,
+                    count: next_count,
+                    coverage: next_coverage,
+                },
             ) if *coverage == next_coverage && start.checked_add(*count) == Some(next_start) => {
                 *count = count.checked_add(next_count).ok_or(
-                    crate::gpu::GpuRenderError::AllocationFailed { requested_bytes: usize::MAX },
+                    crate::gpu::GpuRenderError::AllocationFailed {
+                        requested_bytes: usize::MAX,
+                    },
                 )?;
                 true
             }
             (
-                Batch::Textures { start, count, coverage },
-                Batch::Textures { start: next_start, count: next_count, coverage: next_coverage },
+                Batch::Textures {
+                    start,
+                    count,
+                    coverage,
+                },
+                Batch::Textures {
+                    start: next_start,
+                    count: next_count,
+                    coverage: next_coverage,
+                },
             ) if *coverage == next_coverage && start.checked_add(*count) == Some(next_start) => {
                 *count = count.checked_add(next_count).ok_or(
-                    crate::gpu::GpuRenderError::AllocationFailed { requested_bytes: usize::MAX },
+                    crate::gpu::GpuRenderError::AllocationFailed {
+                        requested_bytes: usize::MAX,
+                    },
                 )?;
                 true
             }
             (
-                Batch::Gradients { start, count, coverage },
-                Batch::Gradients { start: next_start, count: next_count, coverage: next_coverage },
+                Batch::Gradients {
+                    start,
+                    count,
+                    coverage,
+                },
+                Batch::Gradients {
+                    start: next_start,
+                    count: next_count,
+                    coverage: next_coverage,
+                },
             ) if *coverage == next_coverage && start.checked_add(*count) == Some(next_start) => {
                 *count = count.checked_add(next_count).ok_or(
-                    crate::gpu::GpuRenderError::AllocationFailed { requested_bytes: usize::MAX },
+                    crate::gpu::GpuRenderError::AllocationFailed {
+                        requested_bytes: usize::MAX,
+                    },
                 )?;
                 true
             }
@@ -5909,12 +5949,14 @@ fn gpu_record_display_list_batch(
         }
     }
 
-    batches.try_reserve(1).map_err(|_| crate::gpu::GpuRenderError::AllocationFailed {
-        requested_bytes: batches
-            .len()
-            .saturating_add(1)
-            .saturating_mul(core::mem::size_of::<crate::gpu::GpuDisplayListBatch>()),
-    })?;
+    batches
+        .try_reserve(1)
+        .map_err(|_| crate::gpu::GpuRenderError::AllocationFailed {
+            requested_bytes: batches
+                .len()
+                .saturating_add(1)
+                .saturating_mul(core::mem::size_of::<crate::gpu::GpuDisplayListBatch>()),
+        })?;
     batches.push(batch);
     Ok(())
 }
