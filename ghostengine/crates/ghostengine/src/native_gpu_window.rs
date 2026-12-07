@@ -230,6 +230,17 @@ where
     }
 
     fn resize_targets(&mut self, size: PhysicalSize<u32>) -> Result<(), NativeWindowError> {
+        if self
+            .offscreen
+            .as_ref()
+            .is_some_and(GpuOffscreenTarget::is_device_lost)
+        {
+            if let Some(window) = self.window.clone() {
+                self.recover_gpu(window)?;
+                return Ok(());
+            }
+        }
+
         let next_size = (size.width, size.height);
         if self.drawable_size == next_size {
             return Ok(());
@@ -433,11 +444,12 @@ where
                 };
                 let control = match draw_result {
                     Ok(control) => control,
-                    Err(_error)
-                        if self
-                            .offscreen
-                            .as_ref()
-                            .is_some_and(GpuOffscreenTarget::is_device_lost) =>
+                    Err(error)
+                        if matches!(error, GpuRenderError::DeviceLost(_))
+                            || self
+                                .offscreen
+                                .as_ref()
+                                .is_some_and(GpuOffscreenTarget::is_device_lost) =>
                     {
                         if let Some(window) = self.window.clone() {
                             if let Err(recovery_error) = self.recover_gpu(window) {
