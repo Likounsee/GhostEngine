@@ -2,8 +2,8 @@
 
 ## Status
 
-**Ordered mixed-sample execution is implemented; cross-platform GPU validation and
-render-output regression coverage are in progress.**
+**Ordered mixed-sample execution is implemented; Linux and Windows GPU CI pass on the
+current implementation, while macOS validation and physical-device coverage remain open.**
 
 Translation tags ordered batches as `HardEdge`, `CpuCoverage`, or `GpuMultisample`.
 Adjacent batches are coalesced only when both primitive type and coverage semantics match.
@@ -18,12 +18,15 @@ the authoritative target. This retains prior hard-edge and CPU-coverage pixels w
 allowing native GPU edge coverage. When the adapter cannot multisample the target format,
 translation uses the CPU-coverage fallback.
 
-The snapshot texture, view and bind group are rebuilt together when the target is resized.
-Target recreation after device loss constructs a fresh set of all resources.
+The snapshot texture and seed bind group are allocated only when the selected target
+sample count is greater than one; single-sample/fallback targets avoid this extra
+full-resolution allocation. The snapshot texture and bind group are rebuilt together when
+the target is resized. Target recreation after device loss constructs a fresh set of all
+resources.
 
-The implementation is not yet considered complete: CI must pass on all supported runners,
-and adapter-backed tests must validate pixel output and fallback behavior. Do not treat
-successful compilation alone as proof of correct compositing.
+The implementation is not yet considered complete: macOS CI must pass, and representative
+physical GPUs must validate pixel output and fallback behavior. Do not treat successful
+compilation alone as proof of correct compositing.
 
 ## Rendering model
 
@@ -104,17 +107,23 @@ Adapter-backed tests currently cover:
 3. existing mixed-AA tests preserve hard edges when CPU coverage is used;
 4. existing translucent primitive tests preserve source-over order in the single-sample path;
 5. native-MSAA runs are exercised between hard-edge runs, including repeated resolve runs;
-6. target resize rebuilds the MSAA snapshot resources before another native-AA render;
-7. adapters with no supported MSAA count take the single-sample fallback branch.
+6. texture and gradient draws, including translucent overlays, remain correctly ordered
+   around native-MSAA geometry, with CPU-reference checks at fully covered interior pixels;
+7. a Clear following both hard-edge and antialiased path commands discards all prior
+   content, including geometry that would otherwise enter an MSAA run;
+8. target resize rebuilds the MSAA snapshot resources before another native-AA render;
+9. adapters with no supported MSAA count take the single-sample fallback branch.
 
 Still required before completion:
 
 - pixel-reference comparisons for translucent hard/AA/hard and overlapping native-MSAA runs;
-- texture and gradient draws interleaved with native-MSAA geometry;
-- `Clear` between AA runs and explicit validation of the reset semantics;
-- verification on 4x, 2x and 1x adapters, including a device without MSAA support;
-- device-loss/recreation rendering tests;
-- full Linux, Windows and macOS GPU CI success.
+- broader pixel-reference comparisons for translucent hard/AA/hard and overlapping
+  native-MSAA runs, including boundary pixels where CPU supersampling and GPU MSAA differ;
+- explicit forced-adapter coverage for 4x, 2x and 1x sample counts (the current adapter
+  test exercises the count selected by the runner, plus the 1x fallback when applicable);
+- device-loss/recreation rendering tests using a controlled loss-injection strategy;
+- successful exact-HEAD Linux, Windows and macOS GPU CI runs (the latest macOS job was
+  cancelled, not passed).
 
 ## Rollout
 
