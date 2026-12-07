@@ -12,7 +12,10 @@ use crate::{
     native_window::{NativeWindowError, NativeWindowSurface},
     HostEvent, HostRunControl, HostWindowConfig, NativeClipboard, NativeInputAdapter,
 };
-use std::{sync::Arc, time::{Duration, Instant}};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
 use winit::{
     application::ApplicationHandler,
     dpi::PhysicalSize,
