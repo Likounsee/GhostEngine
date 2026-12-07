@@ -8462,7 +8462,8 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
                 );
             }
             assert_eq!(
-                gpu[3], cpu[3],
+                gpu[3],
+                cpu[3],
                 "CPU-coverage AA changed alpha at pixel ({}, {})",
                 pixel_index % width as usize,
                 pixel_index / width as usize,
