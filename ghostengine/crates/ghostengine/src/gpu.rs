@@ -1525,13 +1525,7 @@ impl<'a> GpuOffscreenTarget<'a> {
             .get_texture_format_features(wgpu::TextureFormat::Rgba8Unorm)
             .flags;
         let sample_count = select_msaa_sample_count_for_mode(format_flags, antialiasing);
-        Self::new_with_context_and_sample_count(
-            context,
-            width,
-            height,
-            antialiasing,
-            sample_count,
-        )
+        Self::new_with_context_and_sample_count(context, width, height, antialiasing, sample_count)
     }
 
     // Keep sample-count selection independently testable from the resource and
@@ -9312,7 +9306,10 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
                 .render_display_list(&list)
                 .expect("execute full renderer at forced sample count");
             let stats = target.last_display_list_stats();
-            assert!(stats.hard_edge_batches > 0, "hard-edge batch missing at {sample_count}x");
+            assert!(
+                stats.hard_edge_batches > 0,
+                "hard-edge batch missing at {sample_count}x"
+            );
             if sample_count > 1 {
                 assert!(
                     stats.gpu_multisample_batches > 0,
@@ -9330,7 +9327,9 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
                 assert_eq!(stats.gpu_multisample_batches, 0);
             }
 
-            let pixels = target.read_pixels().expect("read forced-sample-count output");
+            let pixels = target
+                .read_pixels()
+                .expect("read forced-sample-count output");
             assert_eq!(pixels.len(), 32 * 24 * 4);
             let pixel_at = |x: usize, y: usize| {
                 let offset = (y * 32 + x) * 4;
@@ -9346,11 +9345,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
                 &[11, 17, 23, 255],
                 "clear color changed outside geometry at {sample_count}x"
             );
-            fn distance_to_segment(
-                point: (f32, f32),
-                start: (f32, f32),
-                end: (f32, f32),
-            ) -> f32 {
+            fn distance_to_segment(point: (f32, f32), start: (f32, f32), end: (f32, f32)) -> f32 {
                 let segment = (end.0 - start.0, end.1 - start.1);
                 let relative = (point.0 - start.0, point.1 - start.1);
                 let length_squared = segment.0 * segment.0 + segment.1 * segment.1;
@@ -9379,9 +9374,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
                     super::tests::assert_premultiplied_rgba_matches_cpu(
                         pixel_at(x, y),
                         &cpu_pixels[offset..offset + 4],
-                        &format!(
-                            "forced {sample_count}x CPU/GPU interior pixel ({x}, {y})"
-                        ),
+                        &format!("forced {sample_count}x CPU/GPU interior pixel ({x}, {y})"),
                     );
                     compared_pixels += 1;
                 }
