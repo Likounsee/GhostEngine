@@ -5251,6 +5251,14 @@ mod tests {
             target.last_display_list_stats().cpu_text_workspace_bytes,
             first_workspace_bytes as u64,
         );
+        assert!(
+            target.last_display_list_stats().cpu_translation_time_ns > 0,
+            "CPU display-list translation timing must be populated",
+        );
+        assert!(
+            target.last_display_list_stats().cpu_prepare_encode_submit_time_ns > 0,
+            "CPU preparation/encoding timing must be populated",
+        );
 
         target
             .render_display_list(&list)
