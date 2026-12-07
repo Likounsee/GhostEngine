@@ -8392,10 +8392,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
 
         // Hard-edge commands and coverage-generated AA commands deliberately
         // alternate so a fallback cannot silently soften neighboring geometry.
-        list.fill_rect(
-            crate::Rect::new(1, 1, 8, 6),
-            crate::Color::rgb(221, 43, 29),
-        );
+        list.fill_rect(crate::Rect::new(1, 1, 8, 6), crate::Color::rgb(221, 43, 29));
         list.fill_triangle(
             crate::Point::new(11, 2),
             crate::Point::new(25, 4),
@@ -8441,9 +8438,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         gpu_target
             .render_display_list(&list)
             .expect("render mixed antialiased and hard-edge display list");
-        let gpu_pixels = gpu_target
-            .read_pixels()
-            .expect("read mixed-AA GPU pixels");
+        let gpu_pixels = gpu_target.read_pixels().expect("read mixed-AA GPU pixels");
 
         assert_eq!(
             gpu_pixels, cpu_pixels,
