@@ -1563,9 +1563,16 @@ impl<'a> GpuOffscreenTarget<'a> {
         // A single-sample snapshot seeds each MSAA run with the already
         // accumulated frame. This prevents resolving an AA run from erasing
         // hard-edge or CPU-coverage runs that precede it.
-        let snapshot_texture = context._device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("GhostEngine per-run MSAA seed snapshot"),
-            size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+        let snapshot_texture =
+            context
+                ._device
+                .create_texture(&wgpu::TextureDescriptor {
+                    label: Some("GhostEngine per-run MSAA seed snapshot"),
+                    size: wgpu::Extent3d {
+                        width,
+                        height,
+                        depth_or_array_layers: 1,
+                    },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -1732,9 +1739,10 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                 cache: None,
             });
 
-        let hard_edge_pipeline = context
-            ._device
-            .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let hard_edge_pipeline =
+            context
+                ._device
+                .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("GhostEngine hard-edge rectangle pipeline"),
                 layout: Some(&pipeline_layout),
                 vertex: wgpu::VertexState {
