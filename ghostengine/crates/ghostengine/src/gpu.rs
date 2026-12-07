@@ -1361,7 +1361,6 @@ pub struct GpuOffscreenTarget<'a> {
     gradient_pipeline: wgpu::RenderPipeline,
     hard_edge_gradient_pipeline: wgpu::RenderPipeline,
     _snapshot_texture: wgpu::Texture,
-    snapshot_view: wgpu::TextureView,
     seed_pipeline: wgpu::RenderPipeline,
     seed_bind_group_layout: wgpu::BindGroupLayout,
     seed_bind_group: wgpu::BindGroup,
@@ -2484,7 +2483,6 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, };
             gradient_pipeline,
             hard_edge_gradient_pipeline,
             _snapshot_texture: snapshot_texture,
-            snapshot_view,
             seed_pipeline,
             seed_bind_group_layout,
             seed_bind_group,
@@ -4358,7 +4356,6 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, };
 
         self._texture = texture;
         self._snapshot_texture = snapshot_texture;
-        self.snapshot_view = snapshot_view;
         self.seed_bind_group = seed_bind_group;
         self.view = view;
         self.texture_generation = self.texture_generation.wrapping_add(1);
