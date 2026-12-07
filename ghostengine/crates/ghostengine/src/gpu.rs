@@ -9291,7 +9291,12 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             )
             .expect("record AA path for forced sample count");
 
-            let mut cpu_reference = crate::Framebuffer::new(32, 24);
+            let mut cpu_reference = crate::Framebuffer::new(
+                32,
+                24,
+                crate::Color::rgb(11, 17, 23),
+            )
+            .expect("create CPU reference framebuffer");
             crate::DisplayListRenderer::new().replay(&list, &mut cpu_reference);
             let cpu_pixels: Vec<u8> = cpu_reference
                 .pixels()
