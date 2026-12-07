@@ -9081,7 +9081,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
 
     #[test]
     fn display_list_coverage_batch_counts_report_each_execution_intent() {
-        use super::super::{display_list_coverage_batch_counts, GpuBatchCoverage, GpuDisplayListBatch};
+        use super::{display_list_coverage_batch_counts, GpuBatchCoverage, GpuDisplayListBatch};
 
         let batches = [
             GpuDisplayListBatch::Rectangles {
