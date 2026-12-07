@@ -165,11 +165,22 @@ vsync or compositor cost; it is not a presented FPS claim. Profile and repeat
 these workloads on reference physical desktops before making release
 performance claims.
 
-## GPU backend (future work)
+## GPU backend — active 2D development
 
-A future GPU backend should target substantially lower rendering latency and higher throughput where supported by the hardware. Its targets must be defined separately after selecting an API and measuring real devices. Do not compare CPU and GPU numbers without accounting for upload, synchronization, readback, presentation and workload differences.
+The optional WGPU-backed 2D backend is under active implementation. It currently executes supported ordered display-list work on an off-screen GPU target and has an integrated native presentation path behind `gpu-native-window`. The backend includes rectangle and triangle paths, texture sampling, gradient evaluation, path tessellation, selected native stroke meshes, reusable resource staging, CPU-coverage fallbacks and a reusable WGSL compute API. This is a feature-coverage statement, not a production-readiness or performance claim; the exact support matrix and remaining validation gates live in [GPU_ACCELERATION.md](GPU_ACCELERATION.md).
 
-GPU acceleration remains deferred until the CPU renderer, public resource model and backend boundaries are stable. The CPU renderer must remain fully usable and must continue to serve as a correctness reference.
+No physical-device GPU performance baseline is established. Do not publish CPU-versus-GPU speedups until the same representative workload has been measured end-to-end on identified hardware. GPU measurements must separate at least:
+
+- CPU display-list translation and geometry preparation;
+- resource/texture upload bytes and upload time;
+- command encoding and queue submission;
+- GPU execution time (using supported timestamp queries where available);
+- synchronization and any readback;
+- native surface presentation and frame pacing.
+
+Readback-based microbenchmarks are diagnostic only: a synchronous readback can dominate a workload that would otherwise remain GPU-resident. Likewise, an off-screen submission benchmark is not a presented-frame benchmark. Report the adapter, driver, backend, device class, OS, resolution, command mix, warm-up, sample count and whether vsync/readback are included.
+
+The CPU renderer remains a supported backend and the deterministic pixel-reference path. GPU acceleration must not become mandatory, and every unsupported GPU command must retain a documented, correctness-preserving fallback until native coverage is implemented. The future 3D backend is a separate milestone and must follow the architecture decision in [ROADMAP.md](ROADMAP.md); the current WGPU 2D implementation is not a commitment to use WGPU for 3D.
 
 ## Benchmark interpretation
 
