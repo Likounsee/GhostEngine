@@ -8440,10 +8440,34 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             .expect("render mixed antialiased and hard-edge display list");
         let gpu_pixels = gpu_target.read_pixels().expect("read mixed-AA GPU pixels");
 
-        assert_eq!(
-            gpu_pixels, cpu_pixels,
-            "CPU-coverage AA commands must match CPU output without softening adjacent hard-edge commands"
-        );
+        assert_eq!(gpu_pixels.len(), cpu_pixels.len());
+
+        // CPU and WGSL coverage blending can round an individual RGB channel
+        // in opposite directions by one LSB. Keep the parity check strict
+        // enough to catch softened hard edges while allowing that quantization.
+        for (pixel_index, (gpu, cpu)) in gpu_pixels
+            .chunks_exact(4)
+            .zip(cpu_pixels.chunks_exact(4))
+            .enumerate()
+        {
+            for channel in 0..3 {
+                assert!(
+                    gpu[channel].abs_diff(cpu[channel]) <= 1,
+                    "CPU-coverage AA diverged from CPU output at pixel ({}, {}), channel {}: GPU={}, CPU={}",
+                    pixel_index % width as usize,
+                    pixel_index / width as usize,
+                    channel,
+                    gpu[channel],
+                    cpu[channel],
+                );
+            }
+            assert_eq!(
+                gpu[3], cpu[3],
+                "CPU-coverage AA changed alpha at pixel ({}, {})",
+                pixel_index % width as usize,
+                pixel_index / width as usize,
+            );
+        }
     }
 
     #[test]
