@@ -2287,7 +2287,8 @@ struct VertexOutput {
             &mut self.display_list_text_texture_scratch,
             &mut self.display_list_text_stroke_scratch,
         );
-        let cpu_translation_time_ns = translation_started.elapsed().as_nanos().min(u128::from(u64::MAX)) as u64;
+        let cpu_translation_time_ns =
+            u64::try_from(translation_started.elapsed().as_nanos()).unwrap_or(u64::MAX);
         let result = translation.and_then(|clear_color| {
             self.render_mixed_batches(
                 &rectangles,
@@ -2985,7 +2986,8 @@ struct VertexOutput {
             texture_cache_evictions: self.pending_texture_cache_evictions,
             buffer_reallocations,
             cpu_translation_time_ns,
-            cpu_prepare_encode_submit_time_ns: prepare_started.elapsed().as_nanos().min(u128::from(u64::MAX)) as u64,
+            cpu_prepare_encode_submit_time_ns: u64::try_from(prepare_started.elapsed().as_nanos())
+                .unwrap_or(u64::MAX),
         };
         Ok(())
     }
