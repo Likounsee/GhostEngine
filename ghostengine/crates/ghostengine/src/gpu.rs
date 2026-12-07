@@ -2146,7 +2146,9 @@ struct VertexOutput {
     /// Returns statistics from the most recently completed display-list submission.
     ///
     /// The counters are useful for profiling upload volume, cache behavior and
-    /// batching. They are submission accounting, not GPU timing measurements.
+    /// batching. CPU wall-clock fields separate display-list translation from
+    /// resource preparation/encoding/submission; they do not measure GPU execution
+    /// or presentation latency.
     #[must_use]
     pub fn last_display_list_stats(&self) -> GpuFrameStats {
         self.last_display_list_stats
