@@ -4323,7 +4323,8 @@ mod tests {
     use super::{
         gpu_device_limits, next_gpu_buffer_capacity, select_msaa_sample_count,
         select_msaa_sample_count_for_mode, texture_sampling_bounds, texture_sampling_edges,
-        validate_display_list_batches, viewport_uniform_bytes, GpuAntialiasingMode, GpuBatchCoverage, GpuColor,
+        validate_display_list_batches, viewport_uniform_bytes, GpuAntialiasingMode,
+        GpuBatchCoverage, GpuColor,
         GpuContext, GpuDisplayListBatch, GpuFrameStats, GpuInitError, GpuOffscreenTarget, GpuRect,
         GpuRectInstance, GpuRenderError, GpuRequestOptions, GpuTriangle,
     };
@@ -6565,11 +6566,11 @@ mod tests {
     #[test]
     fn display_list_batch_validation_rejects_texture_gaps() {
         use super::{GpuDisplayListBatch as Batch, GpuRenderError};
-        let batches = [Batch::Textures {
-                start: 1,
-                count: 1,
-                coverage: GpuBatchCoverage::HardEdge,
-            }];
+let batches = [Batch::Textures {
+            start: 1,
+            count: 1,
+            coverage: GpuBatchCoverage::HardEdge,
+        }];
         assert_eq!(
             super::validate_display_list_batches(0, 0, 2, 0, &batches),
             Err(GpuRenderError::InvalidBatchRange)
@@ -6580,11 +6581,11 @@ mod tests {
     fn display_list_batch_validation_rejects_gaps_overlaps_and_empty_ranges() {
         use super::{GpuDisplayListBatch as Batch, GpuRenderError};
 
-        let gap = [Batch::Rectangles {
-                start: 1,
-                count: 1,
-                coverage: GpuBatchCoverage::HardEdge,
-            }];
+let gap = [Batch::Rectangles {
+            start: 1,
+            count: 1,
+            coverage: GpuBatchCoverage::HardEdge,
+        }];
         assert_eq!(
             super::validate_display_list_batches(2, 0, 0, 0, &gap),
             Err(GpuRenderError::InvalidBatchRange)
@@ -6607,11 +6608,11 @@ mod tests {
             Err(GpuRenderError::InvalidBatchRange)
         );
 
-        let empty = [Batch::Triangles {
-                start: 0,
-                count: 0,
-                coverage: GpuBatchCoverage::HardEdge,
-            }];
+let empty = [Batch::Triangles {
+            start: 0,
+            count: 0,
+            coverage: GpuBatchCoverage::HardEdge,
+        }];
         assert_eq!(
             super::validate_display_list_batches(0, 0, 0, 0, &empty),
             Err(GpuRenderError::InvalidBatchRange)
@@ -6622,7 +6623,7 @@ mod tests {
     fn display_list_batch_validation_rejects_overflow_and_unreferenced_geometry() {
         use super::{GpuDisplayListBatch as Batch, GpuRenderError};
 
-        let overflow = [Batch::Rectangles {
+let overflow = [Batch::Rectangles {
             start: usize::MAX,
             count: 2,
             coverage: GpuBatchCoverage::HardEdge,
@@ -6632,11 +6633,11 @@ mod tests {
             Err(GpuRenderError::InvalidBatchRange)
         );
 
-        let unreferenced = [Batch::Triangles {
-                start: 0,
-                count: 1,
-                coverage: GpuBatchCoverage::HardEdge,
-            }];
+let unreferenced = [Batch::Triangles {
+            start: 0,
+            count: 1,
+            coverage: GpuBatchCoverage::HardEdge,
+        }];
         assert_eq!(
             super::validate_display_list_batches(0, 2, 0, 0, &unreferenced),
             Err(GpuRenderError::InvalidBatchRange)
