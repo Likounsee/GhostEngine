@@ -9471,12 +9471,8 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             gradient,
         );
 
-        let mut cpu_reference = crate::Framebuffer::new(
-            48,
-            40,
-            crate::Color::rgb(13, 19, 27),
-        )
-        .expect("create CPU reference framebuffer");
+        let mut cpu_reference = crate::Framebuffer::new(48, 40, crate::Color::rgb(13, 19, 27))
+            .expect("create CPU reference framebuffer");
         crate::DisplayListRenderer::new().replay(&list, &mut cpu_reference);
         let cpu_pixels: Vec<u8> = cpu_reference
             .pixels()
@@ -9497,15 +9493,16 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             "textures and gradients on both sides of MSAA must remain hard-edge batches"
         );
 
-        let gpu_pixels = target.read_pixels().expect("read mixed-resource MSAA output");
+        let gpu_pixels = target
+            .read_pixels()
+            .expect("read mixed-resource MSAA output");
         assert_eq!(gpu_pixels.len(), cpu_pixels.len());
 
         fn distance_to_segment(point: (f32, f32), start: (f32, f32), end: (f32, f32)) -> f32 {
             let segment = (end.0 - start.0, end.1 - start.1);
             let relative = (point.0 - start.0, point.1 - start.1);
             let length_squared = segment.0 * segment.0 + segment.1 * segment.1;
-            let projection = ((relative.0 * segment.0 + relative.1 * segment.1)
-                / length_squared)
+            let projection = ((relative.0 * segment.0 + relative.1 * segment.1) / length_squared)
                 .clamp(0.0, 1.0);
             let nearest = (
                 start.0 + projection * segment.0,
