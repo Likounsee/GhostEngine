@@ -2,9 +2,9 @@
 
 ## Status
 
-**Ordered mixed-sample execution is implemented; the exact implementation commit passes
-the GPU workflow and the full CI matrix on Linux, Windows and macOS. Physical-device
-coverage beyond hosted CI remains open.**
+**Ordered mixed-sample execution is implemented; the GPU backend workflow has passed on
+Linux, Windows and macOS. The full lint/test matrix must still pass on the latest
+follow-up commits. Physical-device coverage beyond hosted CI remains open.**
 
 Translation tags ordered batches as `HardEdge`, `CpuCoverage`, or `GpuMultisample`.
 Adjacent batches are coalesced only when both primitive type and coverage semantics match.
@@ -26,10 +26,11 @@ the target is resized. Target recreation after device loss constructs a fresh se
 resources.
 
 The implementation is not yet considered complete: representative physical GPUs must
-validate pixel output and fallback behavior. The exact pre-follow-up implementation commit
-passed the hosted GPU workflow, the full lint/test matrix, Rust 1.87 and the Arch, Fedora
-and Debian container builds. The follow-up pixel assertion still requires its own CI run.
-Do not treat successful compilation alone as proof of correct compositing.
+validate pixel output and fallback behavior. The GPU backend workflow passed on commit
+a951274; Rust 1.87 passed on the subsequent validation run, but its full lint/test matrix
+was superseded before completion. The current ordered translucent pixel-reference test
+and target-recreation assertions require a green CI run on their exact commit. Do not treat
+successful compilation alone as proof of correct compositing.
 
 ## Rendering model
 
@@ -110,22 +111,26 @@ Adapter-backed tests currently cover:
 3. existing mixed-AA tests preserve hard edges when CPU coverage is used;
 4. existing translucent primitive tests preserve source-over order in the single-sample path;
 5. native-MSAA runs are exercised between hard-edge runs, including repeated resolve runs;
-6. texture and gradient draws, including translucent overlays, remain correctly ordered
+6. a dedicated translucent hard-edge/AA/hard-edge sequence compares fully covered interior
+   pixels against a layered CPU source-over reference and checks an untouched background
+   pixel;
+7. texture and gradient draws, including translucent overlays, remain correctly ordered
    around native-MSAA geometry, with CPU-reference checks at fully covered interior pixels;
-7. a Clear following both hard-edge and antialiased path commands discards all prior
+8. a Clear following both hard-edge and antialiased path commands discards all prior
    content, including geometry that would otherwise enter an MSAA run;
-8. target resize rebuilds the MSAA snapshot resources before another native-AA render;
-9. adapters with no supported MSAA count take the single-sample fallback branch.
+9. target resize rebuilds the MSAA snapshot resources before another native-AA render;
+10. adapters with no supported MSAA count take the single-sample fallback branch.
 
 Still required before completion:
 
 - broader pixel-reference comparisons for translucent hard/AA/hard and overlapping
-  native-MSAA runs, including boundary pixels where CPU supersampling and GPU MSAA differ;
+  native-MSAA runs, especially edge pixels where CPU supersampling and GPU MSAA differ;
 - explicit forced-adapter coverage for 4x, 2x and 1x sample counts (the current adapter
   test exercises the count selected by the runner, plus the 1x fallback when applicable);
 - device-loss/recreation rendering tests using a controlled loss-injection strategy;
-- successful CI for the follow-up pixel-assertion commit; the preceding exact-HEAD
-  implementation commit passed GPU CI and the full Linux, Windows and macOS CI matrix.
+- successful full CI and GPU workflow for the current follow-up commit; the prior GPU
+  workflow passed on Linux, Windows and macOS, but the prior full lint/test run was
+  cancelled before completion.
 
 ## Rollout
 
