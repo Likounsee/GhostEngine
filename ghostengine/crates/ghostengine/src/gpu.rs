@@ -7685,9 +7685,9 @@ mod compute_pipeline_tests {
     use std::task::{Context, Poll, Wake, Waker};
 
     use super::{
-        gpu_device_loss_reason, GpuComputeBuffer, GpuComputeError, GpuComputePipeline, GpuContext,
-        GpuAntialiasingMode, GpuDeviceStatus, GpuInitError, GpuOffscreenTarget, GpuRenderError,
-        GpuRequestOptions, GpuStorageAccess,
+        gpu_device_loss_reason, GpuAntialiasingMode, GpuComputeBuffer, GpuComputeError,
+        GpuComputePipeline, GpuContext, GpuDeviceStatus, GpuInitError, GpuOffscreenTarget,
+        GpuRenderError, GpuRequestOptions, GpuStorageAccess,
     };
 
     struct ThreadWake(std::thread::Thread);
