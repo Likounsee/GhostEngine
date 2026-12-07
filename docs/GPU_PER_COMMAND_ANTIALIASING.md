@@ -2,10 +2,14 @@
 
 ## Status
 
-**Designed; implementation not yet enabled.** The current `GpuAntialiasingMode::Multisample`
-uses one multisampled attachment and one render pass for the entire display list. It
-therefore antialiases hard-edge commands too. `GpuAntialiasingMode::CpuCoverage` remains
-the correctness fallback when hard edges and CPU-generated coverage must coexist.
+**Translation metadata implemented; mixed-sample execution not yet enabled.** The current
+`GpuAntialiasingMode::Multisample` still uses one multisampled attachment and one render
+pass for the entire display list. It therefore antialiases hard-edge commands too.
+Translation now labels each emitted ordered batch as `HardEdge`, `CpuCoverage`, or
+`GpuMultisample`, and adjacent batches are coalesced only when both primitive type and
+coverage semantics match. This metadata is validated by translation tests but is not yet
+consumed by the render-pass encoder. `GpuAntialiasingMode::CpuCoverage` remains the
+correctness fallback when hard edges and CPU-generated coverage must coexist.
 
 This document records the implementation boundary so a future change does not accidentally
 reorder display-list commands or change alpha compositing.
@@ -34,8 +38,8 @@ semantics. Never sort or globally group batches by primitive type.
 
 ## Translation contract
 
-Translation must carry rendering intent alongside each ordered batch. The intent must
-distinguish at least:
+Translation carries rendering intent alongside each ordered batch through
+`GpuBatchCoverage`. The intent distinguishes at least:
 
 - `HardEdge`: geometry intended to retain pixel-center coverage;
 - `CpuCoverage`: edge coverage already encoded in CPU-generated pixel/rectangle alpha;
