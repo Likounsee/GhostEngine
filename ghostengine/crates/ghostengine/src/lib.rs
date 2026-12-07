@@ -110,7 +110,7 @@ pub use image::{
     decode_texture, decode_texture_into_cache, decode_texture_with_options,
     decode_texture_with_options_into_cache, ImageDecodeError, ImageDecodeOptions,
 };
-pub use input::InputState;
+pub use input::{InputState, KeyInputEvent};
 pub use interaction::{InteractionEvents, UiInteraction};
 pub use layout::{Insets, LayoutDirection, LayoutError, LayoutItem, ScrollViewport, StackLayout};
 pub use mask::apply_alpha_mask_clipped;
