@@ -9191,11 +9191,20 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             .render_display_list(&list)
             .expect("render interleaved texture, gradient and MSAA runs");
         let stats = target.last_display_list_stats();
-        assert!(stats.hard_edge_batches >= 3, "gradient/texture batches must remain single-sample runs");
+        assert!(
+            stats.hard_edge_batches >= 3,
+            "gradient/texture batches must remain single-sample runs"
+        );
         if sample_count > 1 {
-            assert!(stats.gpu_multisample_batches >= 2, "both native-AA runs must execute");
+            assert!(
+                stats.gpu_multisample_batches >= 2,
+                "both native-AA runs must execute"
+            );
         } else {
-            assert_eq!(stats.gpu_multisample_batches, 0, "unsupported adapters must use fallback coverage");
+            assert_eq!(
+                stats.gpu_multisample_batches, 0,
+                "unsupported adapters must use fallback coverage"
+            );
         }
 
         let gpu_pixels = target.read_pixels().expect("read mixed-sample GPU output");
