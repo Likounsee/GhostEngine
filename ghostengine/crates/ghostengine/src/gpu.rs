@@ -8431,6 +8431,85 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         );
     }
 
+
+    #[test]
+    fn open_stroke_caps_and_joins_match_cpu_pixels() {
+        let Some(context) = test_context() else {
+            return;
+        };
+
+        let width = 96;
+        let height = 132;
+        let clear = crate::Color::rgb(9, 13, 21);
+        let caps = [
+            crate::StrokeCap::Butt,
+            crate::StrokeCap::Square,
+            crate::StrokeCap::Round,
+        ];
+        let joins = [
+            crate::StrokeJoin::Bevel,
+            crate::StrokeJoin::Miter,
+            crate::StrokeJoin::Round,
+        ];
+        let mut list = crate::DisplayList::new();
+        list.clear_color(clear);
+        list.push_clip(crate::Rect::new(8, 4, 80, 124));
+
+        for (cap_index, cap) in caps.into_iter().enumerate() {
+            for (join_index, join) in joins.into_iter().enumerate() {
+                let row = cap_index * joins.len() + join_index;
+                let y = 10.0 + row as f32 * 13.0;
+                let mut path = crate::Path::new();
+                path.move_to(crate::Vector::new(13.0, y))
+                    .line_to(crate::Vector::new(27.0, y))
+                    .line_to(crate::Vector::new(35.0, y + 6.0))
+                    .line_to(crate::Vector::new(48.0, y + 6.0));
+                let style = crate::StrokeStyle::new(4.0)
+                    .with_cap(cap)
+                    .with_join(join)
+                    .with_miter_limit(5.0);
+                list.stroke_path(
+                    path,
+                    crate::Transform2D::translation(1.0, 0.0),
+                    style,
+                    crate::Color::rgb(231, 113, 47),
+                    0.1,
+                )
+                .expect("record open stroke cap/join fixture");
+            }
+        }
+        assert!(list.pop_clip());
+
+        let mut gpu_target = super::GpuOffscreenTarget::new_with_antialiasing(
+            &context,
+            width,
+            height,
+            super::GpuAntialiasingMode::CpuCoverage,
+        )
+        .expect("create GPU stroke parity target");
+        gpu_target
+            .render_display_list(&list)
+            .expect("render native GPU open strokes");
+        let gpu_pixels = gpu_target
+            .read_pixels()
+            .expect("read GPU stroke pixels");
+
+        let mut cpu_target =
+            crate::Framebuffer::new(width, height, clear).expect("create CPU stroke reference");
+        crate::DisplayListRenderer::new().replay(&list, &mut cpu_target);
+        let cpu_pixels: Vec<u8> = cpu_target
+            .pixels()
+            .iter()
+            .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
+            .collect();
+
+        assert_eq!(
+            gpu_pixels, cpu_pixels,
+            "GPU open strokes must preserve CPU cap/join geometry and clipping for all combinations"
+        );
+    }
+
+
     #[test]
     fn antialiased_open_stroke_coverage_matches_cpu_pixels() {
         let Some(context) = test_context() else {
