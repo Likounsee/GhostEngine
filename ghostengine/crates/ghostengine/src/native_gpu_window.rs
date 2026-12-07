@@ -436,7 +436,7 @@ where
                 let control = match draw_result {
                     Ok(control) => control,
                     Err(error)
-                        if matches!(error, GpuRenderError::DeviceLost(_))
+                        if matches!(&error, GpuRenderError::DeviceLost(_))
                             || self
                                 .offscreen
                                 .as_ref()
