@@ -8304,4 +8304,130 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             "mixed opaque GPU display-list primitives must preserve CPU output, ordering and clipping"
         );
     }
+
+    fn rect_path_contour(
+        path: &mut crate::Path,
+        left: f32,
+        top: f32,
+        right: f32,
+        bottom: f32,
+        reverse: bool,
+    ) {
+        let points = if reverse {
+            [
+                crate::Vector::new(left, top),
+                crate::Vector::new(left, bottom),
+                crate::Vector::new(right, bottom),
+                crate::Vector::new(right, top),
+            ]
+        } else {
+            [
+                crate::Vector::new(left, top),
+                crate::Vector::new(right, top),
+                crate::Vector::new(right, bottom),
+                crate::Vector::new(left, bottom),
+            ]
+        };
+        path.move_to(points[0]);
+        for point in points.into_iter().skip(1) {
+            path.line_to(point);
+        }
+        path.close();
+    }
+
+    #[test]
+    fn vector_path_fill_rules_concavity_and_nested_clips_match_cpu_pixels() {
+        let Some(context) = test_context() else {
+            return;
+        };
+
+        let width = 90;
+        let height = 32;
+        let clear = crate::Color::rgb(7, 11, 17);
+        let mut list = crate::DisplayList::new();
+        list.clear_color(clear);
+
+        let mut even_odd = crate::Path::new();
+        rect_path_contour(&mut even_odd, 2.0, 2.0, 20.0, 27.0, false);
+        rect_path_contour(&mut even_odd, 7.0, 8.0, 15.0, 21.0, false);
+
+        let mut non_zero_filled = crate::Path::new();
+        rect_path_contour(&mut non_zero_filled, 25.0, 2.0, 43.0, 27.0, false);
+        rect_path_contour(&mut non_zero_filled, 30.0, 8.0, 38.0, 21.0, false);
+
+        let mut non_zero_hole = crate::Path::new();
+        rect_path_contour(&mut non_zero_hole, 48.0, 2.0, 66.0, 27.0, false);
+        rect_path_contour(&mut non_zero_hole, 53.0, 8.0, 61.0, 21.0, true);
+
+        let mut concave = crate::Path::new();
+        concave
+            .move_to(crate::Vector::new(72.0, 2.0))
+            .line_to(crate::Vector::new(88.0, 2.0))
+            .line_to(crate::Vector::new(88.0, 8.0))
+            .line_to(crate::Vector::new(79.0, 8.0))
+            .line_to(crate::Vector::new(79.0, 27.0))
+            .line_to(crate::Vector::new(72.0, 27.0))
+            .close();
+
+        list.push_clip(crate::Rect::new(1, 1, 87, 30));
+        list.push_clip(crate::Rect::new(3, 3, 83, 25));
+        list.fill_path(
+            even_odd,
+            crate::Transform2D::IDENTITY,
+            crate::Color::rgb(221, 43, 29),
+            0.1,
+        )
+        .expect("record even-odd path");
+        list.fill_path_non_zero(
+            non_zero_filled,
+            crate::Transform2D::IDENTITY,
+            crate::Color::rgb(27, 191, 83),
+            0.1,
+        )
+        .expect("record same-winding non-zero path");
+        list.fill_path_non_zero(
+            non_zero_hole,
+            crate::Transform2D::IDENTITY,
+            crate::Color::rgb(37, 109, 227),
+            0.1,
+        )
+        .expect("record opposite-winding non-zero path");
+        list.fill_path(
+            concave,
+            crate::Transform2D::IDENTITY,
+            crate::Color::rgb(231, 197, 31),
+            0.1,
+        )
+        .expect("record concave path");
+        assert!(list.pop_clip());
+        assert!(list.pop_clip());
+
+        let mut gpu_target = GpuOffscreenTarget::new_with_antialiasing(
+            &context,
+            width,
+            height,
+            GpuAntialiasingMode::CpuCoverage,
+        )
+        .expect("create vector path parity GPU target");
+        gpu_target
+            .render_display_list(&list)
+            .expect("render vector path display list");
+        let gpu_pixels = gpu_target
+            .read_pixels()
+            .expect("read vector path GPU pixels");
+
+        let mut cpu_target =
+            crate::Framebuffer::new(width, height, clear).expect("create CPU path reference");
+        crate::DisplayListRenderer::new().replay(&list, &mut cpu_target);
+        let cpu_pixels: Vec<u8> = cpu_target
+            .pixels()
+            .iter()
+            .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
+            .collect();
+
+        assert_eq!(
+            gpu_pixels, cpu_pixels,
+            "GPU path fills must preserve CPU even-odd/non-zero winding, concavity and nested clipping"
+        );
+    }
 }
