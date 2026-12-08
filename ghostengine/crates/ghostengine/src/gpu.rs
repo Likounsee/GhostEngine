@@ -9433,10 +9433,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         let clear = crate::Color::rgb(11, 17, 23);
         let mut hard_edge_only = crate::DisplayList::new();
         hard_edge_only.clear_color(clear);
-        hard_edge_only.fill_rect(
-            crate::Rect::new(2, 2, 8, 7),
-            crate::Color::rgb(221, 43, 29),
-        );
+        hard_edge_only.fill_rect(crate::Rect::new(2, 2, 8, 7), crate::Color::rgb(221, 43, 29));
         let mut hard_edge_target = GpuOffscreenTarget::new_with_context_and_sample_count(
             context.clone(),
             40,
