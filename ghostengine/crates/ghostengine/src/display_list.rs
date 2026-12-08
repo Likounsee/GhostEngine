@@ -9824,9 +9824,7 @@ mod tests {
             let mesh = super::gpu_with_native_translucent_polyline_mesh(
                 &points,
                 2.0,
-                StrokeStyle::new(4.0)
-                    .with_join(join)
-                    .with_miter_limit(2.0),
+                StrokeStyle::new(4.0).with_join(join).with_miter_limit(2.0),
                 &mut scratch,
                 |mesh| mesh.to_vec(),
             )
