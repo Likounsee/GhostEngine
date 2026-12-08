@@ -1474,6 +1474,7 @@ impl<'a> GpuOffscreenTarget<'a> {
             self.antialiasing_mode,
         )?;
         replacement.set_texture_cache_budget_bytes(self.texture_cache_budget_bytes);
+        replacement.set_display_list_cpu_workspace_budget(self.display_list_cpu_workspace_budget);
         for texture in &retained_textures {
             replacement.ensure_texture_cached(Arc::clone(texture))?;
         }
@@ -5143,6 +5144,7 @@ impl GpuOffscreenTarget<'static> {
             source.antialiasing_mode,
         )?;
         replacement.set_texture_cache_budget_bytes(source.texture_cache_budget_bytes);
+        replacement.set_display_list_cpu_workspace_budget(source.display_list_cpu_workspace_budget_bytes);
         for texture in &retained_textures {
             replacement.ensure_texture_cached(Arc::clone(texture))?;
         }
@@ -5500,6 +5502,7 @@ mod tests {
         assert_eq!(original.cached_texture_count(), 1);
         let cached_bytes = original.cached_texture_bytes();
         let cache_budget = original.texture_cache_budget_bytes();
+        original.set_display_list_cpu_workspace_budget(Some(64 * 1024));
 
         // Request a second independent WGPU context so this regression
         // exercises resource re-upload onto a replacement device, not merely
@@ -5519,6 +5522,7 @@ mod tests {
         assert_eq!(replacement.cached_texture_count(), 1);
         assert_eq!(replacement.cached_texture_bytes(), cached_bytes);
         assert_eq!(replacement.texture_cache_budget_bytes(), cache_budget);
+        assert_eq!(replacement.display_list_cpu_workspace_budget(), Some(64 * 1024));
 
         // A replacement target must remain usable when the native window was
         // resized while the previous device was being lost.
