@@ -11727,6 +11727,128 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     }
 
     #[test]
+    fn open_strokes_use_native_msaa_for_caps_joins_and_clipped_polylines() {
+        let Some(context) = test_context() else {
+            return;
+        };
+
+        let width = 96;
+        let height = 132;
+        let clear = crate::Color::rgb(9, 13, 21);
+        let caps = [
+            crate::StrokeCap::Butt,
+            crate::StrokeCap::Square,
+            crate::StrokeCap::Round,
+        ];
+        let joins = [
+            crate::StrokeJoin::Bevel,
+            crate::StrokeJoin::Miter,
+            crate::StrokeJoin::Round,
+        ];
+        let mut list = crate::DisplayList::new();
+        list.clear_color(clear);
+        list.push_clip(crate::Rect::new(8, 4, 80, 124));
+
+        for (cap_index, cap) in caps.into_iter().enumerate() {
+            for (join_index, join) in joins.into_iter().enumerate() {
+                let row = cap_index * joins.len() + join_index;
+                let y = 10.0 + row as f32 * 13.0;
+                let start_x = if row == 0 { 5.0 } else { 13.0 };
+                let mut path = crate::Path::new();
+                path.move_to(crate::Vector::new(start_x, y))
+                    .line_to(crate::Vector::new(27.0, y))
+                    .line_to(crate::Vector::new(35.0, y + 6.0))
+                    .line_to(crate::Vector::new(48.0, y + 6.0));
+                let style = crate::StrokeStyle::new(4.0)
+                    .with_cap(cap)
+                    .with_join(join)
+                    .with_miter_limit(5.0);
+                list.stroke_path(
+                    path,
+                    crate::Transform2D::translation(1.0, 0.0),
+                    style,
+                    crate::Color::rgb(231, 113, 47),
+                    0.1,
+                )
+                .expect("record native open stroke cap/join fixture");
+            }
+        }
+        assert!(list.pop_clip());
+
+        let mut target = super::GpuOffscreenTarget::new_with_antialiasing(
+            &context,
+            width,
+            height,
+            super::GpuAntialiasingMode::Multisample,
+        )
+        .expect("create native open-stroke MSAA target");
+        let sample_count = target.antialiasing_sample_count();
+        target
+            .render_display_list(&list)
+            .expect("render open strokes through the selected GPU path");
+        let stats = target.last_display_list_stats();
+        if sample_count > 1 {
+            assert!(
+                stats.gpu_multisample_batches > 0,
+                "supported open stroke caps and joins must use native MSAA geometry"
+            );
+            assert_eq!(
+                stats.cpu_coverage_batches, 0,
+                "supported opaque open strokes must not fall back to CPU coverage"
+            );
+        } else {
+            assert_eq!(
+                stats.gpu_multisample_batches, 0,
+                "single-sample adapters cannot report native MSAA batches"
+            );
+            assert!(
+                stats.cpu_coverage_batches > 0,
+                "single-sample adapters must retain CPU coverage for open strokes"
+            );
+        }
+        let gpu_pixels = target
+            .read_pixels()
+            .expect("read native open-stroke output");
+
+        let mut cpu_target =
+            crate::Framebuffer::new(width, height, clear).expect("create CPU stroke reference");
+        crate::DisplayListRenderer::new().replay(&list, &mut cpu_target);
+        let cpu_pixels: Vec<u8> = cpu_target
+            .pixels()
+            .iter()
+            .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
+            .collect();
+
+        let mut partially_covered_pixels = 0_usize;
+        for (index, (gpu, cpu)) in gpu_pixels
+            .chunks_exact(4)
+            .zip(cpu_pixels.chunks_exact(4))
+            .enumerate()
+        {
+            assert_eq!(gpu[3], 255, "opaque stroke target alpha at pixel {index}");
+            let max_difference = (0..3)
+                .map(|channel| gpu[channel].abs_diff(cpu[channel]))
+                .max()
+                .unwrap_or(0);
+            assert!(
+                max_difference <= 96,
+                "open-stroke MSAA/CPU coverage diverged at pixel {index}: GPU={gpu:?}, CPU={cpu:?}"
+            );
+            if gpu[..3] != [clear.r, clear.g, clear.b]
+                && gpu[..3] != [231, 113, 47]
+            {
+                partially_covered_pixels += 1;
+            }
+        }
+        if sample_count > 1 {
+            assert!(
+                partially_covered_pixels > 0,
+                "native MSAA open strokes should retain antialiased edge pixels"
+            );
+        }
+    }
+
+    #[test]
     fn antialiased_open_stroke_coverage_matches_cpu_pixels() {
         let Some(context) = test_context() else {
             return;
