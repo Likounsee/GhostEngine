@@ -2,9 +2,12 @@
 
 ## Status
 
-**Ordered mixed-sample execution is implemented; the GPU backend workflow has passed on
-Linux, Windows and macOS. The full lint/test matrix must still pass on the latest
-follow-up commits. Physical-device coverage beyond hosted CI remains open.**
+**Ordered mixed-sample execution is implemented. On commit
+`85dd8180d9c7de43d344a2846389cd61dbae7fe3`, the GPU backend workflow passed on Linux,
+Windows and macOS, and the Rust 1.87 MSRV check passed. The full lint/test matrix was still
+running when this status was last checked. Physical-device coverage beyond hosted CI remains
+open. Native 2x MSAA remains disabled because cross-backend pixel-parity tests exposed
+incorrect resolved pixels on Windows and macOS.**
 
 Translation tags ordered batches as `HardEdge`, `CpuCoverage`, or `GpuMultisample`.
 Adjacent batches are coalesced only when both primitive type and coverage semantics match.
@@ -25,11 +28,11 @@ full-resolution allocation. The snapshot texture and bind group are rebuilt toge
 the target is resized. Target recreation after device loss constructs a fresh set of all
 resources.
 
-The implementation is not yet considered complete: representative physical GPUs must
-validate pixel output and fallback behavior. The GPU backend workflow passed on commit b2be539 on Linux, Windows and macOS. The
-follow-up commit 8198d7f fixed Clippy's single-element-loop findings; its complete lint/test
-and GPU workflow must pass before this implementation is considered validated. Do not
-treat successful compilation alone as proof of correct compositing.
+The implementation is not yet considered complete. The current GPU workflow validates
+the enabled 4x path on hosted Linux, Windows and macOS runners, but representative physical
+GPUs must still validate pixel output and fallback behavior. The full lint/test matrix must
+also pass for the current branch head. Do not treat successful compilation alone as proof
+of correct compositing.
 
 ## Rendering model
 
@@ -137,6 +140,12 @@ Adapter-backed tests currently cover:
 
 Still required before completion:
 
+- re-enable native 2x MSAA only after its seed/resolve behavior is independently isolated and
+  pixel-correct on every backend. Historical adapter-backed 2x runs failed on Windows and
+  macOS: a previously rendered hard-edge rectangle was lost after an MSAA resolve, and an
+  interleaved translucent-resource test observed a black GPU pixel where the CPU reference
+  contained nonzero premultiplied color. These failures are not evidence that 4x is broken;
+  production selection therefore remains 4x or 1x;
 - broader pixel-reference comparisons for translucent hard/AA/hard and overlapping
   native-MSAA runs, especially edge pixels where CPU supersampling and GPU MSAA differ;
 - physical device-loss scenarios such as driver resets, TDRs, GPU removal and recovery
