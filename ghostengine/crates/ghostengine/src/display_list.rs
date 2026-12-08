@@ -9845,6 +9845,62 @@ mod tests {
 
     #[cfg(feature = "gpu-wgpu")]
     #[test]
+    fn gpu_translucent_polyline_preflight_rolls_back_prior_subpaths_on_fallback() {
+        let geometry = FlattenedPath {
+            subpaths: vec![
+                crate::path::FlattenedSubpath {
+                    points: vec![
+                        crate::Vector::new(4.0, 4.0),
+                        crate::Vector::new(20.0, 4.0),
+                        crate::Vector::new(20.0, 20.0),
+                    ],
+                    closed: false,
+                },
+                crate::path::FlattenedSubpath {
+                    points: vec![
+                        crate::Vector::new(4.0, 24.0),
+                        crate::Vector::new(f32::NAN, 24.0),
+                        crate::Vector::new(20.0, 24.0),
+                    ],
+                    closed: false,
+                },
+            ],
+        };
+        let sentinel = crate::gpu::GpuTriangle::new(
+            [
+                crate::Vector::new(1.0, 1.0),
+                crate::Vector::new(2.0, 1.0),
+                crate::Vector::new(1.0, 2.0),
+            ],
+            crate::gpu::GpuColor::from(Color::WHITE),
+        );
+        let mut triangles = vec![sentinel];
+        let mut scratch = crate::gpu_tessellation::TessellationScratch::default();
+
+        let handled = super::gpu_append_native_stroke_with_scratch(
+            &geometry,
+            StrokeStyle::new(4.0).with_join(crate::StrokeJoin::Round),
+            Color::rgba(190, 80, 40, 160),
+            false,
+            Rect::new(0, 0, 32, 32),
+            32,
+            32,
+            &mut triangles,
+            &mut scratch,
+        )
+        .unwrap();
+
+        assert!(!handled, "the invalid second subpath must request CPU fallback");
+        assert_eq!(
+            triangles.len(),
+            1,
+            "provisional triangles from the first subpath must be rolled back"
+        );
+        assert_eq!(triangles[0].points, sentinel.points);
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
     fn gpu_translucent_polyline_is_tessellated_once_per_native_stroke() {
         let mut path = Path::new();
         path.move_to(crate::Vector::new(8.0, 8.0))
