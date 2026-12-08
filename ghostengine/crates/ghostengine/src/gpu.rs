@@ -10614,7 +10614,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         list.line_aa(
             crate::Point::new(1, 29),
             crate::Point::new(38, 15),
-            crate::Color::rgb(239, 239, 239),
+            crate::Color::rgba(239, 239, 239, 200),
         );
         list.fill_rect(
             crate::Rect::new(25, 18, 12, 9),
@@ -11945,6 +11945,97 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             &gpu_pixels,
             &cpu_pixels,
             "clipped hard-edge and antialiased line display-list parity",
+        );
+    }
+
+    #[test]
+    fn gpu_multisample_diagonal_opaque_aa_line_uses_native_gpu_batch() {
+        let Some(context) = test_context() else {
+            return;
+        };
+        let flags = context
+            ._adapter
+            .get_texture_format_features(wgpu::TextureFormat::Rgba8Unorm)
+            .flags;
+        if !flags.contains(
+            wgpu::TextureFormatFeatureFlags::MULTISAMPLE_X4
+                | wgpu::TextureFormatFeatureFlags::MULTISAMPLE_RESOLVE,
+        ) {
+            return;
+        }
+
+        let width = 64;
+        let height = 48;
+        let clear = crate::Color::rgb(9, 17, 25);
+        let line_color = crate::Color::rgb(230, 80, 40);
+        let mut list = crate::DisplayList::new();
+        list.clear_color(clear);
+        list.push_clip(crate::Rect::new(8, 4, 48, 40));
+        list.line_aa(
+            crate::Point::new(-20, 42),
+            crate::Point::new(80, 6),
+            line_color,
+        );
+        assert!(list.pop_clip());
+
+        let mut target = GpuOffscreenTarget::new_with_context_and_sample_count(
+            context,
+            width,
+            height,
+            GpuAntialiasingMode::Multisample,
+            4,
+        )
+        .expect("create 4x multisample line target");
+        target
+            .render_display_list(&list)
+            .expect("render native multisample antialiased line");
+        let stats = target.last_display_list_stats();
+        assert!(
+            stats.gpu_multisample_batches > 0,
+            "opaque diagonal AA line should use a native MSAA batch"
+        );
+        assert_eq!(
+            stats.cpu_coverage_batches, 0,
+            "eligible opaque diagonal AA line must not use CPU coverage"
+        );
+        let gpu_pixels = target.read_pixels().expect("read native MSAA line output");
+
+        let mut cpu_target =
+            crate::Framebuffer::new(width, height, clear).expect("create CPU Wu-line reference");
+        crate::DisplayListRenderer::new().replay(&list, &mut cpu_target);
+        let cpu_pixels: Vec<u8> = cpu_target
+            .pixels()
+            .iter()
+            .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
+            .collect();
+
+        let mut compared_pixels = 0_usize;
+        let mut partially_covered_pixels = 0_usize;
+        for (index, (gpu, cpu)) in gpu_pixels
+            .chunks_exact(4)
+            .zip(cpu_pixels.chunks_exact(4))
+            .enumerate()
+        {
+            assert_eq!(gpu[3], 255, "opaque target alpha at pixel {index}");
+            let max_difference = (0..3)
+                .map(|channel| gpu[channel].abs_diff(cpu[channel]))
+                .max()
+                .unwrap_or(0);
+            assert!(
+                max_difference <= 96,
+                "MSAA/Wu line shape diverged at pixel {index}: GPU={gpu:?}, CPU={cpu:?}"
+            );
+            if gpu[..3] != [clear.r, clear.g, clear.b]
+                && gpu[..3] != [line_color.r, line_color.g, line_color.b]
+            {
+                partially_covered_pixels += 1;
+            }
+            compared_pixels += 1;
+        }
+        assert_eq!(compared_pixels, (width * height) as usize);
+        assert!(
+            partially_covered_pixels > 0,
+            "native MSAA line should produce partially covered edge pixels"
         );
     }
 }

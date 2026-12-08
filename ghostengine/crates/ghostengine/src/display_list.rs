@@ -2199,22 +2199,37 @@ impl DisplayList {
                     antialias,
                     clip,
                 } => {
-                    if *antialias {
-                        coverage = crate::gpu::GpuBatchCoverage::CpuCoverage;
-                    }
                     let Some(effective_clip) = clip.intersection(target_bounds) else {
                         continue;
                     };
-                    gpu_append_line_pixels(
-                        *start,
-                        *end,
-                        *color,
-                        *antialias,
-                        effective_clip,
-                        width,
-                        height,
-                        rectangles,
-                    )?;
+                    let native_multisample = *antialias
+                        && gpu_multisampling
+                        && gpu_append_native_antialiased_line(
+                            *start,
+                            *end,
+                            *color,
+                            effective_clip,
+                            width,
+                            height,
+                            triangles,
+                        )?;
+                    if native_multisample {
+                        coverage = crate::gpu::GpuBatchCoverage::GpuMultisample;
+                    } else {
+                        if *antialias {
+                            coverage = crate::gpu::GpuBatchCoverage::CpuCoverage;
+                        }
+                        gpu_append_line_pixels(
+                            *start,
+                            *end,
+                            *color,
+                            *antialias,
+                            effective_clip,
+                            width,
+                            height,
+                            rectangles,
+                        )?;
+                    }
                 }
                 Command::FillRects {
                     rectangles: batch,
@@ -4954,6 +4969,69 @@ fn gpu_append_line_pixel(
         crate::gpu::GpuColor::from(Color::rgba(color.r, color.g, color.b, alpha)),
     ));
     Ok(())
+}
+
+#[cfg(feature = "gpu-wgpu")]
+fn gpu_append_native_antialiased_line(
+    start: Point,
+    end: Point,
+    color: Color,
+    clip: Rect,
+    width: u32,
+    height: u32,
+    output: &mut Vec<crate::gpu::GpuTriangle>,
+) -> Result<bool, crate::gpu::GpuRenderError> {
+    // The CPU Wu rasterizer gives axis-aligned lines full pixel coverage. Keep
+    // those on the exact rectangle path; MSAA geometry is useful for diagonals.
+    // Restrict this approximation to opaque colors so sample-level blending
+    // cannot change the ordering semantics of translucent line commands.
+    if color.a != u8::MAX || start.x == end.x || start.y == end.y {
+        return Ok(false);
+    }
+    // f32 cannot represent half-pixel centers accurately for very large
+    // coordinates. Such lines retain the integer CPU-coverage implementation.
+    const MAX_HALF_PIXEL_COORDINATE: i64 = 4_194_304;
+    if [
+        i64::from(start.x),
+        i64::from(start.y),
+        i64::from(end.x),
+        i64::from(end.y),
+    ]
+    .into_iter()
+    .any(|coordinate| coordinate.abs() > MAX_HALF_PIXEL_COORDINATE)
+    {
+        return Ok(false);
+    }
+
+    let target_bounds = Rect::new(0, 0, width, height);
+    let Some(effective_clip) = clip.intersection(target_bounds) else {
+        return Ok(true);
+    };
+    let points = [
+        crate::Vector::new(start.x as f32 + 0.5, start.y as f32 + 0.5),
+        crate::Vector::new(end.x as f32 + 0.5, end.y as f32 + 0.5),
+    ];
+    let Some([a, b, c, d]) = gpu_native_collinear_stroke_quad(&points, 0.5, StrokeCap::Square)
+    else {
+        return Ok(false);
+    };
+    let mesh = [[a, b, c], [c, b, d]];
+    let gpu_color = crate::gpu::GpuColor::from(color);
+    if effective_clip == target_bounds {
+        output
+            .try_reserve(2)
+            .map_err(|_| crate::gpu::GpuRenderError::AllocationFailed {
+                requested_bytes: output
+                    .len()
+                    .saturating_add(2)
+                    .saturating_mul(core::mem::size_of::<crate::gpu::GpuTriangle>()),
+            })?;
+        output.push(crate::gpu::GpuTriangle::new(mesh[0], gpu_color));
+        output.push(crate::gpu::GpuTriangle::new(mesh[1], gpu_color));
+    } else {
+        gpu_append_clipped_mesh_triangles(&mesh, effective_clip, gpu_color, output)?;
+    }
+    Ok(true)
 }
 
 #[cfg(feature = "gpu-wgpu")]
@@ -10345,6 +10423,86 @@ mod tests {
                 ..
             }
         )));
+        assert!(batches.iter().any(|batch| matches!(
+            batch,
+            crate::gpu::GpuDisplayListBatch::Rectangles {
+                coverage: crate::gpu::GpuBatchCoverage::CpuCoverage,
+                ..
+            }
+        )));
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
+    fn gpu_mixed_translation_routes_opaque_diagonal_aa_lines_through_msaa() {
+        let mut list = DisplayList::new();
+        list.line_aa(Point::new(1, 6), Point::new(6, 1), Color::rgb(230, 80, 40));
+
+        let mut rectangles = Vec::new();
+        let mut triangles = Vec::new();
+        let mut textures = Vec::new();
+        let mut gradients = Vec::new();
+        let mut batches = Vec::new();
+        list.gpu_mixed_batches_into(
+            8,
+            8,
+            true,
+            &mut rectangles,
+            &mut triangles,
+            &mut textures,
+            &mut gradients,
+            &mut batches,
+            &mut crate::gpu_tessellation::TessellationScratch::default(),
+            &mut super::GpuAntialiasScratch::default(),
+            &mut None,
+            &mut None,
+            &mut None,
+            &mut super::TextureDrawScratch::default(),
+            &mut super::StrokeScratch::default(),
+        )
+        .unwrap();
+
+        assert!(rectangles.is_empty());
+        assert_eq!(triangles.len(), 2);
+        assert_eq!(
+            batches,
+            [crate::gpu::GpuDisplayListBatch::Triangles {
+                start: 0,
+                count: 2,
+                coverage: crate::gpu::GpuBatchCoverage::GpuMultisample,
+            }]
+        );
+
+        let mut translucent = DisplayList::new();
+        translucent.line_aa(
+            Point::new(1, 6),
+            Point::new(6, 1),
+            Color::rgba(230, 80, 40, 180),
+        );
+        rectangles.clear();
+        triangles.clear();
+        batches.clear();
+        translucent
+            .gpu_mixed_batches_into(
+                8,
+                8,
+                true,
+                &mut rectangles,
+                &mut triangles,
+                &mut textures,
+                &mut gradients,
+                &mut batches,
+                &mut crate::gpu_tessellation::TessellationScratch::default(),
+                &mut super::GpuAntialiasScratch::default(),
+                &mut None,
+                &mut None,
+                &mut None,
+                &mut super::TextureDrawScratch::default(),
+                &mut super::StrokeScratch::default(),
+            )
+            .unwrap();
+        assert!(triangles.is_empty());
+        assert!(!rectangles.is_empty());
         assert!(batches.iter().any(|batch| matches!(
             batch,
             crate::gpu::GpuDisplayListBatch::Rectangles {

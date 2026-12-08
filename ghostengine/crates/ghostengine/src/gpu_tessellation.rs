@@ -100,15 +100,10 @@ fn try_reserve<T>(
         })
 }
 
-fn append_triangle(
-    output: &mut Vec<[Vector; 3]>,
-    a: (f64, f64),
-    b: (f64, f64),
-    c: (f64, f64),
-) -> Result<(), TessellationAllocationError> {
+fn append_triangle(output: &mut Vec<[Vector; 3]>, a: (f64, f64), b: (f64, f64), c: (f64, f64)) {
     let area = (b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0);
     if area == 0.0 || !area.is_finite() {
-        return Ok(());
+        return;
     }
     let points = [
         Vector::new(a.0 as f32, a.1 as f32),
@@ -119,10 +114,9 @@ fn append_triangle(
         .iter()
         .all(|point| point.x.is_finite() && point.y.is_finite())
     {
-        try_reserve(output, 1)?;
+        // The caller reserves space for both triangles of the trapezoid.
         output.push(points);
     }
-    Ok(())
 }
 
 /// Reusable storage for path tessellation. Keeping these buffers alive between
@@ -309,8 +303,9 @@ impl TessellationScratch {
                 let rt = (right.x_at(top), top);
                 let rb = (right.x_at(bottom), bottom);
                 let lb = (left.x_at(bottom), bottom);
-                append_triangle(&mut self.mesh, lt, rt, rb)?;
-                append_triangle(&mut self.mesh, lt, rb, lb)?;
+                try_reserve(&mut self.mesh, 2)?;
+                append_triangle(&mut self.mesh, lt, rt, rb);
+                append_triangle(&mut self.mesh, lt, rb, lb);
             }
         }
         Ok(&self.mesh)
@@ -385,6 +380,12 @@ mod tests {
 
         assert_eq!(error.requested_bytes, usize::MAX);
         assert_eq!(scratch.allocated_bytes(), 0);
+
+        let path = geometry(&[(&[(0.0, 0.0), (8.0, 0.0), (8.0, 6.0), (0.0, 6.0)], true)]);
+        let mesh = scratch
+            .tessellate(&path, FillRule::EvenOdd)
+            .expect("scratch remains reusable after a failed reservation");
+        assert_eq!(mesh.len(), 2);
     }
 
     #[test]
