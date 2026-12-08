@@ -5057,18 +5057,36 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                     label: Some("GhostEngine 2D rectangle command encoder"),
                 });
+        let multisampled = self.sample_count > 1;
+        if multisampled {
+            self.encode_authoritative_clear(&mut encoder, clear_color);
+        }
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("GhostEngine 2D rectangle pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: self.multisample_view.as_ref().unwrap_or(&self.view),
-                    resolve_target: (self.sample_count > 1).then_some(&self.view),
+                    view: if multisampled {
+                        self.multisample_view
+                            .as_ref()
+                            .expect("MSAA rectangle pass requires a multisample attachment")
+                    } else {
+                        &self.view
+                    },
+                    resolve_target: if multisampled {
+                        self.multisample_resolve_view.as_ref()
+                    } else {
+                        None
+                    },
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color {
-                            r: f64::from(clear_color.red * clear_color.alpha),
-                            g: f64::from(clear_color.green * clear_color.alpha),
-                            b: f64::from(clear_color.blue * clear_color.alpha),
-                            a: f64::from(clear_color.alpha),
+                        load: wgpu::LoadOp::Clear(if multisampled {
+                            wgpu::Color::TRANSPARENT
+                        } else {
+                            wgpu::Color {
+                                r: f64::from(clear_color.red * clear_color.alpha),
+                                g: f64::from(clear_color.green * clear_color.alpha),
+                                b: f64::from(clear_color.blue * clear_color.alpha),
+                                a: f64::from(clear_color.alpha),
+                            }
                         }),
                         store: wgpu::StoreOp::Store,
                     },
@@ -5083,6 +5101,9 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                 pass.set_vertex_buffer(0, self.vertex_buffer.slice(..));
                 pass.draw(0..6, 0..instance_count);
             }
+        }
+        if multisampled {
+            self.encode_multisample_overlay_composite(&mut encoder);
         }
         self.context._queue.submit(Some(encoder.finish()));
         Ok(())
@@ -5324,6 +5345,99 @@ mod tests {
             &gpu_pixels,
             &cpu_pixels,
             "overlapping translucent rectangles",
+        );
+    }
+
+    #[test]
+    fn multisample_rectangles_match_cpu_framebuffer() {
+        let context = match pollster::block_on(GpuContext::request(GpuRequestOptions::default())) {
+            Ok(context) => context,
+            Err(GpuInitError::AdapterUnavailable(_)) => {
+                let fallback = GpuRequestOptions {
+                    force_fallback_adapter: true,
+                    ..GpuRequestOptions::default()
+                };
+                match pollster::block_on(GpuContext::request(fallback)) {
+                    Ok(context) => context,
+                    Err(GpuInitError::AdapterUnavailable(_)) => return,
+                    Err(error) => panic!("fallback GPU adapter could not initialize: {error}"),
+                }
+            }
+            Err(error) => panic!("GPU adapter could not initialize: {error}"),
+        };
+
+        use wgpu::TextureFormatFeatureFlags as Flags;
+        let flags = context
+            ._adapter
+            .get_texture_format_features(wgpu::TextureFormat::Rgba8Unorm)
+            .flags;
+        if !flags.contains(Flags::MULTISAMPLE_X4 | Flags::MULTISAMPLE_RESOLVE) {
+            return;
+        }
+
+        let width = 13;
+        let height = 9;
+        let clear = crate::Color::rgb(13, 27, 41);
+        let rectangles = [
+            (crate::Rect::new(1, 1, 9, 6), crate::Color::rgba(220, 35, 70, 128)),
+            (crate::Rect::new(4, 2, 8, 6), crate::Color::rgba(25, 180, 95, 160)),
+            (crate::Rect::new(6, 0, 4, 8), crate::Color::rgba(45, 80, 230, 72)),
+        ];
+        let gpu_rectangles: Vec<_> = rectangles
+            .iter()
+            .map(|(rect, color)| {
+                GpuRectInstance::new(
+                    GpuRect::new(
+                        rect.x as f32,
+                        rect.y as f32,
+                        rect.width as f32,
+                        rect.height as f32,
+                    ),
+                    GpuColor::from(*color),
+                )
+            })
+            .collect();
+
+        let mut gpu_target = super::GpuOffscreenTarget::new_with_context_and_sample_count(
+            context,
+            width,
+            height,
+            GpuAntialiasingMode::Multisample,
+            4,
+        )
+        .expect("create four-sample rectangle target");
+        gpu_target
+            .render_rects(&gpu_rectangles, GpuColor::from(clear))
+            .expect("render overlapping translucent four-sample rectangles");
+        let gpu_pixels = gpu_target
+            .read_pixels()
+            .expect("read four-sample rectangle pixels");
+
+        let mut cpu_target = crate::Framebuffer::new(width, height, clear)
+            .expect("create rectangle CPU reference");
+        for (rect, color) in rectangles {
+            let clipped = rect
+                .intersection(crate::Rect::new(0, 0, width, height))
+                .expect("fixture rectangle intersects target");
+            for y in clipped.y..clipped.y + clipped.height {
+                let row_start = y as usize * width as usize;
+                for x in clipped.x..clipped.x + clipped.width {
+                    let index = row_start + x as usize;
+                    let destination = cpu_target.pixels()[index];
+                    cpu_target.pixels_mut()[index] = color.blend_over(destination);
+                }
+            }
+        }
+        let cpu_pixels: Vec<u8> = cpu_target
+            .pixels()
+            .iter()
+            .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
+            .collect();
+
+        assert_premultiplied_rgba_matches_cpu(
+            &gpu_pixels,
+            &cpu_pixels,
+            "overlapping translucent four-sample rectangles",
         );
     }
 
