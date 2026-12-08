@@ -5876,8 +5876,7 @@ fn gpu_record_display_list_batch(
                     count: next_count,
                     coverage: next_coverage,
                 },
-            ) if *coverage == next_coverage && start.checked_add(*count) == Some(next_start) =>
-            {
+            ) if *coverage == next_coverage && start.checked_add(*count) == Some(next_start) => {
                 *count = count.checked_add(next_count).ok_or(
                     crate::gpu::GpuRenderError::AllocationFailed {
                         requested_bytes: usize::MAX,
@@ -5896,8 +5895,7 @@ fn gpu_record_display_list_batch(
                     count: next_count,
                     coverage: next_coverage,
                 },
-            ) if *coverage == next_coverage && start.checked_add(*count) == Some(next_start) =>
-            {
+            ) if *coverage == next_coverage && start.checked_add(*count) == Some(next_start) => {
                 *count = count.checked_add(next_count).ok_or(
                     crate::gpu::GpuRenderError::AllocationFailed {
                         requested_bytes: usize::MAX,
@@ -5916,8 +5914,7 @@ fn gpu_record_display_list_batch(
                     count: next_count,
                     coverage: next_coverage,
                 },
-            ) if *coverage == next_coverage && start.checked_add(*count) == Some(next_start) =>
-            {
+            ) if *coverage == next_coverage && start.checked_add(*count) == Some(next_start) => {
                 *count = count.checked_add(next_count).ok_or(
                     crate::gpu::GpuRenderError::AllocationFailed {
                         requested_bytes: usize::MAX,
@@ -5936,8 +5933,7 @@ fn gpu_record_display_list_batch(
                     count: next_count,
                     coverage: next_coverage,
                 },
-            ) if *coverage == next_coverage && start.checked_add(*count) == Some(next_start) =>
-            {
+            ) if *coverage == next_coverage && start.checked_add(*count) == Some(next_start) => {
                 *count = count.checked_add(next_count).ok_or(
                     crate::gpu::GpuRenderError::AllocationFailed {
                         requested_bytes: usize::MAX,
