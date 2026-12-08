@@ -666,8 +666,7 @@ pub struct GpuFrameStats {
     pub hard_edge_batches: u64,
     /// Number of ordered batches whose fractional coverage was generated on the CPU.
     pub cpu_coverage_batches: u64,
-    /// Number of ordered batches that require native multisample rasterization.
-    /// This reports translation intent; it does not imply per-command MSAA execution.
+    /// Number of ordered batches encoded through native multisample rasterization.
     pub gpu_multisample_batches: u64,
     /// Number of draw calls encoded across all ordered batches.
     pub draw_calls: u64,
