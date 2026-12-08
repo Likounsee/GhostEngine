@@ -10413,7 +10413,10 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         assert_eq!(target.cached_texture_bytes(), cache_bytes);
 
         let invalid = target.resize(u32::MAX, 17);
-        assert!(invalid.is_err(), "unrepresentable target width must be rejected");
+        assert!(
+            invalid.is_err(),
+            "unrepresentable target width must be rejected"
+        );
         assert_eq!(
             target.size(),
             (23, 17),
@@ -10431,7 +10434,9 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
                 Some(GpuColor::from(crate::Color::TRANSPARENT)),
             )
             .expect("target remains renderable after rejected resize");
-        let pixels = target.read_pixels().expect("read target after rejected resize");
+        let pixels = target
+            .read_pixels()
+            .expect("read target after rejected resize");
         assert_eq!(pixels.len(), 23 * 17 * 4);
     }
 
