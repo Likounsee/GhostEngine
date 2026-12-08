@@ -9190,16 +9190,15 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
 
         // Exercise real device texture creation for the currently enabled
         // native sample count; 2x remains gated until cross-backend parity passes.
-        for (sample_count, feature) in [(4, Flags::MULTISAMPLE_X4)] {
-            if flags.contains(feature | resolve) {
-                let attachment =
-                    super::create_multisample_attachment(&context, 16, 12, sample_count);
-                assert!(
-                    attachment.is_some(),
-                    "adapter advertised {sample_count}x MSAA but attachment creation failed"
-                );
-                supported_counts.push(sample_count);
-            }
+        if flags.contains(Flags::MULTISAMPLE_X4 | resolve) {
+            let sample_count = 4;
+            let attachment =
+                super::create_multisample_attachment(&context, 16, 12, sample_count);
+            assert!(
+                attachment.is_some(),
+                "adapter advertised {sample_count}x MSAA but attachment creation failed"
+            );
+            supported_counts.push(sample_count);
         }
 
         let expected_count = supported_counts.first().copied().unwrap_or(1);
@@ -9249,10 +9248,8 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             .get_texture_format_features(wgpu::TextureFormat::Rgba8Unorm)
             .flags;
         let mut sample_counts = vec![1];
-        for (sample_count, feature) in [(4, Flags::MULTISAMPLE_X4)] {
-            if flags.contains(feature | Flags::MULTISAMPLE_RESOLVE) {
-                sample_counts.push(sample_count);
-            }
+        if flags.contains(Flags::MULTISAMPLE_X4 | Flags::MULTISAMPLE_RESOLVE) {
+            sample_counts.push(4);
         }
 
         for sample_count in sample_counts {
