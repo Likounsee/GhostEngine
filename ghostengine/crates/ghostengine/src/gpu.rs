@@ -3549,6 +3549,11 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             #[cfg(test)]
             if self.submit_between_coverage_runs {
                 self.context._queue.submit(Some(encoder.finish()));
+                // Make each test-only submission boundary a completed GPU
+                // dependency, not merely an ordered queue submission. This
+                // distinguishes cross-command-buffer visibility from work
+                // that is still pending when the next coverage run is encoded.
+                let _ = self.context._device.poll(wgpu::Maintain::Wait);
                 encoder = self.context._device.create_command_encoder(
                     &wgpu::CommandEncoderDescriptor {
                         label: Some("GhostEngine test coverage-run submission boundary"),
