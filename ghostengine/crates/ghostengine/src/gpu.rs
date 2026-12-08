@@ -2449,21 +2449,25 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                 });
         let multisample_composite_bind_group =
             multisample_resolve_view.as_ref().map(|resolve_view| {
-                context._device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("GhostEngine MSAA overlay composite bind group"),
-                    layout: &multisample_composite_bind_group_layout,
-                    entries: &[wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::TextureView(resolve_view),
-                    }],
-                })
+                context
+                    ._device
+                    .create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: Some("GhostEngine MSAA overlay composite bind group"),
+                        layout: &multisample_composite_bind_group_layout,
+                        entries: &[wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: wgpu::BindingResource::TextureView(resolve_view),
+                        }],
+                    })
             });
         let multisample_composite_pipeline_layout =
-            context._device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("GhostEngine MSAA overlay composite pipeline layout"),
-                bind_group_layouts: &[&multisample_composite_bind_group_layout],
-                push_constant_ranges: &[],
-            });
+            context
+                ._device
+                .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                    label: Some("GhostEngine MSAA overlay composite pipeline layout"),
+                    bind_group_layouts: &[&multisample_composite_bind_group_layout],
+                    push_constant_ranges: &[],
+                });
         let premultiplied_overlay_blend = wgpu::BlendState {
             color: wgpu::BlendComponent {
                 src_factor: wgpu::BlendFactor::One,
