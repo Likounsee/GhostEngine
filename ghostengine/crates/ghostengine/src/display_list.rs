@@ -3901,6 +3901,9 @@ fn gpu_with_native_translucent_polyline_mesh<R>(
         if outline.first() == outline.last() {
             outline.pop();
         }
+        if !gpu_stroke_outline_is_simple(outline) {
+            return None;
+        }
 
         let subpath = &mut geometry.subpaths[0];
         subpath.points.clear();
@@ -4062,6 +4065,39 @@ fn gpu_append_translucent_stroke_side(
         ),
     )?;
     Some(())
+}
+
+/// Rejects stroke outlines whose non-adjacent edges cross or touch.
+///
+/// A centerline can be simple while its offset contour folds over itself when
+/// the stroke is wider than a tight bend. Feeding such a contour to the
+/// non-zero tessellator can fill the wrong winding regions, so keep those
+/// cases on the CPU coverage path.
+#[cfg(feature = "gpu-wgpu")]
+fn gpu_stroke_outline_is_simple(outline: &[crate::Vector]) -> bool {
+    if outline.len() < 3 {
+        return false;
+    }
+    let edge_count = outline.len();
+    for first in 0..edge_count {
+        let first_next = (first + 1) % edge_count;
+        for second in first + 2..edge_count {
+            let second_next = (second + 1) % edge_count;
+            // The first and last edges are adjacent through the closed seam.
+            if first == 0 && second_next == 0 {
+                continue;
+            }
+            if gpu_stroke_segments_intersect(
+                outline[first],
+                outline[first_next],
+                outline[second],
+                outline[second_next],
+            ) {
+                return false;
+            }
+        }
+    }
+    true
 }
 
 #[cfg(feature = "gpu-wgpu")]
@@ -9679,6 +9715,35 @@ mod tests {
             crate::Vector::new(f32::MAX, 0.0),
             f32::MAX * 0.5,
         ));
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
+    fn gpu_stroke_outline_validation_rejects_crossings_and_non_adjacent_touches() {
+        let crossing = [
+            crate::Vector::new(0.0, 0.0),
+            crate::Vector::new(4.0, 4.0),
+            crate::Vector::new(0.0, 4.0),
+            crate::Vector::new(4.0, 0.0),
+        ];
+        assert!(!super::gpu_stroke_outline_is_simple(&crossing));
+
+        let touching = [
+            crate::Vector::new(0.0, 0.0),
+            crate::Vector::new(4.0, 0.0),
+            crate::Vector::new(4.0, 4.0),
+            crate::Vector::new(2.0, 0.0),
+            crate::Vector::new(0.0, 4.0),
+        ];
+        assert!(!super::gpu_stroke_outline_is_simple(&touching));
+
+        let simple = [
+            crate::Vector::new(0.0, 0.0),
+            crate::Vector::new(4.0, 0.0),
+            crate::Vector::new(4.0, 4.0),
+            crate::Vector::new(0.0, 4.0),
+        ];
+        assert!(super::gpu_stroke_outline_is_simple(&simple));
     }
 
     #[cfg(feature = "gpu-wgpu")]
