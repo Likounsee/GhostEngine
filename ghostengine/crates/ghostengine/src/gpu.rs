@@ -123,6 +123,14 @@ fn gpu_device_loss_reason(status: &GpuDeviceStatus) -> Option<String> {
     })
 }
 
+fn take_uncaptured_error(status: &Mutex<GpuDeviceStatus>) -> Option<String> {
+    status
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .last_uncaptured_error
+        .take()
+}
+
 /// Initialized WGPU context owned by GhostEngine.
 ///
 /// The context establishes communication with an adapter and owns its device
@@ -258,11 +266,7 @@ impl GpuContext {
     /// Reading this value clears it, allowing applications to report each
     /// asynchronous backend error once without losing device-loss information.
     pub fn take_uncaptured_error(&self) -> Option<String> {
-        self.device_status
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .last_uncaptured_error
-            .take()
+        take_uncaptured_error(&self.device_status)
     }
 
     /// Returns whether WGPU has reported device loss.
@@ -8802,7 +8806,8 @@ mod compute_pipeline_tests {
     use std::task::{Context, Poll, Wake, Waker};
 
     use super::{
-        gpu_device_loss_reason, GpuAntialiasingMode, GpuComputeBuffer, GpuComputeError,
+        gpu_device_loss_reason, take_uncaptured_error, GpuAntialiasingMode, GpuComputeBuffer,
+        GpuComputeError,
         GpuComputePipeline, GpuContext, GpuDeviceStatus, GpuInitError, GpuOffscreenTarget,
         GpuRenderError, GpuRequestOptions, GpuStorageAccess,
     };
@@ -9187,6 +9192,20 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             .as_deref(),
             Some("the GPU device was lost")
         );
+
+        let status = Mutex::new(snapshot);
+        assert_eq!(
+            take_uncaptured_error(&status).as_deref(),
+            Some("validation: invalid bind group")
+        );
+        assert_eq!(take_uncaptured_error(&status), None);
+        let remaining = status.lock().expect("lock status after taking error");
+        assert!(remaining.is_lost);
+        assert_eq!(
+            remaining.loss_reason.as_deref(),
+            Some("Unknown: simulated driver reset")
+        );
+        assert_eq!(remaining.last_uncaptured_error, None);
     }
 
     #[test]
