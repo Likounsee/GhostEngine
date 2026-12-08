@@ -11860,7 +11860,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     }
 
     #[test]
-    fn translucent_single_segment_strokes_use_native_msaa() {
+    fn translucent_collinear_strokes_use_native_msaa() {
         let Some(context) = test_context() else {
             return;
         };
@@ -11881,6 +11881,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             let y = 8.0 + index as f32 * 15.0;
             let mut path = crate::Path::new();
             path.move_to(crate::Vector::new(16.0, y))
+                .line_to(crate::Vector::new(34.0, y))
                 .line_to(crate::Vector::new(54.0, y));
             list.stroke_path(
                 path,
