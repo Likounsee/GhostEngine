@@ -11316,7 +11316,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             return;
         };
 
-        let width = 90;
+        let width = 120;
         let height = 32;
         let clear = crate::Color::rgb(7, 11, 17);
         let mut list = crate::DisplayList::new();
@@ -11344,8 +11344,16 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             .line_to(crate::Vector::new(72.0, 27.0))
             .close();
 
-        list.push_clip(crate::Rect::new(1, 1, 87, 30));
-        list.push_clip(crate::Rect::new(3, 3, 83, 25));
+        let mut self_intersecting = crate::Path::new();
+        self_intersecting
+            .move_to(crate::Vector::new(94.0, 3.0))
+            .line_to(crate::Vector::new(116.0, 27.0))
+            .line_to(crate::Vector::new(94.0, 27.0))
+            .line_to(crate::Vector::new(116.0, 3.0))
+            .close();
+
+        list.push_clip(crate::Rect::new(1, 1, 118, 30));
+        list.push_clip(crate::Rect::new(3, 3, 114, 25));
         list.fill_path(
             even_odd,
             crate::Transform2D::IDENTITY,
@@ -11374,6 +11382,13 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             0.1,
         )
         .expect("record concave path");
+        list.fill_path(
+            self_intersecting,
+            crate::Transform2D::IDENTITY,
+            crate::Color::rgb(193, 71, 211),
+            0.1,
+        )
+        .expect("record self-intersecting even-odd path");
         assert!(list.pop_clip());
         assert!(list.pop_clip());
 
@@ -11831,5 +11846,4 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             "clipped hard-edge and antialiased line display-list parity",
         );
     }
-
 }
