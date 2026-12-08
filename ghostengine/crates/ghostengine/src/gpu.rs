@@ -926,10 +926,10 @@ fn gpu_batch_coverage(batch: &GpuDisplayListBatch) -> GpuBatchCoverage {
 
 /// Splits the ordered batch stream into maximal contiguous coverage runs.
 ///
-/// Primitive types remain interleaved inside each run, so a future encoder can
-/// open one render pass per coverage strategy without sorting or changing
-/// source-over compositing order. This is metadata only; the current encoder
-/// still submits the complete stream through its target-wide attachment.
+/// Primitive types remain interleaved inside each run, so the GPU encoder
+/// can select the matching sample-count pipeline and attachment without
+/// sorting commands or changing source-over compositing order. Native-MSAA
+/// runs resolve to a transparent overlay and composite before the next run.
 fn display_list_coverage_runs(
     batches: &[GpuDisplayListBatch],
 ) -> impl Iterator<Item = (GpuBatchCoverage, &[GpuDisplayListBatch])> {
