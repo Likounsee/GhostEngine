@@ -11576,7 +11576,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
             .collect();
 
-        assert_premultiplied_rgba_matches_cpu(
+        super::tests::assert_premultiplied_rgba_matches_cpu(
             &gpu_pixels,
             &cpu_pixels,
             "overlapping translucent bent stroke fallback parity",
@@ -11926,7 +11926,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
             .collect();
 
-        assert_premultiplied_rgba_matches_cpu(
+        super::tests::assert_premultiplied_rgba_matches_cpu(
             &gpu_pixels,
             &cpu_pixels,
             "clipped hard-edge and antialiased line display-list parity",
