@@ -4513,7 +4513,10 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("GhostEngine 2D multisample triangle overlay pass"),
                     color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: self.multisample_view.as_ref().expect("MSAA target requires a multisample attachment"),
+                        view: self
+                            .multisample_view
+                            .as_ref()
+                            .expect("MSAA target requires a multisample attachment"),
                         resolve_target: self.multisample_resolve_view.as_ref(),
                         ops: wgpu::Operations {
                             load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
