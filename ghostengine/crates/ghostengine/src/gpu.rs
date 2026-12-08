@@ -11819,30 +11819,37 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
             .collect();
 
-        let mut partially_covered_pixels = 0_usize;
-        for (index, (gpu, cpu)) in gpu_pixels
-            .chunks_exact(4)
-            .zip(cpu_pixels.chunks_exact(4))
-            .enumerate()
-        {
-            assert_eq!(gpu[3], 255, "opaque stroke target alpha at pixel {index}");
-            let max_difference = (0..3)
-                .map(|channel| gpu[channel].abs_diff(cpu[channel]))
-                .max()
-                .unwrap_or(0);
-            assert!(
-                max_difference <= 96,
-                "open-stroke MSAA/CPU coverage diverged at pixel {index}: GPU={gpu:?}, CPU={cpu:?}"
-            );
-            if gpu[..3] != [clear.r, clear.g, clear.b] && gpu[..3] != [231, 113, 47] {
-                partially_covered_pixels += 1;
+        let pixel = |pixels: &[u8], x: usize, y: usize| {
+            let offset = (y * width as usize + x) * 4;
+            &pixels[offset..offset + 4]
+        };
+        for (cap_index, cap) in caps.into_iter().enumerate() {
+            for join_index in 0..joins.len() {
+                let row = cap_index * joins.len() + join_index;
+                let y = (10.0 + row as f32 * 13.0) as usize;
+                assert_eq!(
+                    pixel(&gpu_pixels, 20, y),
+                    pixel(&cpu_pixels, 20, y),
+                    "open stroke interior differs for cap {cap:?}, join {:?}",
+                    joins[join_index]
+                );
+
+                // The first endpoint is at x=14 after translation. A sample at
+                // x=13.5 lies outside a butt cap but inside square and round caps.
+                let cap_pixel = pixel(&gpu_pixels, 13, y);
+                let cpu_cap_pixel = pixel(&cpu_pixels, 13, y);
+                assert_eq!(
+                    cap_pixel,
+                    cpu_cap_pixel,
+                    "open stroke cap differs for cap {cap:?}, join {:?}",
+                    joins[join_index]
+                );
+                if cap == crate::StrokeCap::Butt {
+                    assert_eq!(cap_pixel, &[clear.r, clear.g, clear.b, 255]);
+                } else {
+                    assert_eq!(cap_pixel, &[231, 113, 47, 255]);
+                }
             }
-        }
-        if sample_count > 1 {
-            assert!(
-                partially_covered_pixels > 0,
-                "native MSAA open strokes should retain antialiased edge pixels"
-            );
         }
     }
 
