@@ -937,7 +937,11 @@ fn display_list_coverage_runs(
     batches: &[GpuDisplayListBatch],
 ) -> impl Iterator<Item = (GpuBatchCoverage, &[GpuDisplayListBatch])> {
     batches
-        .chunk_by(|left, right| gpu_batch_coverage(left) == gpu_batch_coverage(right))
+        .chunk_by(|left, right| {
+            let coverage = gpu_batch_coverage(left);
+            coverage == gpu_batch_coverage(right)
+                && coverage != GpuBatchCoverage::CpuCoverage
+        })
         .map(|run| (gpu_batch_coverage(&run[0]), run))
 }
 
@@ -11821,6 +11825,11 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
                 count: 1,
                 coverage: GpuBatchCoverage::CpuCoverage,
             },
+            GpuDisplayListBatch::Rectangles {
+                start: 1,
+                count: 1,
+                coverage: GpuBatchCoverage::CpuCoverage,
+            },
             GpuDisplayListBatch::Gradients {
                 start: 0,
                 count: 1,
@@ -11829,15 +11838,17 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         ];
 
         let runs: Vec<_> = display_list_coverage_runs(&batches).collect();
-        assert_eq!(runs.len(), 4);
+        assert_eq!(runs.len(), 5);
         assert_eq!(runs[0].0, GpuBatchCoverage::HardEdge);
         assert_eq!(runs[0].1, &batches[..2]);
         assert_eq!(runs[1].0, GpuBatchCoverage::GpuMultisample);
         assert_eq!(runs[1].1, &batches[2..3]);
         assert_eq!(runs[2].0, GpuBatchCoverage::CpuCoverage);
         assert_eq!(runs[2].1, &batches[3..4]);
-        assert_eq!(runs[3].0, GpuBatchCoverage::HardEdge);
-        assert_eq!(runs[3].1, &batches[4..]);
+        assert_eq!(runs[3].0, GpuBatchCoverage::CpuCoverage);
+        assert_eq!(runs[3].1, &batches[4..5]);
+        assert_eq!(runs[4].0, GpuBatchCoverage::HardEdge);
+        assert_eq!(runs[4].1, &batches[5..]);
     }
 
     #[test]
