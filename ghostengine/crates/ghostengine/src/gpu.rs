@@ -9709,16 +9709,23 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             let offset = (y * 53 + x) * 4;
             &pixels[offset..offset + 4]
         }
-        super::tests::assert_premultiplied_rgba_matches_cpu(
-            pixel_at(&resized_gpu_pixels, 24, 15),
-            pixel_at(&resized_cpu_pixels, 24, 15),
-            "resized MSAA path interior pixel",
-        );
-        super::tests::assert_premultiplied_rgba_matches_cpu(
-            pixel_at(&resized_gpu_pixels, 50, 35),
-            pixel_at(&resized_cpu_pixels, 50, 35),
-            "resized MSAA path untouched pixel",
-        );
+        // Sample multiple points well inside the triangle and well outside
+        // it. This catches stale dimensions, partial seed coverage and resolve
+        // corruption without comparing backend-dependent edge coverage.
+        for (x, y) in [(15, 12), (24, 15), (35, 15), (24, 25)] {
+            super::tests::assert_premultiplied_rgba_matches_cpu(
+                pixel_at(&resized_gpu_pixels, x, y),
+                pixel_at(&resized_cpu_pixels, x, y),
+                &format!("resized MSAA path interior pixel ({x}, {y})"),
+            );
+        }
+        for (x, y) in [(50, 35), (50, 5), (2, 34), (2, 2)] {
+            super::tests::assert_premultiplied_rgba_matches_cpu(
+                pixel_at(&resized_gpu_pixels, x, y),
+                pixel_at(&resized_cpu_pixels, x, y),
+                &format!("resized MSAA path untouched pixel ({x}, {y})"),
+            );
+        }
     }
 
     #[test]
