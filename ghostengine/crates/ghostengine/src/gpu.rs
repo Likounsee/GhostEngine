@@ -9706,10 +9706,10 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             .iter()
             .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
             .collect();
-        let pixel_at = |pixels: &[u8], x: usize, y: usize| {
+        fn pixel_at(pixels: &[u8], x: usize, y: usize) -> &[u8] {
             let offset = (y * 53 + x) * 4;
             &pixels[offset..offset + 4]
-        };
+        }
         super::tests::assert_premultiplied_rgba_matches_cpu(
             pixel_at(&resized_gpu_pixels, 24, 15),
             pixel_at(&resized_cpu_pixels, 24, 15),
