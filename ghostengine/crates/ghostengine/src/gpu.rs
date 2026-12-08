@@ -10376,6 +10376,66 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     }
 
     #[test]
+    fn offscreen_resize_preserves_resources_and_rejects_invalid_dimensions_atomically() {
+        let Some(context) = test_context() else {
+            return;
+        };
+        let texture = Arc::new(
+            crate::Texture::new(
+                2,
+                2,
+                vec![
+                    crate::Color::rgb(231, 17, 29),
+                    crate::Color::rgb(19, 223, 41),
+                    crate::Color::rgb(37, 53, 239),
+                    crate::Color::rgb(211, 197, 23),
+                ],
+            )
+            .expect("create texture retained across resize"),
+        );
+        let mut target = GpuOffscreenTarget::new_with_antialiasing(
+            &context,
+            16,
+            12,
+            GpuAntialiasingMode::Multisample,
+        )
+        .expect("create multisample target");
+        target
+            .ensure_texture_cached(Arc::clone(&texture))
+            .expect("cache texture before resize");
+        let sample_count = target.antialiasing_sample_count();
+        let cache_bytes = target.cached_texture_bytes();
+
+        target.resize(23, 17).expect("resize target");
+        assert_eq!(target.size(), (23, 17));
+        assert_eq!(target.antialiasing_sample_count(), sample_count);
+        assert_eq!(target.cached_texture_count(), 1);
+        assert_eq!(target.cached_texture_bytes(), cache_bytes);
+
+        let invalid = target.resize(u32::MAX, 17);
+        assert!(invalid.is_err(), "unrepresentable target width must be rejected");
+        assert_eq!(
+            target.size(),
+            (23, 17),
+            "failed resize must leave the previous target dimensions intact"
+        );
+        assert_eq!(target.antialiasing_sample_count(), sample_count);
+        assert_eq!(target.cached_texture_count(), 1);
+        assert_eq!(target.cached_texture_bytes(), cache_bytes);
+
+        target
+            .render_texture(
+                &texture,
+                GpuRect::new(3.0, 4.0, 2.0, 2.0),
+                crate::texture::TextureFilter::Nearest,
+                Some(GpuColor::from(crate::Color::TRANSPARENT)),
+            )
+            .expect("target remains renderable after rejected resize");
+        let pixels = target.read_pixels().expect("read target after rejected resize");
+        assert_eq!(pixels.len(), 23 * 17 * 4);
+    }
+
+    #[test]
     fn multisample_runs_preserve_hard_edges_across_ordered_runs_and_resize() {
         let Some(context) = test_context() else {
             return;

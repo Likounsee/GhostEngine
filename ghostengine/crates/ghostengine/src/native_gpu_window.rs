@@ -250,14 +250,10 @@ where
             return Ok(());
         }
 
-        let surface = self
-            .surface
-            .as_mut()
-            .ok_or_else(|| NativeWindowError::Backend("GPU surface is not initialized".into()))?;
-        surface
-            .resize(size.width, size.height)
-            .map_err(|error| NativeWindowError::Backend(error.to_string()))?;
-
+        // Resize the render target first. If allocation or validation fails,
+        // the currently configured presentation surface remains untouched.
+        // If surface configuration then fails, the next resize event can retry
+        // without leaving the swapchain ahead of the authoritative image.
         if size.width != 0 && size.height != 0 {
             let offscreen = self.offscreen.as_mut().ok_or_else(|| {
                 NativeWindowError::Backend("GPU render target is not initialized".into())
@@ -266,6 +262,14 @@ where
                 .resize(size.width, size.height)
                 .map_err(|error| NativeWindowError::Backend(error.to_string()))?;
         }
+
+        let surface = self
+            .surface
+            .as_mut()
+            .ok_or_else(|| NativeWindowError::Backend("GPU surface is not initialized".into()))?;
+        surface
+            .resize(size.width, size.height)
+            .map_err(|error| NativeWindowError::Backend(error.to_string()))?;
 
         self.drawable_size = next_size;
         self.pending_events.push(HostEvent::Resized {
