@@ -4054,6 +4054,22 @@ fn gpu_append_native_polyline_stroke(
     color: crate::gpu::GpuColor,
     output: &mut Vec<crate::gpu::GpuTriangle>,
 ) -> Result<(), crate::gpu::GpuRenderError> {
+    if color.alpha < 1.0 {
+        // The preflight count path builds the same deterministic outline and
+        // only routes here when it can be tessellated as one simple contour.
+        let mesh = gpu_native_translucent_polyline_mesh(points, radius, style)
+            .expect("validated translucent polyline mesh must remain constructible");
+        for triangle in mesh {
+            gpu_append_native_stroke_triangle(
+                triangle,
+                clip,
+                target_bounds,
+                color,
+                output,
+            )?;
+        }
+        return Ok(());
+    }
     let last_segment = points.len() - 2;
     let square_extension = if style.cap == StrokeCap::Square {
         radius

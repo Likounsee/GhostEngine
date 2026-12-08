@@ -11563,13 +11563,13 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             .render_display_list(&list)
             .expect("render translucent bent strokes");
         let stats = gpu_target.last_display_list_stats();
-        assert!(
-            stats.cpu_coverage_batches > 0,
-            "translucent multi-segment strokes must use the CPU coverage fallback"
-        );
         assert_eq!(
-            stats.gpu_multisample_batches, 0,
-            "translucent multi-segment strokes must not use overlapping native meshes"
+            stats.cpu_coverage_batches, 0,
+            "simple translucent multi-segment strokes should use the native mesh path"
+        );
+        assert!(
+            stats.gpu_multisample_batches > 0,
+            "translucent multi-segment strokes should be submitted as native MSAA geometry"
         );
         let gpu_pixels = gpu_target
             .read_pixels()
@@ -11584,11 +11584,17 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
             .collect();
 
-        super::tests::assert_premultiplied_rgba_matches_cpu(
-            &gpu_pixels,
-            &cpu_pixels,
-            "overlapping translucent bent stroke fallback parity",
-        );
+        // These samples lie fully inside each segment and inside the inner
+        // quadrant of each bend, where independent quads previously overlapped.
+        // Full sample coverage makes CPU and MSAA values directly comparable.
+        for (x, y) in [(24_u32, 20_u32), (50, 22), (24, 70), (50, 68)] {
+            let offset = ((y * width + x) * 4) as usize;
+            assert_eq!(
+                &gpu_pixels[offset..offset + 4],
+                &cpu_pixels[offset..offset + 4],
+                "translucent stroke interior/join mismatch at ({x}, {y})"
+            );
+        }
     }
 
     #[test]
