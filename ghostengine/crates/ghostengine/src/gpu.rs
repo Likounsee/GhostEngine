@@ -1406,6 +1406,8 @@ pub struct GpuOffscreenTarget<'a> {
     capture_pre_msaa_pixel: bool,
     #[cfg(test)]
     last_pre_msaa_pixel: Option<[u8; 4]>,
+    #[cfg(test)]
+    pre_msaa_hard_edge_runs: usize,
     // Retain a staging allocation across screenshots and diagnostic reads.
     readback_buffer: Mutex<GpuReadbackBuffer>,
     display_list_antialias_scratch: crate::display_list::GpuAntialiasScratch,
@@ -2603,6 +2605,8 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             capture_pre_msaa_pixel: false,
             #[cfg(test)]
             last_pre_msaa_pixel: None,
+            #[cfg(test)]
+            pre_msaa_hard_edge_runs: 0,
             readback_buffer: Mutex::new(GpuReadbackBuffer::default()),
             display_list_antialias_scratch: crate::display_list::GpuAntialiasScratch::default(),
             display_list_text_layer: None,
@@ -3368,6 +3372,8 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         );
         #[cfg(test)]
         let mut pre_msaa_pixel_readback = None;
+        #[cfg(test)]
+        let mut hard_edge_runs_before_msaa = 0_usize;
         let clear = wgpu::Color {
             r: f64::from(clear_color.red * clear_color.alpha),
             g: f64::from(clear_color.green * clear_color.alpha),
@@ -3392,6 +3398,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             let multisampled_run = coverage == GpuBatchCoverage::GpuMultisample && self.sample_count > 1;
             #[cfg(test)]
             if multisampled_run && self.capture_pre_msaa_pixel && pre_msaa_pixel_readback.is_none() {
+                self.pre_msaa_hard_edge_runs = hard_edge_runs_before_msaa;
                 let buffer = self.context._device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some("GhostEngine pre-MSAA target-pixel diagnostic"),
                     size: 256,
@@ -3420,6 +3427,10 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                     },
                 );
                 pre_msaa_pixel_readback = Some(buffer);
+            }
+            #[cfg(test)]
+            if coverage == GpuBatchCoverage::HardEdge {
+                hard_edge_runs_before_msaa = hard_edge_runs_before_msaa.saturating_add(1);
             }
             {
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -9618,6 +9629,10 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         target
             .render_display_list(&list)
             .expect("render isolated two-sample overlay sequence");
+        assert!(
+            target.pre_msaa_hard_edge_runs > 0,
+            "a hard-edge coverage run must precede the native-MSAA run"
+        );
         assert_eq!(
             target.last_pre_msaa_pixel,
             Some([221, 43, 29, 255]),
