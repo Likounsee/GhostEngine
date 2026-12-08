@@ -10429,9 +10429,9 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         target
             .render_texture(
                 &texture,
-                GpuRect::new(3.0, 4.0, 2.0, 2.0),
+                super::GpuRect::new(3.0, 4.0, 2.0, 2.0),
                 crate::texture::TextureFilter::Nearest,
-                Some(GpuColor::from(crate::Color::TRANSPARENT)),
+                Some(super::GpuColor::from(crate::Color::TRANSPARENT)),
             )
             .expect("target remains renderable after rejected resize");
         let pixels = target
