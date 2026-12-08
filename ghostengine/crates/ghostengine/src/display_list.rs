@@ -4148,7 +4148,9 @@ fn gpu_append_native_translucent_polyline_stroke(
 ) -> Result<bool, crate::gpu::GpuRenderError> {
     let Some(result) =
         gpu_with_native_translucent_polyline_mesh(points, radius, style, scratch, |mesh| {
-            let maximum_output = mesh.len().checked_mul(if clip == target_bounds { 1 } else { 5 })
+            let maximum_output = mesh
+                .len()
+                .checked_mul(if clip == target_bounds { 1 } else { 5 })
                 .ok_or(crate::gpu::GpuRenderError::AllocationFailed {
                     requested_bytes: usize::MAX,
                 })?;
@@ -4161,13 +4163,7 @@ fn gpu_append_native_translucent_polyline_stroke(
                 }
             })?;
             for triangle in mesh.iter().copied() {
-                gpu_append_native_stroke_triangle(
-                    triangle,
-                    clip,
-                    target_bounds,
-                    color,
-                    output,
-                )?;
+                gpu_append_native_stroke_triangle(triangle, clip, target_bounds, color, output)?;
             }
             Ok(())
         })
@@ -4189,7 +4185,10 @@ fn gpu_append_native_polyline_stroke(
     color: crate::gpu::GpuColor,
     output: &mut Vec<crate::gpu::GpuTriangle>,
 ) -> Result<(), crate::gpu::GpuRenderError> {
-    debug_assert_eq!(color.alpha, 1.0, "translucent strokes are emitted during preflight");
+    debug_assert_eq!(
+        color.alpha, 1.0,
+        "translucent strokes are emitted during preflight"
+    );
     let last_segment = points.len() - 2;
     let square_extension = if style.cap == StrokeCap::Square {
         radius
