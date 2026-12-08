@@ -2426,7 +2426,11 @@ fn vs_main(@builtin(vertex_index) index: u32) -> VertexOutput {
 fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let dimensions = vec2<f32>(textureDimensions(overlay_texture));
     let coordinate = vec2<i32>(input.uv * dimensions);
-    return textureLoad(overlay_texture, coordinate, 0);
+    let overlay = textureLoad(overlay_texture, coordinate, 0);
+    if (overlay.a <= 0.0) {
+        discard;
+    }
+    return overlay;
 }
 "#
                         .into(),
