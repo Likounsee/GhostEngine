@@ -9564,7 +9564,10 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         let clear = crate::Color::rgb(11, 17, 23);
         let mut hard_edge_only = crate::DisplayList::new();
         hard_edge_only.clear_color(clear);
-        hard_edge_only.fill_rect(crate::Rect::new(2, 2, 8, 7), crate::Color::rgb(221, 43, 29));
+        hard_edge_only.fill_rects(
+            &[crate::Rect::new(2, 2, 8, 7)],
+            crate::Color::rgb(221, 43, 29),
+        );
         let mut hard_edge_target = GpuOffscreenTarget::new_with_context_and_sample_count(
             context.clone(),
             40,
@@ -9588,7 +9591,10 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
 
         let mut list = crate::DisplayList::new();
         list.clear_color(clear);
-        list.fill_rect(crate::Rect::new(2, 2, 8, 7), crate::Color::rgb(221, 43, 29));
+        list.fill_rects(
+            &[crate::Rect::new(2, 2, 8, 7)],
+            crate::Color::rgb(221, 43, 29),
+        );
 
         let mut path = crate::Path::new();
         path.move_to(crate::Vector::new(14.25, 4.5))
@@ -9603,8 +9609,8 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         )
         .expect("record isolated two-sample native-MSAA path");
 
-        list.fill_rect(
-            crate::Rect::new(32, 23, 6, 6),
+        list.fill_rects(
+            &[crate::Rect::new(32, 23, 6, 6)],
             crate::Color::rgb(43, 197, 91),
         );
 
