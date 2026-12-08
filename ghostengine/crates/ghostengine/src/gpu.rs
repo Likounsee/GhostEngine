@@ -5379,9 +5379,18 @@ mod tests {
         let height = 9;
         let clear = crate::Color::rgb(13, 27, 41);
         let rectangles = [
-            (crate::Rect::new(1, 1, 9, 6), crate::Color::rgba(220, 35, 70, 128)),
-            (crate::Rect::new(4, 2, 8, 6), crate::Color::rgba(25, 180, 95, 160)),
-            (crate::Rect::new(6, 0, 4, 8), crate::Color::rgba(45, 80, 230, 72)),
+            (
+                crate::Rect::new(1, 1, 9, 6),
+                crate::Color::rgba(220, 35, 70, 128),
+            ),
+            (
+                crate::Rect::new(4, 2, 8, 6),
+                crate::Color::rgba(25, 180, 95, 160),
+            ),
+            (
+                crate::Rect::new(6, 0, 4, 8),
+                crate::Color::rgba(45, 80, 230, 72),
+            ),
         ];
         let gpu_rectangles: Vec<_> = rectangles
             .iter()
@@ -5413,8 +5422,8 @@ mod tests {
             .read_pixels()
             .expect("read four-sample rectangle pixels");
 
-        let mut cpu_target = crate::Framebuffer::new(width, height, clear)
-            .expect("create rectangle CPU reference");
+        let mut cpu_target =
+            crate::Framebuffer::new(width, height, clear).expect("create rectangle CPU reference");
         for (rect, color) in rectangles {
             let clipped = rect
                 .intersection(crate::Rect::new(0, 0, width, height))
