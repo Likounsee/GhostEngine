@@ -11398,6 +11398,141 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     }
 
     #[test]
+    fn closed_stroke_cpu_fallback_and_native_msaa_match_cpu_reference() {
+        let Some(context) = test_context() else {
+            return;
+        };
+
+        let width = 112;
+        let height = 96;
+        let clear = crate::Color::rgb(11, 17, 23);
+        let mut list = crate::DisplayList::new();
+        list.clear_color(clear);
+        list.push_clip(crate::Rect::new(8, 6, 96, 84));
+
+        let mut square = crate::Path::new();
+        square
+            .move_to(crate::Vector::new(18.25, 18.5))
+            .line_to(crate::Vector::new(46.25, 18.5))
+            .line_to(crate::Vector::new(46.25, 46.5))
+            .line_to(crate::Vector::new(18.25, 46.5))
+            .close();
+        list.stroke_path(
+            square,
+            crate::Transform2D::IDENTITY,
+            crate::StrokeStyle::new(5.0)
+                .with_cap(crate::StrokeCap::Butt)
+                .with_join(crate::StrokeJoin::Miter)
+                .with_miter_limit(4.0),
+            crate::Color::rgb(231, 113, 47),
+            0.1,
+        )
+        .expect("record closed miter stroke");
+
+        let mut concave = crate::Path::new();
+        concave
+            .move_to(crate::Vector::new(66.25, 17.5))
+            .line_to(crate::Vector::new(98.25, 17.5))
+            .line_to(crate::Vector::new(98.25, 29.5))
+            .line_to(crate::Vector::new(81.25, 29.5))
+            .line_to(crate::Vector::new(81.25, 49.5))
+            .line_to(crate::Vector::new(66.25, 49.5))
+            .close();
+        list.stroke_path_aa(
+            concave,
+            crate::Transform2D::IDENTITY,
+            crate::StrokeStyle::new(5.0)
+                .with_cap(crate::StrokeCap::Square)
+                .with_join(crate::StrokeJoin::Round),
+            crate::Color::rgb(47, 191, 131),
+            0.1,
+        )
+        .expect("record closed concave round-join stroke");
+
+        let mut triangle = crate::Path::new();
+        triangle
+            .move_to(crate::Vector::new(18.25, 62.5))
+            .line_to(crate::Vector::new(50.25, 87.5))
+            .line_to(crate::Vector::new(8.25, 87.5))
+            .close();
+        list.stroke_path_aa(
+            triangle,
+            crate::Transform2D::IDENTITY,
+            crate::StrokeStyle::new(4.0)
+                .with_cap(crate::StrokeCap::Round)
+                .with_join(crate::StrokeJoin::Bevel),
+            crate::Color::rgb(67, 137, 239),
+            0.1,
+        )
+        .expect("record closed bevel stroke");
+        assert!(list.pop_clip());
+
+        let mut cpu_target =
+            crate::Framebuffer::new(width, height, clear).expect("create CPU stroke reference");
+        crate::DisplayListRenderer::new().replay(&list, &mut cpu_target);
+        let cpu_pixels: Vec<u8> = cpu_target
+            .pixels()
+            .iter()
+            .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
+            .collect();
+
+        let mut fallback_target = super::GpuOffscreenTarget::new_with_antialiasing(
+            &context,
+            width,
+            height,
+            super::GpuAntialiasingMode::CpuCoverage,
+        )
+        .expect("create closed-stroke CPU coverage target");
+        fallback_target
+            .render_display_list(&list)
+            .expect("render closed strokes through CPU coverage");
+        let fallback_pixels = fallback_target
+            .read_pixels()
+            .expect("read closed-stroke CPU coverage pixels");
+        super::tests::assert_premultiplied_rgba_matches_cpu(
+            &fallback_pixels,
+            &cpu_pixels,
+            "closed stroke CPU coverage fallback",
+        );
+
+        let mut multisample_target = super::GpuOffscreenTarget::new_with_antialiasing(
+            &context,
+            width,
+            height,
+            super::GpuAntialiasingMode::Multisample,
+        )
+        .expect("create closed-stroke multisample target");
+        let sample_count = multisample_target.antialiasing_sample_count();
+        multisample_target
+            .render_display_list(&list)
+            .expect("render closed strokes through native GPU path");
+        let stats = multisample_target.last_display_list_stats();
+        if sample_count > 1 {
+            assert!(
+                stats.gpu_multisample_batches > 0,
+                "closed strokes must execute native triangle geometry when MSAA is available"
+            );
+        } else {
+            assert_eq!(
+                stats.gpu_multisample_batches, 0,
+                "single-sample adapters must retain the CPU coverage fallback"
+            );
+        }
+
+        let multisample_pixels = multisample_target
+            .read_pixels()
+            .expect("read closed-stroke multisample pixels");
+        for (x, y) in [(32_usize, 18_usize), (32, 32), (82, 17), (74, 35), (32, 10)] {
+            let offset = (y * width as usize + x) * 4;
+            super::tests::assert_premultiplied_rgba_matches_cpu(
+                &multisample_pixels[offset..offset + 4],
+                &cpu_pixels[offset..offset + 4],
+                &format!("closed stroke interior/exterior pixel ({x}, {y})"),
+            );
+        }
+    }
+
+    #[test]
     fn antialiased_open_stroke_coverage_matches_cpu_pixels() {
         let Some(context) = test_context() else {
             return;
