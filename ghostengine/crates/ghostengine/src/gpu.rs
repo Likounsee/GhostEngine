@@ -11850,9 +11850,9 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
                         joins[join_index]
                     );
                     if cap == crate::StrokeCap::Butt {
-                        assert_eq!(cap_pixel, &[clear.r, clear.g, clear.b, 255]);
+                        assert_eq!(cap_pixel, [clear.r, clear.g, clear.b, 255]);
                     } else {
-                        assert_eq!(cap_pixel, &[231, 113, 47, 255]);
+                        assert_eq!(cap_pixel, [231, 113, 47, 255]);
                     }
                 }
             }
