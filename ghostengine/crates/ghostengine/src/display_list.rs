@@ -3771,7 +3771,7 @@ fn gpu_native_translucent_polyline_mesh(
     if style.cap == StrokeCap::Round {
         let end = *points.last()?;
         let (ux, uy) = *directions.last()?;
-        let start_angle = (uy).atan2(-ux);
+        let start_angle = ux.atan2(-uy);
         gpu_append_translucent_stroke_arc(
             &mut outline,
             end,
@@ -3791,7 +3791,7 @@ fn gpu_native_translucent_polyline_mesh(
     if style.cap == StrokeCap::Round {
         let start = points[0];
         let (ux, uy) = directions[0];
-        let start_angle = (uy).atan2(-ux);
+        let start_angle = (-ux).atan2(uy);
         gpu_append_translucent_stroke_arc(
             &mut outline,
             start,
