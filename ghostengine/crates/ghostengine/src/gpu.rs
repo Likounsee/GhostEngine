@@ -9908,7 +9908,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             .render_triangles(&[triangle], super::GpuColor::from(clear))
             .expect("render opaque triangle directly into the two-sample target");
         let resolved_overlay = target
-            .multisample_resolve_view
+            ._multisample_resolve_texture
             .as_ref()
             .expect("forced two-sample target has a resolved overlay");
         let overlay_pixel =
