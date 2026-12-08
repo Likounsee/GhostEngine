@@ -3751,6 +3751,8 @@ fn gpu_native_translucent_polyline_mesh(
 
     let mut left = Vec::new();
     let mut right = Vec::new();
+    left.try_reserve(points.len()).ok()?;
+    right.try_reserve(points.len()).ok()?;
     gpu_append_translucent_stroke_side(points, &directions, radius, style, 1.0, &mut left)?;
     gpu_append_translucent_stroke_side(points, &directions, radius, style, -1.0, &mut right)?;
     if left.len() < 2 || right.len() < 2 {
@@ -3822,7 +3824,13 @@ fn gpu_native_translucent_polyline_mesh(
     let mesh = tessellation
         .tessellate(&geometry, crate::gpu_tessellation::FillRule::NonZero)
         .ok()?;
-    (!mesh.is_empty()).then(|| mesh.to_vec())
+    if mesh.is_empty() {
+        return None;
+    }
+    let mut owned_mesh = Vec::new();
+    owned_mesh.try_reserve(mesh.len()).ok()?;
+    owned_mesh.extend_from_slice(mesh);
+    Some(owned_mesh)
 }
 
 #[cfg(feature = "gpu-wgpu")]
@@ -4051,8 +4059,14 @@ fn gpu_append_native_polyline_stroke(
     if color.alpha < 1.0 {
         // The preflight count path builds the same deterministic outline and
         // only routes here when it can be tessellated as one simple contour.
-        let mesh = gpu_native_translucent_polyline_mesh(points, radius, style)
-            .expect("validated translucent polyline mesh must remain constructible");
+        let Some(mesh) = gpu_native_translucent_polyline_mesh(points, radius, style) else {
+            return Err(crate::gpu::GpuRenderError::AllocationFailed {
+                requested_bytes: points
+                    .len()
+                    .saturating_mul(core::mem::size_of::<crate::Vector>())
+                    .saturating_mul(4),
+            });
+        };
         for triangle in mesh {
             gpu_append_native_stroke_triangle(triangle, clip, target_bounds, color, output)?;
         }
