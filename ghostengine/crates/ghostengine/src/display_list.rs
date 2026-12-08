@@ -3310,8 +3310,14 @@ impl DisplayList {
 #[cfg(feature = "gpu-wgpu")]
 #[allow(clippy::too_many_arguments)]
 fn gpu_append_native_stroke(
-    geometry: &FlattenedPath, style: StrokeStyle, color: Color, antialias: bool,
-    clip: Rect, width: u32, height: u32, output: &mut Vec<crate::gpu::GpuTriangle>,
+    geometry: &FlattenedPath,
+    style: StrokeStyle,
+    color: Color,
+    antialias: bool,
+    clip: Rect,
+    width: u32,
+    height: u32,
+    output: &mut Vec<crate::gpu::GpuTriangle>,
 ) -> Result<bool, crate::gpu::GpuRenderError> {
     let mut scratch = crate::gpu_tessellation::TessellationScratch::default();
     gpu_append_native_stroke_with_scratch(
@@ -3678,7 +3684,13 @@ fn gpu_native_polyline_stroke_triangle_count(
     color: Color,
 ) -> Option<usize> {
     let mut scratch = crate::gpu_tessellation::TessellationScratch::default();
-    gpu_native_polyline_stroke_triangle_count_with_scratch(points, radius, style, color, &mut scratch)
+    gpu_native_polyline_stroke_triangle_count_with_scratch(
+        points,
+        radius,
+        style,
+        color,
+        &mut scratch,
+    )
 }
 
 #[cfg(feature = "gpu-wgpu")]
