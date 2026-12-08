@@ -1613,7 +1613,8 @@ impl<'a> GpuOffscreenTarget<'a> {
                 dimension: wgpu::TextureDimension::D2,
                 format: wgpu::TextureFormat::Rgba8Unorm,
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                    | wgpu::TextureUsages::TEXTURE_BINDING,
+                    | wgpu::TextureUsages::TEXTURE_BINDING
+                    | wgpu::TextureUsages::COPY_SRC,
                 view_formats: &[],
             })
         });
@@ -4410,7 +4411,8 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                     dimension: wgpu::TextureDimension::D2,
                     format: wgpu::TextureFormat::Rgba8Unorm,
                     usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                        | wgpu::TextureUsages::TEXTURE_BINDING,
+                        | wgpu::TextureUsages::TEXTURE_BINDING
+                        | wgpu::TextureUsages::COPY_SRC,
                     view_formats: &[],
                 })
         });
@@ -4848,6 +4850,63 @@ mod tests {
         GpuOffscreenTarget, GpuRect, GpuRectInstance, GpuRenderError, GpuRequestOptions,
         GpuTriangle,
     };
+
+    fn read_texture_pixel(
+        context: &GpuContext,
+        texture: &wgpu::Texture,
+        x: u32,
+        y: u32,
+    ) -> [u8; 4] {
+        let buffer = context._device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("GhostEngine test texture-pixel readback"),
+            size: 256,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder =
+            context
+                ._device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("GhostEngine test texture-pixel readback encoder"),
+                });
+        encoder.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo {
+                texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d { x, y, z: 0 },
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(256),
+                    rows_per_image: Some(1),
+                },
+            },
+            wgpu::Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
+        );
+        context._queue.submit(Some(encoder.finish()));
+        let slice = buffer.slice(..256);
+        let (sender, receiver) = std::sync::mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |result| {
+            let _ = sender.send(result);
+        });
+        let _queue_empty = context._device.poll(wgpu::Maintain::Wait);
+        receiver
+            .recv()
+            .expect("receive test texture-pixel map result")
+            .expect("map test texture-pixel readback");
+        let mapped = slice.get_mapped_range();
+        let pixel = [mapped[0], mapped[1], mapped[2], mapped[3]];
+        drop(mapped);
+        buffer.unmap();
+        pixel
+    }
 
     // WGPU source-over blending stores premultiplied RGB in the RGBA8 target,
     // while the CPU framebuffer uses straight alpha. Compare equivalent values.
@@ -9501,6 +9560,16 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         assert!(stats.gpu_multisample_batches > 0);
         assert!(stats.hard_edge_batches >= 2);
 
+        let resolved_overlay = target
+            ._multisample_resolve_texture
+            .as_ref()
+            .expect("forced two-sample target must retain its resolve overlay");
+        let untouched_overlay_pixel = read_texture_pixel(&target.context, resolved_overlay, 4, 4);
+        assert_eq!(
+            untouched_overlay_pixel,
+            [0, 0, 0, 0],
+            "the resolved MSAA overlay must remain transparent outside the path"
+        );
         let gpu_pixels = target.read_pixels().expect("read two-sample output");
         fn pixel_at(pixels: &[u8], x: usize, y: usize) -> &[u8] {
             let offset = (y * 40 + x) * 4;
