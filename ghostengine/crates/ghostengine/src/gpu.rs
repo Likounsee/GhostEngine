@@ -9431,6 +9431,33 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         }
 
         let clear = crate::Color::rgb(11, 17, 23);
+        let mut hard_edge_only = crate::DisplayList::new();
+        hard_edge_only.clear_color(clear);
+        hard_edge_only.fill_rect(
+            crate::Rect::new(2, 2, 8, 7),
+            crate::Color::rgb(221, 43, 29),
+        );
+        let mut hard_edge_target = GpuOffscreenTarget::new_with_context_and_sample_count(
+            context.clone(),
+            40,
+            32,
+            GpuAntialiasingMode::Multisample,
+            2,
+        )
+        .expect("create isolated two-sample hard-edge target");
+        hard_edge_target
+            .render_display_list(&hard_edge_only)
+            .expect("render hard-edge-only two-sample baseline");
+        let hard_edge_pixels = hard_edge_target
+            .read_pixels()
+            .expect("read hard-edge-only two-sample baseline");
+        let baseline_offset = (4 * 40 + 4) * 4;
+        assert_eq!(
+            &hard_edge_pixels[baseline_offset..baseline_offset + 4],
+            &[221, 43, 29, 255],
+            "the prior hard-edge rectangle must be present before any MSAA run"
+        );
+
         let mut list = crate::DisplayList::new();
         list.clear_color(clear);
         list.fill_rect(crate::Rect::new(2, 2, 8, 7), crate::Color::rgb(221, 43, 29));
