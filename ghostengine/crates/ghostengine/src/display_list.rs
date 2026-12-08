@@ -9641,6 +9641,60 @@ mod tests {
 
     #[cfg(feature = "gpu-wgpu")]
     #[test]
+    fn gpu_translucent_stroke_tessellation_reuses_workspace_allocations() {
+        let points = [
+            crate::Vector::new(2.0, 2.0),
+            crate::Vector::new(10.0, 2.0),
+            crate::Vector::new(10.0, 10.0),
+            crate::Vector::new(14.0, 10.0),
+        ];
+        let style = StrokeStyle::new(3.0)
+            .with_cap(super::StrokeCap::Round)
+            .with_join(crate::StrokeJoin::Round);
+        let mut scratch = crate::gpu_tessellation::TessellationScratch::default();
+
+        let first = super::gpu_with_native_translucent_polyline_mesh(
+            &points,
+            1.5,
+            style,
+            &mut scratch,
+            |mesh| mesh.len(),
+        )
+        .expect("tessellate translucent stroke");
+        assert!(first > 0);
+        let retained_bytes = scratch.allocated_bytes();
+        let retained_capacities = (
+            scratch.stroke_directions.capacity(),
+            scratch.stroke_left.capacity(),
+            scratch.stroke_right.capacity(),
+            scratch.stroke_outline.capacity(),
+            scratch.stroke_geometry.subpaths.capacity(),
+        );
+
+        let second = super::gpu_with_native_translucent_polyline_mesh(
+            &points,
+            1.5,
+            style,
+            &mut scratch,
+            |mesh| mesh.len(),
+        )
+        .expect("reuse translucent stroke workspace");
+        assert_eq!(second, first);
+        assert_eq!(scratch.allocated_bytes(), retained_bytes);
+        assert_eq!(
+            (
+                scratch.stroke_directions.capacity(),
+                scratch.stroke_left.capacity(),
+                scratch.stroke_right.capacity(),
+                scratch.stroke_outline.capacity(),
+                scratch.stroke_geometry.subpaths.capacity(),
+            ),
+            retained_capacities
+        );
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
     fn gpu_translation_uses_native_round_caps_on_bent_polylines() {
         let mut path = Path::new();
         path.move_to(crate::Vector::new(2.0, 4.0))
