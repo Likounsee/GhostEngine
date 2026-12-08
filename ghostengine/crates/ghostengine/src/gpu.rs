@@ -3898,6 +3898,64 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         Ok(texture_id)
     }
 
+    /// Clears the authoritative single-sample target using premultiplied RGBA.
+    ///
+    /// MSAA draws are composed onto this target after their transparent overlay
+    /// has been resolved. Clearing the authoritative target directly avoids
+    /// depending on the contents of a multisample attachment.
+    fn encode_authoritative_clear(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        color: GpuColor,
+    ) {
+        let _pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("GhostEngine authoritative target clear pass"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &self.view,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color {
+                        r: f64::from(color.red * color.alpha),
+                        g: f64::from(color.green * color.alpha),
+                        b: f64::from(color.blue * color.alpha),
+                        a: f64::from(color.alpha),
+                    }),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+        });
+    }
+
+    /// Composites the most recently resolved transparent MSAA overlay.
+    fn encode_multisample_overlay_composite(&self, encoder: &mut wgpu::CommandEncoder) {
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("GhostEngine multisample overlay composite pass"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &self.view,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+        });
+        pass.set_pipeline(&self.multisample_composite_pipeline);
+        pass.set_bind_group(
+            0,
+            self.multisample_composite_bind_group
+                .as_ref()
+                .expect("MSAA target overlay composite bind group"),
+            &[],
+        );
+        pass.draw(0..3, 0..1);
+    }
+
     #[rustfmt::skip]
     #[allow(clippy::too_many_arguments)]
     fn render_texture_region_f32_with_mapping(
@@ -4051,26 +4109,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                 });
         if self.sample_count > 1 {
             if let Some(color) = clear_color {
-                let _clear = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("GhostEngine native GPU texture target clear pass"),
-                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: &self.view,
-                        resolve_target: None,
-                        ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(wgpu::Color {
-                                r: f64::from(color.red * color.alpha),
-                                g: f64::from(color.green * color.alpha),
-                                b: f64::from(color.blue * color.alpha),
-                                a: f64::from(color.alpha),
-                            }),
-                            store: wgpu::StoreOp::Store,
-                        },
-                    })],
-                    depth_stencil_attachment: None,
-                    timestamp_writes: None,
-                    occlusion_query_set: None,
-                });
-                drop(_clear);
+                self.encode_authoritative_clear(&mut encoder, color);
             }
             {
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -4093,31 +4132,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                 pass.set_vertex_buffer(0, self.texture_vertex_buffer.slice(..));
                 pass.draw(0..6, 0..1);
             }
-            {
-                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("GhostEngine native GPU texture overlay composite pass"),
-                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: &self.view,
-                        resolve_target: None,
-                        ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Load,
-                            store: wgpu::StoreOp::Store,
-                        },
-                    })],
-                    depth_stencil_attachment: None,
-                    timestamp_writes: None,
-                    occlusion_query_set: None,
-                });
-                pass.set_pipeline(&self.multisample_composite_pipeline);
-                pass.set_bind_group(
-                    0,
-                    self.multisample_composite_bind_group
-                        .as_ref()
-                        .expect("MSAA target overlay composite bind group"),
-                    &[],
-                );
-                pass.draw(0..3, 0..1);
-            }
+            self.encode_multisample_overlay_composite(&mut encoder);
         } else {
             let load = match clear_color {
                 Some(color) => wgpu::LoadOp::Clear(wgpu::Color {
@@ -4223,26 +4238,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         });
         if self.sample_count > 1 {
             if let Some(color) = clear_color {
-                let _clear = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("GhostEngine batched texture regions target clear pass"),
-                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: &self.view,
-                        resolve_target: None,
-                        ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(wgpu::Color {
-                                r: f64::from(color.red * color.alpha),
-                                g: f64::from(color.green * color.alpha),
-                                b: f64::from(color.blue * color.alpha),
-                                a: f64::from(color.alpha),
-                            }),
-                            store: wgpu::StoreOp::Store,
-                        },
-                    })],
-                    depth_stencil_attachment: None,
-                    timestamp_writes: None,
-                    occlusion_query_set: None,
-                });
-                drop(_clear);
+                self.encode_authoritative_clear(&mut encoder, color);
             }
             {
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -4268,31 +4264,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                     pass.draw(first..first + 6, 0..1);
                 }
             }
-            {
-                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("GhostEngine batched texture regions overlay composite pass"),
-                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: &self.view,
-                        resolve_target: None,
-                        ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Load,
-                            store: wgpu::StoreOp::Store,
-                        },
-                    })],
-                    depth_stencil_attachment: None,
-                    timestamp_writes: None,
-                    occlusion_query_set: None,
-                });
-                pass.set_pipeline(&self.multisample_composite_pipeline);
-                pass.set_bind_group(
-                    0,
-                    self.multisample_composite_bind_group
-                        .as_ref()
-                        .expect("MSAA target overlay composite bind group"),
-                    &[],
-                );
-                pass.draw(0..3, 0..1);
-            }
+            self.encode_multisample_overlay_composite(&mut encoder);
         } else {
             let load = match clear_color {
                 Some(color) => wgpu::LoadOp::Clear(wgpu::Color {
@@ -4446,27 +4418,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                 label: Some("GhostEngine target clear encoder"),
             },
         );
-        {
-            let _pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("GhostEngine target clear pass"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: self.multisample_view.as_ref().unwrap_or(&self.view),
-                    resolve_target: (self.sample_count > 1).then_some(&self.view),
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color {
-                            r: f64::from(color.red * color.alpha),
-                            g: f64::from(color.green * color.alpha),
-                            b: f64::from(color.blue * color.alpha),
-                            a: f64::from(color.alpha),
-                        }),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-            });
-        }
+        self.encode_authoritative_clear(&mut encoder, color);
         self.context._queue.submit(Some(encoder.finish()));
         Ok(())
     }
@@ -4676,31 +4628,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                     pass.draw(0..vertex_count, 0..1);
                 }
             }
-            {
-                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("GhostEngine 2D triangle overlay composite pass"),
-                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: &self.view,
-                        resolve_target: None,
-                        ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Load,
-                            store: wgpu::StoreOp::Store,
-                        },
-                    })],
-                    depth_stencil_attachment: None,
-                    timestamp_writes: None,
-                    occlusion_query_set: None,
-                });
-                pass.set_pipeline(&self.multisample_composite_pipeline);
-                pass.set_bind_group(
-                    0,
-                    self.multisample_composite_bind_group
-                        .as_ref()
-                        .expect("MSAA target requires an overlay composite bind group"),
-                    &[],
-                );
-                pass.draw(0..3, 0..1);
-            }
+            self.encode_multisample_overlay_composite(&mut encoder);
         } else {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("GhostEngine 2D triangle pass"),
