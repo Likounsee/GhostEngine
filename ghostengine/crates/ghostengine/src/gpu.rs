@@ -9380,6 +9380,89 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     }
 
     #[test]
+    fn two_sample_msaa_seed_preserves_prior_hard_edges_and_background() {
+        let Some(context) = test_context() else {
+            return;
+        };
+
+        use wgpu::TextureFormatFeatureFlags as Flags;
+        let flags = context
+            ._adapter
+            .get_texture_format_features(wgpu::TextureFormat::Rgba8Unorm)
+            .flags;
+        if !flags.contains(Flags::MULTISAMPLE_X2 | Flags::MULTISAMPLE_RESOLVE) {
+            return;
+        }
+
+        let clear = crate::Color::rgb(11, 17, 23);
+        let mut list = crate::DisplayList::new();
+        list.clear_color(clear);
+        list.fill_rect(
+            crate::Rect::new(2, 2, 8, 7),
+            crate::Color::rgb(221, 43, 29),
+        );
+
+        let mut path = crate::Path::new();
+        path.move_to(crate::Vector::new(14.25, 4.5))
+            .line_to(crate::Vector::new(31.0, 7.25))
+            .line_to(crate::Vector::new(22.0, 24.5))
+            .close();
+        list.fill_path_aa(
+            path,
+            crate::Transform2D::IDENTITY,
+            crate::Color::rgba(30, 190, 230, 255),
+            0.25,
+        )
+        .expect("record isolated two-sample native-MSAA path");
+
+        list.fill_rect(
+            crate::Rect::new(32, 23, 6, 6),
+            crate::Color::rgb(43, 197, 91),
+        );
+
+        let mut cpu_reference =
+            crate::Framebuffer::new(40, 32, clear).expect("create CPU reference");
+        crate::DisplayListRenderer::new().replay(&list, &mut cpu_reference);
+        let cpu_pixels: Vec<u8> = cpu_reference
+            .pixels()
+            .iter()
+            .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
+            .collect();
+
+        let mut target = GpuOffscreenTarget::new_with_context_and_sample_count(
+            context,
+            40,
+            32,
+            GpuAntialiasingMode::Multisample,
+            2,
+        )
+        .expect("create forced two-sample target");
+        target
+            .render_display_list(&list)
+            .expect("render isolated two-sample seed sequence");
+        let stats = target.last_display_list_stats();
+        assert!(stats.gpu_multisample_batches > 0);
+        assert!(stats.hard_edge_batches >= 2);
+
+        let gpu_pixels = target.read_pixels().expect("read two-sample output");
+        fn pixel_at(pixels: &[u8], x: usize, y: usize) -> &[u8] {
+            let offset = (y * 40 + x) * 4;
+            &pixels[offset..offset + 4]
+        }
+
+        // These pixels isolate seed/resolve correctness from translucent
+        // texture and gradient sampling: prior and trailing hard edges must
+        // survive the native-MSAA run, and untouched pixels must stay clear.
+        for (x, y) in [(4, 4), (34, 25), (0, 0), (38, 2), (22, 12)] {
+            super::tests::assert_premultiplied_rgba_matches_cpu(
+                pixel_at(&gpu_pixels, x, y),
+                pixel_at(&cpu_pixels, x, y),
+                &format!("isolated 2x seed/resolve pixel ({x}, {y})"),
+            );
+        }
+    }
+
+    #[test]
     fn multisample_interleaved_translucent_textures_and_gradients_match_cpu_reference() {
         let Some(context) = test_context() else {
             return;
