@@ -9813,13 +9813,13 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
 
         let clear = crate::Color::rgb(11, 17, 23);
         let color = crate::Color::rgb(30, 190, 230);
-        let triangle = GpuTriangle::new(
+        let triangle = super::GpuTriangle::new(
             [
                 crate::Vector::new(14.25, 4.5),
                 crate::Vector::new(31.0, 7.25),
                 crate::Vector::new(22.0, 24.5),
             ],
-            GpuColor::from(color),
+            super::GpuColor::from(color),
         );
         let mut target = GpuOffscreenTarget::new_with_context_and_sample_count(
             context,
@@ -9831,7 +9831,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         .expect("create forced two-sample direct-triangle target");
 
         target
-            .render_triangles(&[triangle], GpuColor::from(clear))
+            .render_triangles(&[triangle], super::GpuColor::from(clear))
             .expect("render opaque triangle directly into the two-sample target");
         let pixels = target
             .read_pixels()
