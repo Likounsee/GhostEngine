@@ -11821,7 +11821,12 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
 
         let pixel = |pixels: &[u8], x: usize, y: usize| {
             let offset = (y * width as usize + x) * 4;
-            &pixels[offset..offset + 4]
+            [
+                pixels[offset],
+                pixels[offset + 1],
+                pixels[offset + 2],
+                pixels[offset + 3],
+            ]
         };
         for (cap_index, cap) in caps.into_iter().enumerate() {
             for join_index in 0..joins.len() {
@@ -11839,9 +11844,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
                     // at x=13.5 lies outside a butt cap but inside square and round caps.
                     let cap_pixel = pixel(&gpu_pixels, 13, y);
                     let cpu_cap_pixel = pixel(&cpu_pixels, 13, y);
-                    assert_eq!(
-                        cap_pixel,
-                        cpu_cap_pixel,
+                    assert_eq!(cap_pixel, cpu_cap_pixel,
                         "open stroke cap differs for cap {cap:?}, join {:?}",
                         joins[join_index]
                     );
