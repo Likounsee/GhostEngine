@@ -4458,23 +4458,28 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         };
         let mut triangles = core::mem::take(&mut self.path_triangles);
         triangles.clear();
-        let tessellation_result = {
-            let mesh = self.path_tessellation_scratch.tessellate(geometry, rule);
-            triangles
-                .try_reserve_exact(mesh.len())
-                .map_err(|_| GpuRenderError::AllocationFailed {
-                    requested_bytes: mesh
-                        .len()
-                        .saturating_mul(core::mem::size_of::<GpuTriangle>()),
-                })
-                .map(|()| {
-                    triangles.extend(
-                        mesh.iter()
-                            .copied()
-                            .map(|points| GpuTriangle::new(points, color)),
-                    );
-                })
-        };
+        let tessellation_result = self
+            .path_tessellation_scratch
+            .tessellate(geometry, rule)
+            .map_err(|error| GpuRenderError::AllocationFailed {
+                requested_bytes: error.requested_bytes,
+            })
+            .and_then(|mesh| {
+                triangles
+                    .try_reserve_exact(mesh.len())
+                    .map_err(|_| GpuRenderError::AllocationFailed {
+                        requested_bytes: mesh
+                            .len()
+                            .saturating_mul(core::mem::size_of::<GpuTriangle>()),
+                    })
+                    .map(|()| {
+                        triangles.extend(
+                            mesh.iter()
+                                .copied()
+                                .map(|points| GpuTriangle::new(points, color)),
+                        );
+                    })
+            });
         let result =
             tessellation_result.and_then(|()| self.render_triangles(&triangles, clear_color));
         self.path_triangles = triangles;

@@ -2292,7 +2292,11 @@ impl DisplayList {
                                 crate::gpu_tessellation::FillRule::NonZero
                             }
                         };
-                        let mesh = tessellation_scratch.tessellate(geometry, rule);
+                        let mesh = tessellation_scratch
+                            .tessellate(geometry, rule)
+                            .map_err(|error| crate::gpu::GpuRenderError::AllocationFailed {
+                                requested_bytes: error.requested_bytes,
+                            })?;
                         if effective_clip == target_bounds {
                             triangles.try_reserve(mesh.len()).map_err(|_| {
                                 crate::gpu::GpuRenderError::AllocationFailed {
@@ -2350,7 +2354,11 @@ impl DisplayList {
                                 unreachable!()
                             }
                         };
-                        let mesh = tessellation_scratch.tessellate(geometry, rule);
+                        let mesh = tessellation_scratch
+                            .tessellate(geometry, rule)
+                            .map_err(|error| crate::gpu::GpuRenderError::AllocationFailed {
+                                requested_bytes: error.requested_bytes,
+                            })?;
                         if effective_clip == target_bounds {
                             triangles.try_reserve(mesh.len()).map_err(|_| {
                                 crate::gpu::GpuRenderError::AllocationFailed {
@@ -3206,7 +3214,12 @@ impl DisplayList {
                                 unreachable!()
                             }
                         };
-                        let mesh = tessellation_scratch.tessellate(geometry, rule);
+                        let mesh =
+                            tessellation_scratch
+                                .tessellate(geometry, rule)
+                                .map_err(|error| crate::gpu::GpuRenderError::AllocationFailed {
+                                    requested_bytes: error.requested_bytes,
+                                })?;
                         if effective_clip == target_bounds {
                             triangles.try_reserve(mesh.len()).map_err(|_| {
                                 crate::gpu::GpuRenderError::AllocationFailed {

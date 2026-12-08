@@ -81,10 +81,34 @@ fn intersection_y(first: Edge, second: Edge) -> Option<f64> {
     y.is_finite().then_some(y)
 }
 
-fn append_triangle(output: &mut Vec<[Vector; 3]>, a: (f64, f64), b: (f64, f64), c: (f64, f64)) {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct TessellationAllocationError {
+    pub(crate) requested_bytes: usize,
+}
+
+fn try_reserve<T>(
+    values: &mut Vec<T>,
+    additional: usize,
+) -> Result<(), TessellationAllocationError> {
+    values
+        .try_reserve(additional)
+        .map_err(|_| TessellationAllocationError {
+            requested_bytes: values
+                .len()
+                .saturating_add(additional)
+                .saturating_mul(core::mem::size_of::<T>()),
+        })
+}
+
+fn append_triangle(
+    output: &mut Vec<[Vector; 3]>,
+    a: (f64, f64),
+    b: (f64, f64),
+    c: (f64, f64),
+) -> Result<(), TessellationAllocationError> {
     let area = (b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0);
     if area == 0.0 || !area.is_finite() {
-        return;
+        return Ok(());
     }
     let points = [
         Vector::new(a.0 as f32, a.1 as f32),
@@ -95,8 +119,10 @@ fn append_triangle(output: &mut Vec<[Vector; 3]>, a: (f64, f64), b: (f64, f64), 
         .iter()
         .all(|point| point.x.is_finite() && point.y.is_finite())
     {
+        try_reserve(output, 1)?;
         output.push(points);
     }
+    Ok(())
 }
 
 /// Reusable storage for path tessellation. Keeping these buffers alive between
@@ -153,11 +179,14 @@ impl TessellationScratch {
     }
 
     /// Tessellates into reusable scratch storage and returns the resulting mesh.
+    ///
+    /// Every scratch/output growth is fallible so oversized or memory-starved
+    /// paths return an error instead of triggering an allocation panic.
     pub(crate) fn tessellate(
         &mut self,
         geometry: &FlattenedPath,
         fill_rule: FillRule,
-    ) -> &[[Vector; 3]] {
+    ) -> Result<&[[Vector; 3]], TessellationAllocationError> {
         self.edges.clear();
         self.y_events.clear();
         self.active.clear();
@@ -175,23 +204,26 @@ impl TessellationScratch {
                 let b = contour.points[(index + 1) % contour.points.len()];
                 if !a.x.is_finite() || !a.y.is_finite() || !b.x.is_finite() || !b.y.is_finite() {
                     self.mesh.clear();
-                    return &self.mesh;
+                    return Ok(&self.mesh);
                 }
+                try_reserve(&mut self.y_events, 1)?;
                 self.y_events.push(f64::from(a.y));
                 if let Some(edge) = Edge::new(a, b) {
+                    try_reserve(&mut self.edges, 1)?;
                     self.edges.push(edge);
                 }
             }
         }
 
         if self.edges.is_empty() {
-            return &self.mesh;
+            return Ok(&self.mesh);
         }
 
         // Add crossing events so edges cannot swap order inside a trapezoid
         // slab. Sorting indices by minimum X lets each scan stop once later
         // edges cannot overlap the current edge's horizontal bounds.
         // Keep the edge array itself in contour order for stable winding.
+        try_reserve(&mut self.x_order, self.edges.len())?;
         self.x_order.extend(0..self.edges.len());
         self.x_order.sort_unstable_by(|left, right| {
             let a = self.edges[*left];
@@ -207,6 +239,7 @@ impl TessellationScratch {
                     break;
                 }
                 if let Some(y) = intersection_y(first, second) {
+                    try_reserve(&mut self.y_events, 1)?;
                     self.y_events.push(y);
                 }
             }
@@ -225,6 +258,7 @@ impl TessellationScratch {
             }
             let middle = top + (bottom - top) * 0.5;
             self.active.clear();
+            try_reserve(&mut self.active, self.edges.len())?;
             for (index, edge) in self.edges.iter().copied().enumerate() {
                 if edge.active_at(middle) {
                     self.active.push((edge.x_at(middle), index, edge.winding));
@@ -236,6 +270,7 @@ impl TessellationScratch {
                 .sort_unstable_by(|left, right| left.0.total_cmp(&right.0));
 
             self.spans.clear();
+            try_reserve(&mut self.spans, self.active.len())?;
             match fill_rule {
                 FillRule::EvenOdd => {
                     for pair in self.active.chunks_exact(2) {
@@ -274,19 +309,20 @@ impl TessellationScratch {
                 let rt = (right.x_at(top), top);
                 let rb = (right.x_at(bottom), bottom);
                 let lb = (left.x_at(bottom), bottom);
-                append_triangle(&mut self.mesh, lt, rt, rb);
-                append_triangle(&mut self.mesh, lt, rb, lb);
+                append_triangle(&mut self.mesh, lt, rt, rb)?;
+                append_triangle(&mut self.mesh, lt, rb, lb)?;
             }
         }
-        &self.mesh
+        Ok(&self.mesh)
     }
 }
 
 /// Convenience entry point for callers that do not retain tessellation storage.
-#[allow(dead_code)]
-pub(crate) fn tessellate(geometry: &FlattenedPath, fill_rule: FillRule) -> Vec<[Vector; 3]> {
+#[cfg(test)]
+fn tessellate(geometry: &FlattenedPath, fill_rule: FillRule) -> Vec<[Vector; 3]> {
     TessellationScratch::default()
         .tessellate(geometry, fill_rule)
+        .expect("test tessellation allocation")
         .to_vec()
 }
 
@@ -341,11 +377,22 @@ mod tests {
     }
 
     #[test]
+    fn tessellation_reservation_failure_is_reported_without_panicking() {
+        let mut scratch = TessellationScratch::default();
+
+        let error = super::try_reserve(&mut scratch.edges, usize::MAX)
+            .expect_err("an impossible reservation must return an allocation error");
+
+        assert_eq!(error.requested_bytes, usize::MAX);
+        assert_eq!(scratch.allocated_bytes(), 0);
+    }
+
+    #[test]
     fn scratch_reports_and_releases_retained_capacity() {
         let path = geometry(&[(&[(0.0, 0.0), (12.0, 0.0), (12.0, 8.0), (0.0, 8.0)], true)]);
         let mut scratch = TessellationScratch::default();
         assert!(scratch.allocated_bytes() == 0);
-        scratch.tessellate(&path, FillRule::EvenOdd);
+        scratch.tessellate(&path, FillRule::EvenOdd).unwrap();
         assert!(scratch.allocated_bytes() > 0);
         scratch.release();
         assert_eq!(scratch.allocated_bytes(), 0);
@@ -367,7 +414,10 @@ mod tests {
         let expected = tessellate(&path, FillRule::EvenOdd);
         let mut scratch = TessellationScratch::default();
 
-        assert_eq!(scratch.tessellate(&path, FillRule::EvenOdd), expected);
+        assert_eq!(
+            scratch.tessellate(&path, FillRule::EvenOdd).unwrap(),
+            expected.as_slice()
+        );
         let capacities = (
             scratch.edges.capacity(),
             scratch.y_events.capacity(),
@@ -377,7 +427,10 @@ mod tests {
             scratch.mesh.capacity(),
         );
 
-        assert_eq!(scratch.tessellate(&path, FillRule::EvenOdd), expected);
+        assert_eq!(
+            scratch.tessellate(&path, FillRule::EvenOdd).unwrap(),
+            expected.as_slice()
+        );
         assert_eq!(
             (
                 scratch.edges.capacity(),
@@ -410,7 +463,7 @@ mod tests {
                 .collect(),
         };
         let mut scratch = TessellationScratch::default();
-        let triangles = scratch.tessellate(&path, FillRule::EvenOdd);
+        let triangles = scratch.tessellate(&path, FillRule::EvenOdd).unwrap();
 
         assert!((area(triangles) - 32.0 * 16.0).abs() < 1.0e-6);
         assert!(scratch.x_order.windows(2).all(|pair| {
