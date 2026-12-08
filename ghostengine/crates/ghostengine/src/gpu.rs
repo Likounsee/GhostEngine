@@ -9693,6 +9693,13 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             [0, 0, 0, 0],
             "the resolved MSAA overlay must remain transparent outside the path"
         );
+        let covered_overlay_pixel =
+            super::tests::read_texture_pixel(&target.context, resolved_overlay, 22, 12);
+        assert_eq!(
+            covered_overlay_pixel,
+            [30, 190, 230, 255],
+            "the resolved MSAA overlay must contain the fully covered path interior"
+        );
         let gpu_pixels = target.read_pixels().expect("read two-sample output");
         fn pixel_at(pixels: &[u8], x: usize, y: usize) -> &[u8] {
             let offset = (y * 40 + x) * 4;
