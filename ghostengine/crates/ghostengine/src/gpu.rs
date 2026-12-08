@@ -9697,9 +9697,8 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
 
         // Verify that resize rebuilt the seed snapshot and its bind group with
         // the new dimensions, not merely an attachment large enough to read.
-        let mut resized_cpu =
-            crate::Framebuffer::new(53, 37, crate::Color::rgb(5, 7, 9))
-                .expect("create resized CPU reference");
+        let mut resized_cpu = crate::Framebuffer::new(53, 37, crate::Color::rgb(5, 7, 9))
+            .expect("create resized CPU reference");
         crate::DisplayListRenderer::new().replay(&resized_list, &mut resized_cpu);
         let resized_cpu_pixels: Vec<u8> = resized_cpu
             .pixels()
