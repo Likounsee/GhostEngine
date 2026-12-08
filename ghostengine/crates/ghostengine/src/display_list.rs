@@ -3307,6 +3307,33 @@ impl DisplayList {
 /// butt caps and native joins. Simple opaque closed contours support native
 /// joins independent of cap style. Unsupported geometry, and antialiasing when
 /// the target lacks multisampling, retain the coverage-rasterizer fallback.
+#[cfg(all(feature = "gpu-wgpu", test))]
+#[cfg(feature = "gpu-wgpu")]
+#[allow(clippy::too_many_arguments)]
+fn gpu_append_native_stroke(
+    geometry: &FlattenedPath,
+    style: StrokeStyle,
+    color: Color,
+    antialias: bool,
+    clip: Rect,
+    width: u32,
+    height: u32,
+    output: &mut Vec<crate::gpu::GpuTriangle>,
+) -> Result<bool, crate::gpu::GpuRenderError> {
+    let mut scratch = crate::gpu_tessellation::TessellationScratch::default();
+    gpu_append_native_stroke_with_scratch(
+        geometry,
+        style,
+        color,
+        antialias,
+        clip,
+        width,
+        height,
+        output,
+        &mut scratch,
+    )
+}
+
 #[cfg(feature = "gpu-wgpu")]
 #[allow(clippy::too_many_arguments)]
 fn gpu_append_native_stroke_with_scratch(
@@ -3474,7 +3501,6 @@ fn gpu_append_native_stroke_with_scratch(
                     target_bounds,
                     gpu_color,
                     output,
-                    tessellation_scratch,
                 )?;
             }
         } else if let Some([a, b, c, d]) =
@@ -4162,7 +4188,6 @@ fn gpu_append_native_polyline_stroke(
     target_bounds: Rect,
     color: crate::gpu::GpuColor,
     output: &mut Vec<crate::gpu::GpuTriangle>,
-    scratch: &mut crate::gpu_tessellation::TessellationScratch,
 ) -> Result<(), crate::gpu::GpuRenderError> {
     debug_assert_eq!(color.alpha, 1.0, "translucent strokes are emitted during preflight");
     let last_segment = points.len() - 2;
@@ -9656,6 +9681,37 @@ mod tests {
             crate::Vector::new(f32::MAX, 0.0),
             f32::MAX * 0.5,
         ));
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
+    fn gpu_translucent_polyline_is_tessellated_once_per_native_stroke() {
+        let mut path = Path::new();
+        path.move_to(crate::Vector::new(8.0, 8.0))
+            .line_to(crate::Vector::new(28.0, 8.0))
+            .line_to(crate::Vector::new(28.0, 28.0));
+        let geometry = path.flatten(0.25).unwrap();
+        let mut scratch = crate::gpu_tessellation::TessellationScratch::default();
+        let mut triangles = Vec::new();
+
+        let handled = super::gpu_append_native_stroke_with_scratch(
+            &geometry,
+            StrokeStyle::new(4.0)
+                .with_cap(super::StrokeCap::Butt)
+                .with_join(crate::StrokeJoin::Round),
+            Color::rgba(190, 80, 40, 160),
+            false,
+            Rect::new(0, 0, 48, 48),
+            48,
+            48,
+            &mut triangles,
+            &mut scratch,
+        )
+        .unwrap();
+
+        assert!(handled);
+        assert!(!triangles.is_empty());
+        assert_eq!(scratch.tessellation_calls, 1);
     }
 
     #[cfg(feature = "gpu-wgpu")]

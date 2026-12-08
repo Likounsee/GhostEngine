@@ -136,6 +136,8 @@ pub(crate) struct TessellationScratch {
     pub(crate) stroke_right: Vec<Vector>,
     pub(crate) stroke_outline: Vec<Vector>,
     pub(crate) stroke_geometry: FlattenedPath,
+    #[cfg(test)]
+    pub(crate) tessellation_calls: usize,
 }
 
 impl TessellationScratch {
@@ -211,6 +213,10 @@ impl TessellationScratch {
         geometry: &FlattenedPath,
         fill_rule: FillRule,
     ) -> Result<&[[Vector; 3]], TessellationAllocationError> {
+        #[cfg(test)]
+        {
+            self.tessellation_calls = self.tessellation_calls.saturating_add(1);
+        }
         self.edges.clear();
         self.y_events.clear();
         self.active.clear();
