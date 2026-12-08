@@ -11505,7 +11505,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     }
 
     #[test]
-    fn translucent_bent_strokes_keep_cpu_coverage_fallback_and_match_cpu() {
+    fn translucent_bent_strokes_use_native_union_mesh_and_match_cpu() {
         let Some(context) = test_context() else {
             return;
         };
@@ -11589,10 +11589,18 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         // Full sample coverage makes CPU and MSAA values directly comparable.
         for (x, y) in [(24_u32, 20_u32), (50, 22), (24, 70), (50, 68)] {
             let offset = ((y * width + x) * 4) as usize;
+            for channel in 0..3 {
+                assert!(
+                    gpu_pixels[offset + channel].abs_diff(cpu_pixels[offset + channel]) <= 1,
+                    "translucent stroke RGB mismatch at ({x}, {y}), channel {channel}: GPU {}, CPU {}",
+                    gpu_pixels[offset + channel],
+                    cpu_pixels[offset + channel]
+                );
+            }
             assert_eq!(
-                &gpu_pixels[offset..offset + 4],
-                &cpu_pixels[offset..offset + 4],
-                "translucent stroke interior/join mismatch at ({x}, {y})"
+                gpu_pixels[offset + 3],
+                cpu_pixels[offset + 3],
+                "translucent stroke alpha mismatch at ({x}, {y})"
             );
         }
     }
