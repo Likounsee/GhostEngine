@@ -4851,7 +4851,7 @@ mod tests {
         GpuTriangle,
     };
 
-    fn read_texture_pixel(
+    pub(super) fn read_texture_pixel(
         context: &GpuContext,
         texture: &wgpu::Texture,
         x: u32,
@@ -9564,7 +9564,8 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             ._multisample_resolve_texture
             .as_ref()
             .expect("forced two-sample target must retain its resolve overlay");
-        let untouched_overlay_pixel = read_texture_pixel(&target.context, resolved_overlay, 4, 4);
+        let untouched_overlay_pixel =
+            super::tests::read_texture_pixel(&target.context, resolved_overlay, 4, 4);
         assert_eq!(
             untouched_overlay_pixel,
             [0, 0, 0, 0],
