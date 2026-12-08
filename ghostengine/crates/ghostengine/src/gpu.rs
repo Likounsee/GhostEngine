@@ -11768,4 +11768,68 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
 
         assert_eq!(display_list_coverage_batch_counts(&batches), (1, 2, 1));
     }
+    #[test]
+    fn gpu_line_display_lists_match_cpu_pixels_for_clipped_hard_and_antialiased_lines() {
+        let Some(context) = test_context() else {
+            return;
+        };
+
+        let width = 96;
+        let height = 64;
+        let clear = crate::Color::rgb(11, 17, 25);
+        let mut list = crate::DisplayList::new();
+        list.clear_color(clear);
+        list.push_clip(crate::Rect::new(8, 6, 80, 52));
+        list.line(
+            crate::Point::new(2, 10),
+            crate::Point::new(88, 52),
+            crate::Color::rgba(231, 91, 47, 191),
+        );
+        list.line(
+            crate::Point::new(18, 2),
+            crate::Point::new(18, 60),
+            crate::Color::rgb(43, 191, 117),
+        );
+        list.line_aa(
+            crate::Point::new(5, 48),
+            crate::Point::new(91, 13),
+            crate::Color::rgba(61, 139, 239, 173),
+        );
+        list.line_aa(
+            crate::Point::new(9, 31),
+            crate::Point::new(87, 31),
+            crate::Color::rgba(219, 183, 41, 207),
+        );
+        assert!(list.pop_clip());
+
+        let mut gpu_target = GpuOffscreenTarget::new_with_antialiasing(
+            &context,
+            width,
+            height,
+            GpuAntialiasingMode::CpuCoverage,
+        )
+        .expect("create GPU line parity target");
+        gpu_target
+            .render_display_list(&list)
+            .expect("render clipped hard and antialiased GPU lines");
+        let gpu_pixels = gpu_target
+            .read_pixels()
+            .expect("read clipped GPU line pixels");
+
+        let mut cpu_target = crate::Framebuffer::new(width, height, clear)
+            .expect("create CPU line parity reference");
+        crate::DisplayListRenderer::new().replay(&list, &mut cpu_target);
+        let cpu_pixels: Vec<u8> = cpu_target
+            .pixels()
+            .iter()
+            .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
+            .collect();
+
+        assert_premultiplied_rgba_matches_cpu(
+            &gpu_pixels,
+            &cpu_pixels,
+            "clipped hard-edge and antialiased line display-list parity",
+        );
+    }
+
 }
