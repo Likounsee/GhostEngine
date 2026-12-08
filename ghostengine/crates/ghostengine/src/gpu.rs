@@ -9963,14 +9963,14 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         )
         .expect("create four-sample texture target");
         target
-            .clear(GpuColor::from(background))
+            .clear(super::GpuColor::from(background))
             .expect("clear four-sample texture target");
 
         target
             .render_texture_region(
                 &texture,
                 crate::Rect::new(0, 0, 1, 1),
-                GpuRect::new(2.0, 2.0, 2.0, 2.0),
+                super::GpuRect::new(2.0, 2.0, 2.0, 2.0),
                 crate::texture::TextureFilter::Nearest,
                 None,
             )
@@ -9998,7 +9998,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         target
             .render_texture_regions_f32(
                 &texture,
-                &[(0.0, 0.0, 1.0, 1.0, GpuRect::new(5.0, 2.0, 2.0, 2.0))],
+                &[(0.0, 0.0, 1.0, 1.0, super::GpuRect::new(5.0, 2.0, 2.0, 2.0))],
                 crate::texture::TextureFilter::Nearest,
                 None,
             )
