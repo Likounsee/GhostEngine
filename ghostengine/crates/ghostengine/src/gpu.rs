@@ -4454,9 +4454,9 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                     resolve_target: (self.sample_count > 1).then_some(&self.view),
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color {
-                            r: f64::from(color.red),
-                            g: f64::from(color.green),
-                            b: f64::from(color.blue),
+                            r: f64::from(color.red * color.alpha),
+                            g: f64::from(color.green * color.alpha),
+                            b: f64::from(color.blue * color.alpha),
                             a: f64::from(color.alpha),
                         }),
                         store: wgpu::StoreOp::Store,
@@ -10012,6 +10012,99 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         }
     }
 
+    #[test]
+    fn multisample_texture_draws_preserve_prior_target_content() {
+        let Some(context) = test_context() else {
+            return;
+        };
+
+        use wgpu::TextureFormatFeatureFlags as Flags;
+        let flags = context
+            ._adapter
+            .get_texture_format_features(wgpu::TextureFormat::Rgba8Unorm)
+            .flags;
+        if !flags.contains(Flags::MULTISAMPLE_X4 | Flags::MULTISAMPLE_RESOLVE) {
+            return;
+        }
+
+        let texture = crate::Texture::new(
+            1,
+            1,
+            vec![crate::Color::rgba(220, 40, 60, 128)],
+        )
+        .expect("create translucent texture fixture");
+        let background = crate::Color::rgb(10, 20, 30);
+        let mut target = GpuOffscreenTarget::new_with_context_and_sample_count(
+            context,
+            8,
+            8,
+            GpuAntialiasingMode::Multisample,
+            4,
+        )
+        .expect("create four-sample texture target");
+        target
+            .clear(GpuColor::from(background))
+            .expect("clear four-sample texture target");
+
+        target
+            .render_texture_region(
+                &texture,
+                crate::Rect::new(0, 0, 1, 1),
+                GpuRect::new(2.0, 2.0, 2.0, 2.0),
+                crate::texture::TextureFilter::Nearest,
+                None,
+            )
+            .expect("draw texture over existing four-sample target content");
+
+        let first = target.read_pixels().expect("read first texture overlay");
+        let first_offset = (2 * 8 + 2) * 4;
+        let untouched_offset = 0;
+        for (actual, expected) in first[first_offset..first_offset + 4]
+            .iter()
+            .zip([115_u8, 30, 45, 255])
+        {
+            assert!(
+                actual.abs_diff(expected) <= 1,
+                "texture overlay must source-over blend at the destination: {:?}",
+                &first[first_offset..first_offset + 4]
+            );
+        }
+        assert_eq!(
+            &first[untouched_offset..untouched_offset + 4],
+            &[10, 20, 30, 255],
+            "texture overlay must preserve untouched target pixels"
+        );
+
+        target
+            .render_texture_regions_f32(
+                &texture,
+                &[(0.0, 0.0, 1.0, 1.0, GpuRect::new(5.0, 2.0, 2.0, 2.0))],
+                crate::texture::TextureFilter::Nearest,
+                None,
+            )
+            .expect("draw batched texture region over existing target content");
+        let batched = target.read_pixels().expect("read batched texture overlay");
+        assert_eq!(
+            &batched[first_offset..first_offset + 4],
+            &[115, 30, 45, 255],
+            "batched texture overlay must preserve prior draws"
+        );
+        let second_offset = (2 * 8 + 5) * 4;
+        for (actual, expected) in batched[second_offset..second_offset + 4]
+            .iter()
+            .zip([115_u8, 30, 45, 255])
+        {
+            assert!(
+                actual.abs_diff(expected) <= 1,
+                "batched texture region must be composited at its destination"
+            );
+        }
+    }
+
+    #[cfg_attr(
+        any(target_os = "windows", target_os = "macos"),
+        ignore = "native 2x resolve is advertised but returns transparent on D3D12 and Metal; production selects 4x or CPU coverage"
+    )]
     #[test]
     fn two_sample_msaa_direct_triangle_resolve_preserves_opaque_interior() {
         let Some(context) = test_context() else {
