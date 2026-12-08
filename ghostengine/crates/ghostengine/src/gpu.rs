@@ -12060,10 +12060,26 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         let clear = crate::Color::rgb(9, 17, 25);
         let color = crate::Color::rgb(230, 80, 40);
         let cases = [
-            (crate::Rect::new(4, 4, 52, 52), crate::Point::new(-8, 50), crate::Point::new(58, 8)),
-            (crate::Rect::new(68, 4, 52, 52), crate::Point::new(58, 8), crate::Point::new(126, 50)),
-            (crate::Rect::new(4, 68, 52, 52), crate::Point::new(58, 62), crate::Point::new(-8, 110)),
-            (crate::Rect::new(68, 68, 52, 52), crate::Point::new(126, 110), crate::Point::new(58, 62)),
+            (
+                crate::Rect::new(4, 4, 52, 52),
+                crate::Point::new(-8, 50),
+                crate::Point::new(58, 8),
+            ),
+            (
+                crate::Rect::new(68, 4, 52, 52),
+                crate::Point::new(58, 8),
+                crate::Point::new(126, 50),
+            ),
+            (
+                crate::Rect::new(4, 68, 52, 52),
+                crate::Point::new(58, 62),
+                crate::Point::new(-8, 110),
+            ),
+            (
+                crate::Rect::new(68, 68, 52, 52),
+                crate::Point::new(126, 110),
+                crate::Point::new(58, 62),
+            ),
         ];
         let mut list = crate::DisplayList::new();
         list.clear_color(clear);
@@ -12093,7 +12109,9 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             stats.cpu_coverage_batches, 0,
             "eligible opaque diagonal lines must not use CPU coverage"
         );
-        let gpu_pixels = target.read_pixels().expect("read four-direction MSAA output");
+        let gpu_pixels = target
+            .read_pixels()
+            .expect("read four-direction MSAA output");
 
         let mut cpu_target =
             crate::Framebuffer::new(width, height, clear).expect("create CPU line reference");
@@ -12119,9 +12137,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
                 max_difference <= 96,
                 "four-direction MSAA/Wu parity diverged at pixel {index}: GPU={gpu:?}, CPU={cpu:?}"
             );
-            if gpu[..3] != [clear.r, clear.g, clear.b]
-                && gpu[..3] != [color.r, color.g, color.b]
-            {
+            if gpu[..3] != [clear.r, clear.g, clear.b] && gpu[..3] != [color.r, color.g, color.b] {
                 partially_covered_pixels += 1;
             }
         }
@@ -12130,5 +12146,3 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             "four clipped diagonals should produce antialiased edge pixels"
         );
     }
-
-}
