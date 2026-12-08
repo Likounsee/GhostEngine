@@ -3522,7 +3522,6 @@ fn gpu_append_native_stroke_with_scratch(
                 target_bounds,
                 gpu_color,
                 output,
-                tessellation_scratch,
             )?;
         }
     }
