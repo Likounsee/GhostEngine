@@ -11844,7 +11844,8 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
                     // at x=13.5 lies outside a butt cap but inside square and round caps.
                     let cap_pixel = pixel(&gpu_pixels, 13, y);
                     let cpu_cap_pixel = pixel(&cpu_pixels, 13, y);
-                    assert_eq!(cap_pixel, cpu_cap_pixel,
+                    assert_eq!(
+                        cap_pixel, cpu_cap_pixel,
                         "open stroke cap differs for cap {cap:?}, join {:?}",
                         joins[join_index]
                     );
