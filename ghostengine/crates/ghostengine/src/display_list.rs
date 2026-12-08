@@ -3372,7 +3372,9 @@ fn gpu_append_native_stroke_with_scratch(
     let gpu_color = crate::gpu::GpuColor::from(color);
     let mut triangle_count = 0_usize;
     let mut drawable_subpaths = 0_usize;
-    // Validate and count before mutating the output, keeping fallback atomic.
+    // Validate opaque subpaths before emitting them. Translucent polyline meshes
+    // are emitted during this pass so their tessellation is performed only once;
+    // any later unsupported subpath rolls the provisional output back.
     // Empty and zero-length contours have no visible geometry for these caps.
     for subpath in &geometry.subpaths {
         if subpath.points.len() < 2 || gpu_stroke_subpath_is_degenerate(&subpath.points) {
@@ -3838,7 +3840,22 @@ fn gpu_with_native_translucent_polyline_mesh<R>(
                 return None;
             }
             let inverse_length = length_squared.sqrt().recip();
-            directions.push((dx * inverse_length, dy * inverse_length));
+            let direction = (dx * inverse_length, dy * inverse_length);
+            if let Some(previous) = directions.last().copied() {
+                let cross = previous
+                    .0
+                    .mul_add(direction.1, -previous.1 * direction.0)
+                    .abs();
+                let dot = previous.0.mul_add(direction.0, previous.1 * direction.1);
+                // A tiny but non-zero turn makes the inner offset-line
+                // intersection grow inversely with the angle. Keep these
+                // numerically ill-conditioned joins on CPU coverage instead
+                // of emitting very distant, technically finite GPU vertices.
+                if cross > 1.0e-5 && cross <= 1.0e-3 && dot > 0.0 {
+                    return None;
+                }
+            }
+            directions.push(direction);
         }
 
         let left = &mut scratch.stroke_left;
@@ -9745,6 +9762,85 @@ mod tests {
             crate::Vector::new(0.0, 4.0),
         ];
         assert!(super::gpu_stroke_outline_is_simple(&simple));
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
+    fn gpu_translucent_polyline_falls_back_for_ill_conditioned_shallow_turns() {
+        let almost_straight = [
+            crate::Vector::new(8.0, 24.0),
+            crate::Vector::new(28.0, 24.0),
+            crate::Vector::new(48.0, 24.002),
+        ];
+        let mut scratch = crate::gpu_tessellation::TessellationScratch::default();
+        let shallow = super::gpu_with_native_translucent_polyline_mesh(
+            &almost_straight,
+            2.0,
+            StrokeStyle::new(4.0).with_join(crate::StrokeJoin::Miter),
+            &mut scratch,
+            |mesh| mesh.to_vec(),
+        );
+        assert!(
+            shallow.is_none(),
+            "ill-conditioned shallow turns must retain CPU coverage"
+        );
+
+        let straight = [
+            crate::Vector::new(8.0, 24.0),
+            crate::Vector::new(28.0, 24.0),
+            crate::Vector::new(48.0, 24.0),
+        ];
+        let mesh = super::gpu_with_native_translucent_polyline_mesh(
+            &straight,
+            2.0,
+            StrokeStyle::new(4.0).with_join(crate::StrokeJoin::Miter),
+            &mut scratch,
+            |mesh| mesh.to_vec(),
+        )
+        .expect("exactly collinear subdivisions remain eligible for native rendering");
+        assert!(!mesh.is_empty());
+        assert!(mesh.iter().flatten().all(|point| {
+            point.x.is_finite()
+                && point.y.is_finite()
+                && (8.0..=48.0).contains(&point.x)
+                && (22.0..=26.0).contains(&point.y)
+        }));
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
+    fn gpu_translucent_polyline_sharp_joins_respect_miter_limits() {
+        let points = [
+            crate::Vector::new(8.0, 24.0),
+            crate::Vector::new(28.0, 24.0),
+            crate::Vector::new(45.0, 27.0),
+        ];
+        let mut scratch = crate::gpu_tessellation::TessellationScratch::default();
+        for join in [
+            crate::StrokeJoin::Bevel,
+            crate::StrokeJoin::Miter,
+            crate::StrokeJoin::Round,
+        ] {
+            let mesh = super::gpu_with_native_translucent_polyline_mesh(
+                &points,
+                2.0,
+                StrokeStyle::new(4.0)
+                    .with_join(join)
+                    .with_miter_limit(2.0),
+                &mut scratch,
+                |mesh| mesh.to_vec(),
+            )
+            .unwrap_or_else(|| panic!("bounded acute join should be tessellatable: {join:?}"));
+            assert!(!mesh.is_empty());
+            assert!(mesh.iter().flatten().all(|point| {
+                point.x.is_finite()
+                    && point.y.is_finite()
+                    && point.x >= 0.0
+                    && point.x <= 64.0
+                    && point.y >= 0.0
+                    && point.y <= 48.0
+            }));
+        }
     }
 
     #[cfg(feature = "gpu-wgpu")]
