@@ -3651,8 +3651,12 @@ fn gpu_native_polyline_stroke_triangle_count(
     style: StrokeStyle,
     color: Color,
 ) -> Option<usize> {
-    if points.len() < 3 || !radius.is_finite() || radius <= 0.0 || color.a != u8::MAX {
+    if points.len() < 3 || !radius.is_finite() || radius <= 0.0 {
         return None;
+    }
+    if color.a != u8::MAX {
+        return gpu_native_translucent_polyline_mesh(points, radius, style)
+            .map(|mesh| mesh.len());
     }
     let mut triangles = points.len().checked_sub(1)?.checked_mul(2)?;
     let last_segment = points.len() - 2;
@@ -3690,6 +3694,307 @@ fn gpu_native_polyline_stroke_triangle_count(
         triangles = triangles.checked_add(gpu_round_cap_segments(radius).checked_mul(2)?)?;
     }
     Some(triangles)
+}
+
+/// Builds one non-overlapping mesh for a simple translucent open stroke.
+///
+/// The outline is assembled from the two offset sides, with the selected join
+/// and cap geometry, then tessellated as one non-zero-winding contour. This
+/// avoids source-over accumulation where independent segment quads overlap.
+#[cfg(feature = "gpu-wgpu")]
+fn gpu_native_translucent_polyline_mesh(
+    points: &[crate::Vector],
+    radius: f32,
+    style: StrokeStyle,
+) -> Option<Vec<[crate::Vector; 3]>> {
+    const MAX_SEGMENTS: usize = 4096;
+    if points.len() < 3
+        || points.len() > MAX_SEGMENTS + 1
+        || !radius.is_finite()
+        || radius <= 0.0
+        || (style.join == crate::StrokeJoin::Miter
+            && (!style.miter_limit.is_finite() || style.miter_limit < 1.0))
+        || points.iter().any(|point| !point.x.is_finite() || !point.y.is_finite())
+    {
+        return None;
+    }
+
+    // Self-crossing centerlines can produce multiple disconnected stroke
+    // regions. Keep those on the established coverage path until a union
+    // tessellator for multiple contours is available.
+    for first in 0..points.len() - 1 {
+        for second in first + 2..points.len() - 1 {
+            if gpu_stroke_segments_intersect(
+                points[first],
+                points[first + 1],
+                points[second],
+                points[second + 1],
+            ) {
+                return None;
+            }
+        }
+    }
+
+    let mut directions = Vec::new();
+    directions.try_reserve(points.len() - 1).ok()?;
+    for segment in points.windows(2) {
+        let dx = segment[1].x - segment[0].x;
+        let dy = segment[1].y - segment[0].y;
+        let length_squared = dx.mul_add(dx, dy * dy);
+        if !length_squared.is_finite() || length_squared <= f32::EPSILON {
+            return None;
+        }
+        let inverse_length = length_squared.sqrt().recip();
+        directions.push((dx * inverse_length, dy * inverse_length));
+    }
+
+    let mut left = Vec::new();
+    let mut right = Vec::new();
+    gpu_append_translucent_stroke_side(points, &directions, radius, style, 1.0, &mut left)?;
+    gpu_append_translucent_stroke_side(points, &directions, radius, style, -1.0, &mut right)?;
+    if left.len() < 2 || right.len() < 2 {
+        return None;
+    }
+
+    let mut outline = Vec::new();
+    outline.try_reserve(left.len().saturating_add(right.len()).saturating_add(
+        if style.cap == StrokeCap::Round {
+            gpu_round_cap_segments(radius).saturating_mul(2)
+        } else {
+            0
+        },
+    )).ok()?;
+    for point in left.iter().copied() {
+        gpu_push_stroke_outline_point(&mut outline, point)?;
+    }
+
+    if style.cap == StrokeCap::Round {
+        let end = *points.last()?;
+        let (ux, uy) = *directions.last()?;
+        let start_angle = (uy).atan2(-ux);
+        gpu_append_translucent_stroke_arc(
+            &mut outline,
+            end,
+            radius,
+            start_angle,
+            -core::f32::consts::PI,
+            gpu_round_cap_segments(radius),
+        )?;
+    } else {
+        gpu_push_stroke_outline_point(&mut outline, *right.last()?)?;
+    }
+
+    for point in right.iter().rev().skip(1).copied() {
+        gpu_push_stroke_outline_point(&mut outline, point)?;
+    }
+
+    if style.cap == StrokeCap::Round {
+        let start = points[0];
+        let (ux, uy) = directions[0];
+        let start_angle = (uy).atan2(-ux);
+        gpu_append_translucent_stroke_arc(
+            &mut outline,
+            start,
+            radius,
+            start_angle,
+            -core::f32::consts::PI,
+            gpu_round_cap_segments(radius),
+        )?;
+    }
+
+    if outline.len() < 3 {
+        return None;
+    }
+    if outline.first() == outline.last() {
+        outline.pop();
+    }
+
+    let mut geometry = crate::path::FlattenedPath::default();
+    geometry.subpaths.try_reserve(1).ok()?;
+    geometry.subpaths.push(crate::path::FlattenedSubpath {
+        points: outline,
+        closed: true,
+    });
+    let mut tessellation = crate::gpu_tessellation::TessellationScratch::default();
+    let mesh = tessellation
+        .tessellate(&geometry, crate::gpu_tessellation::FillRule::NonZero)
+        .ok()?;
+    (!mesh.is_empty()).then(|| mesh.to_vec())
+}
+
+#[cfg(feature = "gpu-wgpu")]
+fn gpu_push_stroke_outline_point(
+    output: &mut Vec<crate::Vector>,
+    point: crate::Vector,
+) -> Option<()> {
+    if !point.x.is_finite() || !point.y.is_finite() {
+        return None;
+    }
+    if output.last().is_some_and(|last| *last == point) {
+        return Some(());
+    }
+    output.try_reserve(1).ok()?;
+    output.push(point);
+    Some(())
+}
+
+#[cfg(feature = "gpu-wgpu")]
+fn gpu_append_translucent_stroke_arc(
+    output: &mut Vec<crate::Vector>,
+    center: crate::Vector,
+    radius: f32,
+    start_angle: f32,
+    sweep: f32,
+    segments: usize,
+) -> Option<()> {
+    for step in 1..=segments {
+        let angle = start_angle + sweep * step as f32 / segments as f32;
+        let (sin, cos) = angle.sin_cos();
+        gpu_push_stroke_outline_point(
+            output,
+            crate::Vector::new(center.x + radius * cos, center.y + radius * sin),
+        )?;
+    }
+    Some(())
+}
+
+#[cfg(feature = "gpu-wgpu")]
+fn gpu_append_translucent_stroke_side(
+    points: &[crate::Vector],
+    directions: &[(f32, f32)],
+    radius: f32,
+    style: StrokeStyle,
+    side: f32,
+    output: &mut Vec<crate::Vector>,
+) -> Option<()> {
+    let square_extension = if style.cap == StrokeCap::Square { radius } else { 0.0 };
+    let (first_ux, first_uy) = *directions.first()?;
+    let first = points[0];
+    gpu_push_stroke_outline_point(
+        output,
+        crate::Vector::new(
+            first.x - first_ux * square_extension - first_uy * radius * side,
+            first.y - first_uy * square_extension + first_ux * radius * side,
+        ),
+    )?;
+
+    for index in 1..points.len() - 1 {
+        let corner = points[index];
+        let (ux0, uy0) = directions[index - 1];
+        let (ux1, uy1) = directions[index];
+        let cross = ux0.mul_add(uy1, -uy0 * ux1);
+        let dot = ux0.mul_add(ux1, uy0 * uy1).clamp(-1.0, 1.0);
+        if !cross.is_finite() || !dot.is_finite() || dot <= -0.9999 {
+            return None;
+        }
+        let normal0 = (-uy0 * side, ux0 * side);
+        let normal1 = (-uy1 * side, ux1 * side);
+        let offset0 = crate::Vector::new(
+            corner.x + normal0.0 * radius,
+            corner.y + normal0.1 * radius,
+        );
+        let offset1 = crate::Vector::new(
+            corner.x + normal1.0 * radius,
+            corner.y + normal1.1 * radius,
+        );
+
+        if cross.abs() <= 1.0e-5 {
+            gpu_push_stroke_outline_point(output, offset1)?;
+            continue;
+        }
+
+        let outer = cross * side < 0.0;
+        if !outer {
+            let intersection = gpu_stroke_offset_intersection(
+                offset0,
+                (ux0, uy0),
+                offset1,
+                (ux1, uy1),
+            )?;
+            gpu_push_stroke_outline_point(output, intersection)?;
+            continue;
+        }
+
+        match style.join {
+            crate::StrokeJoin::Bevel => {
+                gpu_push_stroke_outline_point(output, offset0)?;
+                gpu_push_stroke_outline_point(output, offset1)?;
+            }
+            crate::StrokeJoin::Miter => {
+                let miter = gpu_stroke_offset_intersection(
+                    offset0,
+                    (ux0, uy0),
+                    offset1,
+                    (ux1, uy1),
+                )?;
+                let dx = miter.x - corner.x;
+                let dy = miter.y - corner.y;
+                let length = dx.mul_add(dx, dy * dy).sqrt();
+                if !length.is_finite() {
+                    return None;
+                }
+                if length <= radius * style.miter_limit {
+                    gpu_push_stroke_outline_point(output, miter)?;
+                } else {
+                    gpu_push_stroke_outline_point(output, offset0)?;
+                    gpu_push_stroke_outline_point(output, offset1)?;
+                }
+            }
+            crate::StrokeJoin::Round => {
+                gpu_push_stroke_outline_point(output, offset0)?;
+                let start_angle = (offset0.y - corner.y).atan2(offset0.x - corner.x);
+                let sweep = cross.atan2(dot);
+                let segments = ((sweep.abs() / core::f32::consts::PI)
+                    * gpu_round_cap_segments(radius) as f32)
+                    .ceil()
+                    .max(1.0) as usize;
+                gpu_append_translucent_stroke_arc(
+                    output,
+                    corner,
+                    radius,
+                    start_angle,
+                    sweep,
+                    segments,
+                )?;
+            }
+        }
+    }
+
+    let last_index = points.len() - 1;
+    let (last_ux, last_uy) = *directions.last()?;
+    let last = points[last_index];
+    gpu_push_stroke_outline_point(
+        output,
+        crate::Vector::new(
+            last.x + last_ux * square_extension - last_uy * radius * side,
+            last.y + last_uy * square_extension + last_ux * radius * side,
+        ),
+    )?;
+    Some(())
+}
+
+#[cfg(feature = "gpu-wgpu")]
+fn gpu_stroke_offset_intersection(
+    first: crate::Vector,
+    first_direction: (f32, f32),
+    second: crate::Vector,
+    second_direction: (f32, f32),
+) -> Option<crate::Vector> {
+    let dx = second.x - first.x;
+    let dy = second.y - first.y;
+    let denominator = first_direction.0.mul_add(
+        second_direction.1,
+        -first_direction.1 * second_direction.0,
+    );
+    if !denominator.is_finite() || denominator.abs() <= 1.0e-6 {
+        return None;
+    }
+    let distance = dx.mul_add(second_direction.1, -dy * second_direction.0) / denominator;
+    let point = crate::Vector::new(
+        first.x + first_direction.0 * distance,
+        first.y + first_direction.1 * distance,
+    );
+    (point.x.is_finite() && point.y.is_finite()).then_some(point)
 }
 
 /// Builds one segment quad, extending only the true open-contour endpoints.
