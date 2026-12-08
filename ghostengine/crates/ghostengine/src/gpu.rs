@@ -1402,6 +1402,10 @@ pub struct GpuOffscreenTarget<'a> {
     // Ordered ranges let rectangles and tessellated paths share one render pass.
     display_list_batches: Vec<GpuDisplayListBatch>,
     last_display_list_stats: GpuFrameStats,
+    #[cfg(test)]
+    capture_pre_msaa_pixel: bool,
+    #[cfg(test)]
+    last_pre_msaa_pixel: Option<[u8; 4]>,
     // Retain a staging allocation across screenshots and diagnostic reads.
     readback_buffer: Mutex<GpuReadbackBuffer>,
     display_list_antialias_scratch: crate::display_list::GpuAntialiasScratch,
@@ -2595,6 +2599,10 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             display_list_rectangles: Vec::new(),
             display_list_batches: Vec::new(),
             last_display_list_stats: GpuFrameStats::default(),
+            #[cfg(test)]
+            capture_pre_msaa_pixel: false,
+            #[cfg(test)]
+            last_pre_msaa_pixel: None,
             readback_buffer: Mutex::new(GpuReadbackBuffer::default()),
             display_list_antialias_scratch: crate::display_list::GpuAntialiasScratch::default(),
             display_list_text_layer: None,
@@ -3358,6 +3366,8 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                 label: Some("GhostEngine ordered mixed-sample display-list encoder"),
             },
         );
+        #[cfg(test)]
+        let mut pre_msaa_pixel_readback = None;
         let clear = wgpu::Color {
             r: f64::from(clear_color.red * clear_color.alpha),
             g: f64::from(clear_color.green * clear_color.alpha),
@@ -3380,6 +3390,37 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         }
         for (coverage, run) in display_list_coverage_runs(batches) {
             let multisampled_run = coverage == GpuBatchCoverage::GpuMultisample && self.sample_count > 1;
+            #[cfg(test)]
+            if multisampled_run && self.capture_pre_msaa_pixel && pre_msaa_pixel_readback.is_none() {
+                let buffer = self.context._device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("GhostEngine pre-MSAA target-pixel diagnostic"),
+                    size: 256,
+                    usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                    mapped_at_creation: false,
+                });
+                encoder.copy_texture_to_buffer(
+                    wgpu::TexelCopyTextureInfo {
+                        texture: &self._texture,
+                        mip_level: 0,
+                        origin: wgpu::Origin3d { x: 4, y: 4, z: 0 },
+                        aspect: wgpu::TextureAspect::All,
+                    },
+                    wgpu::TexelCopyBufferInfo {
+                        buffer: &buffer,
+                        layout: wgpu::TexelCopyBufferLayout {
+                            offset: 0,
+                            bytes_per_row: Some(256),
+                            rows_per_image: Some(1),
+                        },
+                    },
+                    wgpu::Extent3d {
+                        width: 1,
+                        height: 1,
+                        depth_or_array_layers: 1,
+                    },
+                );
+                pre_msaa_pixel_readback = Some(buffer);
+            }
             {
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some(if multisampled_run {
@@ -3492,6 +3533,23 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             }
         }
         self.context._queue.submit(Some(encoder.finish()));
+        #[cfg(test)]
+        if let Some(buffer) = pre_msaa_pixel_readback {
+            let slice = buffer.slice(..256);
+            let (sender, receiver) = std::sync::mpsc::channel();
+            slice.map_async(wgpu::MapMode::Read, move |result| {
+                let _ = sender.send(result);
+            });
+            let _queue_empty = self.context._device.poll(wgpu::Maintain::Wait);
+            receiver
+                .recv()
+                .expect("receive pre-MSAA diagnostic map result")
+                .expect("map pre-MSAA diagnostic pixel");
+            let mapped = slice.get_mapped_range();
+            self.last_pre_msaa_pixel = Some([mapped[0], mapped[1], mapped[2], mapped[3]]);
+            drop(mapped);
+            buffer.unmap();
+        }
         let cpu_encode_submit_time_ns =
             u64::try_from(encode_submit_started.elapsed().as_nanos()).unwrap_or(u64::MAX);
         if let Some(budget) = self.display_list_cpu_workspace_budget_bytes {
@@ -9556,9 +9614,15 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             2,
         )
         .expect("create forced two-sample target");
+        target.capture_pre_msaa_pixel = true;
         target
             .render_display_list(&list)
             .expect("render isolated two-sample overlay sequence");
+        assert_eq!(
+            target.last_pre_msaa_pixel,
+            Some([221, 43, 29, 255]),
+            "the prior hard-edge rectangle must still be in the authoritative target before the MSAA run"
+        );
         let stats = target.last_display_list_stats();
         assert!(stats.gpu_multisample_batches > 0);
         assert!(stats.hard_edge_batches >= 2);
