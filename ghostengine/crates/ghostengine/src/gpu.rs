@@ -4070,6 +4070,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                     timestamp_writes: None,
                     occlusion_query_set: None,
                 });
+                drop(_clear);
             }
             {
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -4241,6 +4242,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                     timestamp_writes: None,
                     occlusion_query_set: None,
                 });
+                drop(_clear);
             }
             {
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
