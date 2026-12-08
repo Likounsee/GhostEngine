@@ -4480,19 +4480,90 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                     label: Some("GhostEngine 2D triangle command encoder"),
                 });
-        {
+
+        let clear = wgpu::Color {
+            r: f64::from(clear_color.red * clear_color.alpha),
+            g: f64::from(clear_color.green * clear_color.alpha),
+            b: f64::from(clear_color.blue * clear_color.alpha),
+            a: f64::from(clear_color.alpha),
+        };
+
+        if self.sample_count > 1 {
+            // Keep the direct triangle API on the same resolve/composite path as
+            // DisplayList MSAA runs. Resolving straight into the authoritative
+            // target bypasses the overlay architecture and is not portable on
+            // all native backends.
+            {
+                let _clear_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("GhostEngine 2D triangle target clear"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &self.view,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(clear),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                });
+            }
+            {
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("GhostEngine 2D multisample triangle overlay pass"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: self.multisample_view.as_ref().expect("MSAA target requires a multisample attachment"),
+                        resolve_target: self.multisample_resolve_view.as_ref(),
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                });
+                pass.set_pipeline(&self.triangle_pipeline);
+                pass.set_bind_group(0, &self.bind_group, &[]);
+                if vertex_count > 0 {
+                    pass.set_vertex_buffer(0, self.triangle_vertex_buffer.slice(..));
+                    pass.draw(0..vertex_count, 0..1);
+                }
+            }
+            {
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("GhostEngine 2D triangle overlay composite pass"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &self.view,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Load,
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                });
+                pass.set_pipeline(&self.multisample_composite_pipeline);
+                pass.set_bind_group(
+                    0,
+                    self.multisample_composite_bind_group
+                        .as_ref()
+                        .expect("MSAA target requires an overlay composite bind group"),
+                    &[],
+                );
+                pass.draw(0..3, 0..1);
+            }
+        } else {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("GhostEngine 2D triangle pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: self.multisample_view.as_ref().unwrap_or(&self.view),
-                    resolve_target: (self.sample_count > 1).then_some(&self.view),
+                    view: &self.view,
+                    resolve_target: None,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color {
-                            r: f64::from(clear_color.red * clear_color.alpha),
-                            g: f64::from(clear_color.green * clear_color.alpha),
-                            b: f64::from(clear_color.blue * clear_color.alpha),
-                            a: f64::from(clear_color.alpha),
-                        }),
+                        load: wgpu::LoadOp::Clear(clear),
                         store: wgpu::StoreOp::Store,
                     },
                 })],
@@ -9796,10 +9867,6 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         }
     }
 
-    #[cfg_attr(
-        any(target_os = "macos", target_os = "windows"),
-        ignore = "native 2x triangle resolve currently returns transparent pixels on Metal and D3D12"
-    )]
     #[test]
     fn two_sample_msaa_direct_triangle_resolve_preserves_opaque_interior() {
         let Some(context) = test_context() else {
