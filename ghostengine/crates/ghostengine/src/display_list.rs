@@ -4276,9 +4276,14 @@ fn gpu_append_native_round_capsule(
         )
     };
     let segments = gpu_round_cap_segments(radius);
-    let mut previous = point_on_cap(end, 0.0);
+    // Trace the end cap from its upper tangent to its lower tangent. The
+    // semicircle is centered on the endpoint, not on the stroke's longitudinal
+    // axis: starting at angle zero would cover only the lower half of the
+    // capsule and leave its upper interior transparent.
+    let mut previous = point_on_cap(end, -core::f32::consts::FRAC_PI_2);
     for step in 1..=segments {
-        let angle = core::f32::consts::PI * step as f32 / segments as f32;
+        let angle = -core::f32::consts::FRAC_PI_2
+            + core::f32::consts::PI * step as f32 / segments as f32;
         let current = point_on_cap(end, angle);
         gpu_append_native_stroke_triangle(
             [center, previous, current],
@@ -4289,8 +4294,8 @@ fn gpu_append_native_round_capsule(
         )?;
         previous = current;
     }
-    // Bridge the lower tangent before tracing the start semicircle.
-    let lower_start = point_on_cap(start, core::f32::consts::PI);
+    // Bridge the lower tangent between the two semicircles.
+    let lower_start = point_on_cap(start, core::f32::consts::FRAC_PI_2);
     gpu_append_native_stroke_triangle(
         [center, previous, lower_start],
         clip,
@@ -4300,7 +4305,8 @@ fn gpu_append_native_round_capsule(
     )?;
     previous = lower_start;
     for step in 1..=segments {
-        let angle = core::f32::consts::PI + core::f32::consts::PI * step as f32 / segments as f32;
+        let angle = core::f32::consts::FRAC_PI_2
+            + core::f32::consts::PI * step as f32 / segments as f32;
         let current = point_on_cap(start, angle);
         gpu_append_native_stroke_triangle(
             [center, previous, current],
@@ -4312,7 +4318,7 @@ fn gpu_append_native_round_capsule(
         previous = current;
     }
     // Close the convex fan along the upper tangent.
-    let upper_end = point_on_cap(end, 0.0);
+    let upper_end = point_on_cap(end, -core::f32::consts::FRAC_PI_2);
     gpu_append_native_stroke_triangle(
         [center, previous, upper_end],
         clip,
