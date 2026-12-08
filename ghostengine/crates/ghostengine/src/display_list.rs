@@ -3309,14 +3309,30 @@ fn gpu_append_native_stroke(
     clip: Rect, width: u32, height: u32, output: &mut Vec<crate::gpu::GpuTriangle>,
 ) -> Result<bool, crate::gpu::GpuRenderError> {
     let mut scratch = crate::gpu_tessellation::TessellationScratch::default();
-    gpu_append_native_stroke_with_scratch(geometry, style, color, antialias, clip, width, height, output, &mut scratch)
+    gpu_append_native_stroke_with_scratch(
+        geometry,
+        style,
+        color,
+        antialias,
+        clip,
+        width,
+        height,
+        output,
+        &mut scratch,
+    )
 }
 
 #[cfg(feature = "gpu-wgpu")]
 #[allow(clippy::too_many_arguments)]
 fn gpu_append_native_stroke_with_scratch(
-    geometry: &FlattenedPath, style: StrokeStyle, color: Color, antialias: bool,
-    clip: Rect, width: u32, height: u32, output: &mut Vec<crate::gpu::GpuTriangle>,
+    geometry: &FlattenedPath,
+    style: StrokeStyle,
+    color: Color,
+    antialias: bool,
+    clip: Rect,
+    width: u32,
+    height: u32,
+    output: &mut Vec<crate::gpu::GpuTriangle>,
     tessellation_scratch: &mut crate::gpu_tessellation::TessellationScratch,
 ) -> Result<bool, crate::gpu::GpuRenderError> {
     if color.a == 0 || width == 0 || height == 0 || geometry.subpaths.is_empty() {
@@ -3363,15 +3379,13 @@ fn gpu_append_native_stroke_with_scratch(
             && gpu_native_collinear_stroke_quad(&subpath.points, radius, style.cap).is_some()
         {
             2
-        } else if let Some(triangles) =
-            gpu_native_polyline_stroke_triangle_count_with_scratch(
-                &subpath.points,
-                radius,
-                style,
-                color,
-                tessellation_scratch,
-            )
-        {
+        } else if let Some(triangles) = gpu_native_polyline_stroke_triangle_count_with_scratch(
+            &subpath.points,
+            radius,
+            style,
+            color,
+            tessellation_scratch,
+        ) {
             triangles
         } else {
             return Ok(false);
@@ -3777,7 +3791,9 @@ fn gpu_with_native_translucent_polyline_mesh<R>(
             let dx = segment[1].x - segment[0].x;
             let dy = segment[1].y - segment[0].y;
             let length_squared = dx.mul_add(dx, dy * dy);
-            if !length_squared.is_finite() || length_squared <= f32::EPSILON { return None; }
+            if !length_squared.is_finite() || length_squared <= f32::EPSILON {
+                return None;
+            }
             let inverse_length = length_squared.sqrt().recip();
             directions.push((dx * inverse_length, dy * inverse_length));
         }
@@ -3827,8 +3843,14 @@ fn gpu_with_native_translucent_polyline_mesh<R>(
         }
         if style.cap == StrokeCap::Round {
             let (ux, uy) = directions[0];
-            gpu_append_translucent_stroke_arc(outline, points[0], radius, (-ux).atan2(uy),
-                -core::f32::consts::PI, gpu_round_cap_segments(radius))?;
+            gpu_append_translucent_stroke_arc(
+                outline,
+                points[0],
+                radius,
+                (-ux).atan2(uy),
+                -core::f32::consts::PI,
+                gpu_round_cap_segments(radius),
+            )?;
         }
         if outline.len() < 3 {
             return None;
