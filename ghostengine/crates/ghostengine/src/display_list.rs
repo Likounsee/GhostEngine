@@ -9888,7 +9888,10 @@ mod tests {
         )
         .unwrap();
 
-        assert!(!handled, "the invalid second subpath must request CPU fallback");
+        assert!(
+            !handled,
+            "the invalid second subpath must request CPU fallback"
+        );
         assert_eq!(
             triangles.len(),
             1,
