@@ -5474,7 +5474,7 @@ mod tests {
             Err(GpuInitError::AdapterUnavailable(_)) => return,
             Err(error) => panic!("available GPU adapter could not initialize: {error}"),
         };
-        let texture = crate::Texture::new(
+        let texture_a = crate::Texture::new(
             2,
             2,
             vec![
@@ -5484,7 +5484,19 @@ mod tests {
                 crate::Color::rgb(211, 197, 23),
             ],
         )
-        .expect("create recovery texture");
+        .expect("create first recovery texture");
+        let texture_b = crate::Texture::new(
+            2,
+            2,
+            vec![crate::Color::rgb(12, 34, 56); 4],
+        )
+        .expect("create second recovery texture");
+        let texture_c = crate::Texture::new(
+            2,
+            2,
+            vec![crate::Color::rgb(78, 90, 123); 4],
+        )
+        .expect("create third recovery texture");
         let mut original = GpuOffscreenTarget::new_with_antialiasing(
             &context,
             8,
@@ -5492,15 +5504,33 @@ mod tests {
             GpuAntialiasingMode::CpuCoverage,
         )
         .expect("create original target");
-        original
-            .render_texture(
-                &texture,
-                GpuRect::new(2.0, 1.0, 2.0, 2.0),
-                crate::texture::TextureFilter::Nearest,
-                Some(GpuColor::from(crate::Color::TRANSPARENT)),
-            )
-            .expect("upload texture to original target");
-        assert_eq!(original.cached_texture_count(), 1);
+        // Three 2x2 RGBA textures cannot all fit: touching A before inserting
+        // C must evict B, so the recovery snapshot contains A and C only.
+        original.set_texture_cache_budget_bytes(32);
+        let draw_texture = |target: &mut GpuOffscreenTarget<'_>,
+                            texture: &crate::Texture,
+                            x: f32| {
+            target
+                .render_texture(
+                    texture,
+                    GpuRect::new(x, 1.0, 2.0, 2.0),
+                    crate::texture::TextureFilter::Nearest,
+                    Some(GpuColor::from(crate::Color::TRANSPARENT)),
+                )
+                .expect("render texture in recovery cache fixture");
+        };
+        draw_texture(&mut original, &texture_a, 0.0);
+        draw_texture(&mut original, &texture_b, 2.0);
+        draw_texture(&mut original, &texture_a, 4.0);
+        draw_texture(&mut original, &texture_c, 6.0);
+        let texture_a_id = texture_a.gpu_cache_id();
+        let texture_b_id = texture_b.gpu_cache_id();
+        let texture_c_id = texture_c.gpu_cache_id();
+        assert_eq!(original.cached_texture_count(), 2);
+        assert_eq!(original.cached_texture_bytes(), 32);
+        assert!(original.texture_cache.contains_key(&texture_a_id));
+        assert!(!original.texture_cache.contains_key(&texture_b_id));
+        assert!(original.texture_cache.contains_key(&texture_c_id));
         let cached_bytes = original.cached_texture_bytes();
         let cache_budget = original.texture_cache_budget_bytes();
         original.set_display_list_cpu_workspace_budget(Some(64 * 1024));
@@ -5527,8 +5557,11 @@ mod tests {
             borrowed_replacement.antialiasing_mode(),
             GpuAntialiasingMode::CpuCoverage
         );
-        assert_eq!(borrowed_replacement.cached_texture_count(), 1);
+        assert_eq!(borrowed_replacement.cached_texture_count(), 2);
         assert_eq!(borrowed_replacement.cached_texture_bytes(), cached_bytes);
+        assert!(borrowed_replacement.texture_cache.contains_key(&texture_a_id));
+        assert!(!borrowed_replacement.texture_cache.contains_key(&texture_b_id));
+        assert!(borrowed_replacement.texture_cache.contains_key(&texture_c_id));
         assert_eq!(
             borrowed_replacement.texture_cache_budget_bytes(),
             cache_budget
@@ -5537,14 +5570,11 @@ mod tests {
             borrowed_replacement.display_list_cpu_workspace_budget(),
             Some(64 * 1024)
         );
-        borrowed_replacement
-            .render_texture(
-                &texture,
-                GpuRect::new(2.0, 1.0, 2.0, 2.0),
-                crate::texture::TextureFilter::Nearest,
-                Some(GpuColor::from(crate::Color::TRANSPARENT)),
-            )
-            .expect("render using borrowed restored texture cache");
+        draw_texture(&mut borrowed_replacement, &texture_b, 2.0);
+        assert_eq!(borrowed_replacement.cached_texture_count(), 2);
+        assert!(!borrowed_replacement.texture_cache.contains_key(&texture_a_id));
+        assert!(borrowed_replacement.texture_cache.contains_key(&texture_b_id));
+        assert!(borrowed_replacement.texture_cache.contains_key(&texture_c_id));
 
         let mut replacement = original
             .recreate_owned(replacement_context.clone())
@@ -5556,8 +5586,11 @@ mod tests {
             replacement.antialiasing_mode(),
             GpuAntialiasingMode::CpuCoverage
         );
-        assert_eq!(replacement.cached_texture_count(), 1);
+        assert_eq!(replacement.cached_texture_count(), 2);
         assert_eq!(replacement.cached_texture_bytes(), cached_bytes);
+        assert!(replacement.texture_cache.contains_key(&texture_a_id));
+        assert!(!replacement.texture_cache.contains_key(&texture_b_id));
+        assert!(replacement.texture_cache.contains_key(&texture_c_id));
         assert_eq!(replacement.texture_cache_budget_bytes(), cache_budget);
         assert_eq!(
             replacement.display_list_cpu_workspace_budget(),
@@ -5571,18 +5604,14 @@ mod tests {
             .expect("resize the restored target");
         assert_eq!(replacement.width, 11);
         assert_eq!(replacement.height, 7);
-        assert_eq!(replacement.cached_texture_count(), 1);
+        assert_eq!(replacement.cached_texture_count(), 2);
         assert_eq!(replacement.cached_texture_bytes(), cached_bytes);
 
-        replacement
-            .render_texture(
-                &texture,
-                GpuRect::new(2.0, 1.0, 2.0, 2.0),
-                crate::texture::TextureFilter::Nearest,
-                Some(GpuColor::from(crate::Color::TRANSPARENT)),
-            )
-            .expect("render using owned restored texture cache");
-        assert_eq!(replacement.cached_texture_count(), 1);
+        draw_texture(&mut replacement, &texture_c, 4.0);
+        assert_eq!(replacement.cached_texture_count(), 2);
+        assert!(!replacement.texture_cache.contains_key(&texture_a_id));
+        assert!(replacement.texture_cache.contains_key(&texture_b_id));
+        assert!(replacement.texture_cache.contains_key(&texture_c_id));
     }
 
     #[test]
