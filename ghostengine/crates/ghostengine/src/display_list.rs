@@ -3364,7 +3364,9 @@ fn gpu_append_native_stroke_with_scratch(
         {
             2
         } else if let Some(triangles) =
-            gpu_native_polyline_stroke_triangle_count(&subpath.points, radius, style, color, tessellation_scratch)
+            gpu_native_polyline_stroke_triangle_count_with_scratch(
+                &subpath.points, radius, style, color, tessellation_scratch,
+            )
         {
             triangles
         } else {
@@ -3464,7 +3466,7 @@ fn gpu_append_native_stroke_with_scratch(
                 target_bounds,
                 gpu_color,
                 output,
-                    tessellation_scratch,
+                tessellation_scratch,
             )?;
         }
     }
@@ -3651,6 +3653,17 @@ fn gpu_native_polyline_stroke_triangle_count(
     radius: f32,
     style: StrokeStyle,
     color: Color,
+) -> Option<usize> {
+    let mut scratch = crate::gpu_tessellation::TessellationScratch::default();
+    gpu_native_polyline_stroke_triangle_count_with_scratch(points, radius, style, color, &mut scratch)
+}
+
+#[cfg(feature = "gpu-wgpu")]
+fn gpu_native_polyline_stroke_triangle_count_with_scratch(
+    points: &[crate::Vector],
+    radius: f32,
+    style: StrokeStyle,
+    color: Color,
     scratch: &mut crate::gpu_tessellation::TessellationScratch,
 ) -> Option<usize> {
     if points.len() < 3 || !radius.is_finite() || radius <= 0.0 {
@@ -3728,12 +3741,15 @@ fn gpu_with_native_translucent_polyline_mesh<R>(
     }
 
     let mut geometry = core::mem::take(&mut scratch.stroke_geometry);
-    geometry.subpaths.clear();
-    if geometry.subpaths.try_reserve(1).is_err() {
-        scratch.stroke_geometry = geometry;
-        return None;
+    if geometry.subpaths.is_empty() {
+        if geometry.subpaths.try_reserve(1).is_err() {
+            scratch.stroke_geometry = geometry;
+            return None;
+        }
+        geometry.subpaths.push(crate::path::FlattenedSubpath::default());
+    } else {
+        geometry.subpaths.truncate(1);
     }
-    geometry.subpaths.push(crate::path::FlattenedSubpath::default());
 
     let result = (|| {
         let directions = &mut scratch.stroke_directions;
