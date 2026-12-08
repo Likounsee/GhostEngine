@@ -9679,9 +9679,46 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         target
             .render_display_list(&resized_list)
             .expect("render after resizing MSAA snapshot resources");
-        assert_eq!(
-            target.read_pixels().expect("read resized target").len(),
-            53 * 37 * 4
+        let resized_gpu_pixels = target.read_pixels().expect("read resized target");
+        assert_eq!(resized_gpu_pixels.len(), 53 * 37 * 4);
+        let resized_stats = target.last_display_list_stats();
+        if sample_count > 1 {
+            assert!(
+                resized_stats.gpu_multisample_batches > 0,
+                "resized target must keep executing native-MSAA batches"
+            );
+        } else {
+            assert!(
+                resized_stats.cpu_coverage_batches > 0,
+                "resized single-sample target must keep its CPU-coverage fallback"
+            );
+            assert_eq!(resized_stats.gpu_multisample_batches, 0);
+        }
+
+        // Verify that resize rebuilt the seed snapshot and its bind group with
+        // the new dimensions, not merely an attachment large enough to read.
+        let mut resized_cpu =
+            crate::Framebuffer::new(53, 37, crate::Color::rgb(5, 7, 9))
+                .expect("create resized CPU reference");
+        crate::DisplayListRenderer::new().replay(&resized_list, &mut resized_cpu);
+        let resized_cpu_pixels: Vec<u8> = resized_cpu
+            .pixels()
+            .iter()
+            .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
+            .collect();
+        let pixel_at = |pixels: &[u8], x: usize, y: usize| {
+            let offset = (y * 53 + x) * 4;
+            &pixels[offset..offset + 4]
+        };
+        super::tests::assert_premultiplied_rgba_matches_cpu(
+            pixel_at(&resized_gpu_pixels, 24, 15),
+            pixel_at(&resized_cpu_pixels, 24, 15),
+            "resized MSAA path interior pixel",
+        );
+        super::tests::assert_premultiplied_rgba_matches_cpu(
+            pixel_at(&resized_gpu_pixels, 50, 35),
+            pixel_at(&resized_cpu_pixels, 50, 35),
+            "resized MSAA path untouched pixel",
         );
     }
 
