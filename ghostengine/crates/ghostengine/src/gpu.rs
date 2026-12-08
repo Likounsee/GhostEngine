@@ -11498,6 +11498,93 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     }
 
     #[test]
+    fn translucent_bent_strokes_keep_cpu_coverage_fallback_and_match_cpu() {
+        let Some(context) = test_context() else {
+            return;
+        };
+
+        let width = 112;
+        let height = 96;
+        let clear = crate::Color::rgb(9, 13, 21);
+        let mut list = crate::DisplayList::new();
+        list.clear_color(clear);
+        list.push_clip(crate::Rect::new(8, 6, 96, 84));
+
+        let mut first = crate::Path::new();
+        first
+            .move_to(crate::Vector::new(16.0, 20.0))
+            .line_to(crate::Vector::new(52.0, 20.0))
+            .line_to(crate::Vector::new(52.0, 58.0))
+            .line_to(crate::Vector::new(88.0, 58.0));
+        list.stroke_path(
+            first,
+            crate::Transform2D::IDENTITY,
+            crate::StrokeStyle::new(10.0)
+                .with_cap(crate::StrokeCap::Butt)
+                .with_join(crate::StrokeJoin::Round),
+            crate::Color::rgba(230, 70, 30, 128),
+            0.1,
+        )
+        .expect("record first translucent bent stroke");
+
+        let mut second = crate::Path::new();
+        second
+            .move_to(crate::Vector::new(16.0, 70.0))
+            .line_to(crate::Vector::new(52.0, 70.0))
+            .line_to(crate::Vector::new(52.0, 32.0))
+            .line_to(crate::Vector::new(88.0, 32.0));
+        list.stroke_path(
+            second,
+            crate::Transform2D::IDENTITY,
+            crate::StrokeStyle::new(8.0)
+                .with_cap(crate::StrokeCap::Butt)
+                .with_join(crate::StrokeJoin::Bevel),
+            crate::Color::rgba(30, 140, 230, 150),
+            0.1,
+        )
+        .expect("record second translucent bent stroke");
+        assert!(list.pop_clip());
+
+        let mut gpu_target = GpuOffscreenTarget::new_with_antialiasing(
+            &context,
+            width,
+            height,
+            GpuAntialiasingMode::Multisample,
+        )
+        .expect("create translucent stroke fallback target");
+        gpu_target
+            .render_display_list(&list)
+            .expect("render translucent bent strokes");
+        let stats = gpu_target.last_display_list_stats();
+        assert!(
+            stats.cpu_coverage_batches > 0,
+            "translucent multi-segment strokes must use the CPU coverage fallback"
+        );
+        assert_eq!(
+            stats.gpu_multisample_batches, 0,
+            "translucent multi-segment strokes must not use overlapping native meshes"
+        );
+        let gpu_pixels = gpu_target
+            .read_pixels()
+            .expect("read translucent bent stroke pixels");
+
+        let mut cpu_target = crate::Framebuffer::new(width, height, clear)
+            .expect("create CPU translucent stroke reference");
+        crate::DisplayListRenderer::new().replay(&list, &mut cpu_target);
+        let cpu_pixels: Vec<u8> = cpu_target
+            .pixels()
+            .iter()
+            .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
+            .collect();
+
+        assert_premultiplied_rgba_matches_cpu(
+            &gpu_pixels,
+            &cpu_pixels,
+            "overlapping translucent bent stroke fallback parity",
+        );
+    }
+
+    #[test]
     fn closed_stroke_cpu_fallback_and_native_msaa_match_cpu_reference() {
         let Some(context) = test_context() else {
             return;
