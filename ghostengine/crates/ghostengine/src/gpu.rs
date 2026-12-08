@@ -9797,6 +9797,55 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     }
 
     #[test]
+    fn two_sample_msaa_direct_triangle_resolve_preserves_opaque_interior() {
+        let Some(context) = test_context() else {
+            return;
+        };
+
+        use wgpu::TextureFormatFeatureFlags as Flags;
+        let flags = context
+            ._adapter
+            .get_texture_format_features(wgpu::TextureFormat::Rgba8Unorm)
+            .flags;
+        if !flags.contains(Flags::MULTISAMPLE_X2 | Flags::MULTISAMPLE_RESOLVE) {
+            return;
+        }
+
+        let clear = crate::Color::rgb(11, 17, 23);
+        let color = crate::Color::rgb(30, 190, 230);
+        let triangle = GpuTriangle::new(
+            [
+                crate::Vector::new(14.25, 4.5),
+                crate::Vector::new(31.0, 7.25),
+                crate::Vector::new(22.0, 24.5),
+            ],
+            GpuColor::from(color),
+        );
+        let mut target = GpuOffscreenTarget::new_with_context_and_sample_count(
+            context,
+            40,
+            32,
+            GpuAntialiasingMode::Multisample,
+            2,
+        )
+        .expect("create forced two-sample direct-triangle target");
+
+        target
+            .render_triangles(&[triangle], GpuColor::from(clear))
+            .expect("render opaque triangle directly into the two-sample target");
+        let pixels = target
+            .read_pixels()
+            .expect("read directly resolved two-sample triangle");
+
+        let offset = (12 * 40 + 22) * 4;
+        assert_eq!(
+            &pixels[offset..offset + 4],
+            &[30, 190, 230, 255],
+            "the direct two-sample triangle pipeline must resolve a fully covered interior pixel"
+        );
+    }
+
+    #[test]
     fn multisample_interleaved_translucent_textures_and_gradients_match_cpu_reference() {
         let Some(context) = test_context() else {
             return;
