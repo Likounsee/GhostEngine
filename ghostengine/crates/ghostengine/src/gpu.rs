@@ -2390,10 +2390,12 @@ struct VertexOutput {
                     cache: None,
                 });
         let multisample_composite_shader =
-            context._device.create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some("GhostEngine MSAA overlay composite WGSL"),
-                source: wgpu::ShaderSource::Wgsl(
-                    r#"
+            context
+                ._device
+                .create_shader_module(wgpu::ShaderModuleDescriptor {
+                    label: Some("GhostEngine MSAA overlay composite WGSL"),
+                    source: wgpu::ShaderSource::Wgsl(
+                        r#"
 @group(0) @binding(0) var overlay_texture: texture_2d<f32>;
 
 struct VertexOutput {
@@ -2426,23 +2428,25 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     return textureLoad(overlay_texture, coordinate, 0);
 }
 "#
-                    .into(),
-                ),
-            });
+                        .into(),
+                    ),
+                });
         let multisample_composite_bind_group_layout =
-            context._device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some("GhostEngine MSAA overlay composite layout"),
-                entries: &[wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                }],
-            });
+            context
+                ._device
+                .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                    label: Some("GhostEngine MSAA overlay composite layout"),
+                    entries: &[wgpu::BindGroupLayoutEntry {
+                        binding: 0,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                            multisampled: false,
+                        },
+                        count: None,
+                    }],
+                });
         let multisample_composite_bind_group =
             multisample_resolve_view.as_ref().map(|resolve_view| {
                 context._device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -2473,31 +2477,33 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             },
         };
         let multisample_composite_pipeline =
-            context._device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("GhostEngine MSAA overlay composite pipeline"),
-                layout: Some(&multisample_composite_pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &multisample_composite_shader,
-                    entry_point: Some("vs_main"),
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                    buffers: &[],
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &multisample_composite_shader,
-                    entry_point: Some("fs_main"),
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: wgpu::TextureFormat::Rgba8Unorm,
-                        blend: Some(premultiplied_overlay_blend),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                primitive: wgpu::PrimitiveState::default(),
-                depth_stencil: None,
-                multisample: wgpu::MultisampleState::default(),
-                multiview: None,
-                cache: None,
-            });
+            context
+                ._device
+                .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some("GhostEngine MSAA overlay composite pipeline"),
+                    layout: Some(&multisample_composite_pipeline_layout),
+                    vertex: wgpu::VertexState {
+                        module: &multisample_composite_shader,
+                        entry_point: Some("vs_main"),
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                        buffers: &[],
+                    },
+                    fragment: Some(wgpu::FragmentState {
+                        module: &multisample_composite_shader,
+                        entry_point: Some("fs_main"),
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                        targets: &[Some(wgpu::ColorTargetState {
+                            format: wgpu::TextureFormat::Rgba8Unorm,
+                            blend: Some(premultiplied_overlay_blend),
+                            write_mask: wgpu::ColorWrites::ALL,
+                        })],
+                    }),
+                    primitive: wgpu::PrimitiveState::default(),
+                    depth_stencil: None,
+                    multisample: wgpu::MultisampleState::default(),
+                    multiview: None,
+                    cache: None,
+                });
 
         let gradient_vertex_buffer = context._device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("GhostEngine gradient instances"),
@@ -4409,14 +4415,16 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             .map(|texture| texture.create_view(&wgpu::TextureViewDescriptor::default()));
         let multisample_composite_bind_group =
             multisample_resolve_view.as_ref().map(|resolve_view| {
-                self.context._device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("GhostEngine resized MSAA overlay composite bind group"),
-                    layout: &self.multisample_composite_bind_group_layout,
-                    entries: &[wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::TextureView(resolve_view),
-                    }],
-                })
+                self.context
+                    ._device
+                    .create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: Some("GhostEngine resized MSAA overlay composite bind group"),
+                        layout: &self.multisample_composite_bind_group_layout,
+                        entries: &[wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: wgpu::BindingResource::TextureView(resolve_view),
+                        }],
+                    })
             });
         let viewport_bytes = viewport_uniform_bytes(width, height);
         self.context
@@ -9404,7 +9412,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     }
 
     #[test]
-    fn two_sample_msaa_seed_preserves_prior_hard_edges_and_background() {
+    fn two_sample_msaa_overlay_preserves_prior_hard_edges_and_background() {
         let Some(context) = test_context() else {
             return;
         };
@@ -9460,7 +9468,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         .expect("create forced two-sample target");
         target
             .render_display_list(&list)
-            .expect("render isolated two-sample seed sequence");
+            .expect("render isolated two-sample overlay sequence");
         let stats = target.last_display_list_stats();
         assert!(stats.gpu_multisample_batches > 0);
         assert!(stats.hard_edge_batches >= 2);
@@ -9471,14 +9479,14 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             &pixels[offset..offset + 4]
         }
 
-        // These pixels isolate seed/resolve correctness from translucent
-        // texture and gradient sampling: prior and trailing hard edges must
-        // survive the native-MSAA run, and untouched pixels must stay clear.
+        // These pixels isolate overlay composition from translucent texture
+        // and gradient sampling: prior and trailing hard edges must survive the
+        // native-MSAA run, and untouched pixels must stay clear.
         for (x, y) in [(4, 4), (34, 25), (0, 0), (38, 2), (22, 12)] {
             super::tests::assert_premultiplied_rgba_matches_cpu(
                 pixel_at(&gpu_pixels, x, y),
                 pixel_at(&cpu_pixels, x, y),
-                &format!("isolated 2x seed/resolve pixel ({x}, {y})"),
+                &format!("isolated 2x overlay/resolve pixel ({x}, {y})"),
             );
         }
     }
