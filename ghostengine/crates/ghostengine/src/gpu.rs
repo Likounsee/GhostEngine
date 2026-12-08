@@ -4863,12 +4863,11 @@ mod tests {
             usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
             mapped_at_creation: false,
         });
-        let mut encoder =
-            context
-                ._device
-                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                    label: Some("GhostEngine test texture-pixel readback encoder"),
-                });
+        let mut encoder = context
+            ._device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("GhostEngine test texture-pixel readback encoder"),
+            });
         encoder.copy_texture_to_buffer(
             wgpu::TexelCopyTextureInfo {
                 texture,
