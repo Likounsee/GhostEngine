@@ -4282,8 +4282,8 @@ fn gpu_append_native_round_capsule(
     // capsule and leave its upper interior transparent.
     let mut previous = point_on_cap(end, -core::f32::consts::FRAC_PI_2);
     for step in 1..=segments {
-        let angle = -core::f32::consts::FRAC_PI_2
-            + core::f32::consts::PI * step as f32 / segments as f32;
+        let angle =
+            -core::f32::consts::FRAC_PI_2 + core::f32::consts::PI * step as f32 / segments as f32;
         let current = point_on_cap(end, angle);
         gpu_append_native_stroke_triangle(
             [center, previous, current],
@@ -4305,8 +4305,8 @@ fn gpu_append_native_round_capsule(
     )?;
     previous = lower_start;
     for step in 1..=segments {
-        let angle = core::f32::consts::FRAC_PI_2
-            + core::f32::consts::PI * step as f32 / segments as f32;
+        let angle =
+            core::f32::consts::FRAC_PI_2 + core::f32::consts::PI * step as f32 / segments as f32;
         let current = point_on_cap(start, angle);
         gpu_append_native_stroke_triangle(
             [center, previous, current],
