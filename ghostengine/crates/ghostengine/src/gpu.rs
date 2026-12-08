@@ -939,8 +939,7 @@ fn display_list_coverage_runs(
     batches
         .chunk_by(|left, right| {
             let coverage = gpu_batch_coverage(left);
-            coverage == gpu_batch_coverage(right)
-                && coverage != GpuBatchCoverage::CpuCoverage
+            coverage == gpu_batch_coverage(right) && coverage != GpuBatchCoverage::CpuCoverage
         })
         .map(|run| (gpu_batch_coverage(&run[0]), run))
 }
