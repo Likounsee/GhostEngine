@@ -3309,32 +3309,6 @@ impl DisplayList {
 /// the target lacks multisampling, retain the coverage-rasterizer fallback.
 #[cfg(feature = "gpu-wgpu")]
 #[allow(clippy::too_many_arguments)]
-fn gpu_append_native_stroke(
-    geometry: &FlattenedPath,
-    style: StrokeStyle,
-    color: Color,
-    antialias: bool,
-    clip: Rect,
-    width: u32,
-    height: u32,
-    output: &mut Vec<crate::gpu::GpuTriangle>,
-) -> Result<bool, crate::gpu::GpuRenderError> {
-    let mut scratch = crate::gpu_tessellation::TessellationScratch::default();
-    gpu_append_native_stroke_with_scratch(
-        geometry,
-        style,
-        color,
-        antialias,
-        clip,
-        width,
-        height,
-        output,
-        &mut scratch,
-    )
-}
-
-#[cfg(feature = "gpu-wgpu")]
-#[allow(clippy::too_many_arguments)]
 fn gpu_append_native_stroke_with_scratch(
     geometry: &FlattenedPath,
     style: StrokeStyle,
@@ -3367,6 +3341,8 @@ fn gpu_append_native_stroke_with_scratch(
     }
 
     let radius = style.width * 0.5;
+    let output_start = output.len();
+    let gpu_color = crate::gpu::GpuColor::from(color);
     let mut triangle_count = 0_usize;
     let mut drawable_subpaths = 0_usize;
     // Validate and count before mutating the output, keeping fallback atomic.
@@ -3379,6 +3355,7 @@ fn gpu_append_native_stroke_with_scratch(
             let triangles =
                 gpu_native_closed_stroke_triangle_count(&subpath.points, radius, style, color);
             let Some(triangles) = triangles else {
+                output.truncate(output_start);
                 return Ok(false);
             };
             triangles
@@ -3390,6 +3367,21 @@ fn gpu_append_native_stroke_with_scratch(
             && gpu_native_collinear_stroke_quad(&subpath.points, radius, style.cap).is_some()
         {
             2
+        } else if color.a != u8::MAX {
+            if !gpu_append_native_translucent_polyline_stroke(
+                &subpath.points,
+                radius,
+                style,
+                effective_clip,
+                target_bounds,
+                gpu_color,
+                output,
+                tessellation_scratch,
+            )? {
+                output.truncate(output_start);
+                return Ok(false);
+            }
+            0
         } else if let Some(triangles) = gpu_native_polyline_stroke_triangle_count_with_scratch(
             &subpath.points,
             radius,
@@ -3399,6 +3391,7 @@ fn gpu_append_native_stroke_with_scratch(
         ) {
             triangles
         } else {
+            output.truncate(output_start);
             return Ok(false);
         };
         drawable_subpaths = drawable_subpaths.checked_add(1).ok_or(
@@ -3434,7 +3427,6 @@ fn gpu_append_native_stroke_with_scratch(
         }
     })?;
 
-    let gpu_color = crate::gpu::GpuColor::from(color);
     for subpath in &geometry.subpaths {
         if subpath.points.len() < 2 || gpu_stroke_subpath_is_degenerate(&subpath.points) {
             continue;
@@ -3449,6 +3441,15 @@ fn gpu_append_native_stroke_with_scratch(
                 target_bounds,
                 output,
             )?;
+        } else if color.a != u8::MAX
+            && !(style.cap == StrokeCap::Round
+                && gpu_native_collinear_stroke_capsule_basis(&subpath.points, radius).is_some())
+            && !(style.cap != StrokeCap::Round
+                && gpu_native_collinear_stroke_quad(&subpath.points, radius, style.cap).is_some())
+        {
+            // Non-collinear translucent polylines were tessellated and emitted
+            // during preflight so the mesh is generated exactly once.
+            continue;
         } else if style.cap == StrokeCap::Round {
             if let Some((start, end, unit_x, unit_y)) =
                 gpu_native_collinear_stroke_capsule_basis(&subpath.points, radius)
@@ -4109,6 +4110,50 @@ fn gpu_native_polyline_segment_quad(
 
 #[cfg(feature = "gpu-wgpu")]
 #[allow(clippy::too_many_arguments)]
+fn gpu_append_native_translucent_polyline_stroke(
+    points: &[crate::Vector],
+    radius: f32,
+    style: StrokeStyle,
+    clip: Rect,
+    target_bounds: Rect,
+    color: crate::gpu::GpuColor,
+    output: &mut Vec<crate::gpu::GpuTriangle>,
+    scratch: &mut crate::gpu_tessellation::TessellationScratch,
+) -> Result<bool, crate::gpu::GpuRenderError> {
+    let Some(result) =
+        gpu_with_native_translucent_polyline_mesh(points, radius, style, scratch, |mesh| {
+            let maximum_output = mesh.len().checked_mul(if clip == target_bounds { 1 } else { 5 })
+                .ok_or(crate::gpu::GpuRenderError::AllocationFailed {
+                    requested_bytes: usize::MAX,
+                })?;
+            output.try_reserve(maximum_output).map_err(|_| {
+                crate::gpu::GpuRenderError::AllocationFailed {
+                    requested_bytes: output
+                        .len()
+                        .saturating_add(maximum_output)
+                        .saturating_mul(core::mem::size_of::<crate::gpu::GpuTriangle>()),
+                }
+            })?;
+            for triangle in mesh.iter().copied() {
+                gpu_append_native_stroke_triangle(
+                    triangle,
+                    clip,
+                    target_bounds,
+                    color,
+                    output,
+                )?;
+            }
+            Ok(())
+        })
+    else {
+        return Ok(false);
+    };
+    result?;
+    Ok(true)
+}
+
+#[cfg(feature = "gpu-wgpu")]
+#[allow(clippy::too_many_arguments)]
 fn gpu_append_native_polyline_stroke(
     points: &[crate::Vector],
     radius: f32,
@@ -4119,33 +4164,7 @@ fn gpu_append_native_polyline_stroke(
     output: &mut Vec<crate::gpu::GpuTriangle>,
     scratch: &mut crate::gpu_tessellation::TessellationScratch,
 ) -> Result<(), crate::gpu::GpuRenderError> {
-    if color.alpha < 1.0 {
-        // The preflight count path builds the same deterministic outline and
-        // only routes here when it can be tessellated as one simple contour.
-        let Some(result) =
-            gpu_with_native_translucent_polyline_mesh(points, radius, style, scratch, |mesh| {
-                for triangle in mesh.iter().copied() {
-                    gpu_append_native_stroke_triangle(
-                        triangle,
-                        clip,
-                        target_bounds,
-                        color,
-                        output,
-                    )?;
-                }
-                Ok(())
-            })
-        else {
-            return Err(crate::gpu::GpuRenderError::AllocationFailed {
-                requested_bytes: points
-                    .len()
-                    .saturating_mul(core::mem::size_of::<crate::Vector>())
-                    .saturating_mul(4),
-            });
-        };
-        result?;
-        return Ok(());
-    }
+    debug_assert_eq!(color.alpha, 1.0, "translucent strokes are emitted during preflight");
     let last_segment = points.len() - 2;
     let square_extension = if style.cap == StrokeCap::Square {
         radius
