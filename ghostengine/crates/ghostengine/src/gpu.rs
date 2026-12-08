@@ -9907,15 +9907,23 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         target
             .render_triangles(&[triangle], super::GpuColor::from(clear))
             .expect("render opaque triangle directly into the two-sample target");
+        let resolved_overlay = target
+            .multisample_resolve_view
+            .as_ref()
+            .expect("forced two-sample target has a resolved overlay");
+        let overlay_pixel =
+            super::tests::read_texture_pixel(&target.context, resolved_overlay, 22, 12);
         let pixels = target
             .read_pixels()
             .expect("read directly resolved two-sample triangle");
 
         let offset = (12 * 40 + 22) * 4;
+        let background_offset = (0 * 40 + 0) * 4;
         assert_eq!(
             &pixels[offset..offset + 4],
             &[30, 190, 230, 255],
-            "the direct two-sample triangle pipeline must resolve a fully covered interior pixel"
+            "the direct two-sample triangle pipeline must resolve a fully covered interior pixel; resolved overlay pixel: {overlay_pixel:?}; untouched target pixel: {:?}",
+            &pixels[background_offset..background_offset + 4]
         );
     }
 
