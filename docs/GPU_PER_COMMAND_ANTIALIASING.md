@@ -2,12 +2,14 @@
 
 ## Status
 
-**Ordered mixed-sample execution is implemented. The native-MSAA run path now resolves
-into a transparent single-sample overlay and composites that overlay onto the authoritative
-target. This replaces the previous full-frame snapshot/seed approach, which lost pixels on
-Windows and macOS in forced 2x tests. The replacement path is under cross-backend CI and
-pixel-parity validation. Physical-device coverage remains open. Native 2x remains disabled
-in production until the replacement passes every backend.**
+**Ordered mixed-sample execution is implemented. Native-MSAA runs render into a transparent
+multisample overlay, resolve into a dedicated single-sample texture, and composite that
+premultiplied overlay over the authoritative target. The overlay path passes the Linux GPU
+suite and the mixed translucent-resource coverage. The forced native 2x path remains
+unverified on Windows and macOS: both backends advertise 2x format support but the path
+interior resolves transparent instead of producing its expected color. Production therefore
+continues to select 4x when supported, otherwise 1x CPU coverage. Physical-device coverage
+remains open.**
 
 Translation tags ordered batches as `HardEdge`, `CpuCoverage`, or `GpuMultisample`.
 Adjacent batches are coalesced only when both primitive type and coverage semantics match.
@@ -29,8 +31,8 @@ is resized. Target recreation after device loss constructs a fresh set of all re
 
 Do not treat successful compilation alone as proof of correct compositing. The new overlay
 path must pass the complete GPU pixel-reference matrix on Windows, Linux and macOS before
-the native 2x production gate can be reconsidered. Representative physical GPUs must still
-validate pixel output and fallback behavior.
+any additional sample count can be enabled in production. Representative physical GPUs
+must still validate pixel output and fallback behavior.
 
 ## Rendering model
 
@@ -42,8 +44,8 @@ For each ordered run:
    Do not multisample CPU-generated coverage a second time.
 3. **GPU-MSAA run:** clear the multisample scratch attachment to transparent, draw every
    batch in the run in original order, resolve into the reusable single-sample overlay,
-   then composite that premultiplied overlay over the authoritative target with
-   `One, OneMinusSrcAlpha` blending.
+   then composite that overlay onto the authoritative target with premultiplied source-over
+   blending.
 
 A sequence such as `hard, AA, hard, AA` remains four ordered runs. Runs may be coalesced
 only when adjacent and semantically identical. Never sort or globally group batches by
@@ -86,7 +88,8 @@ The implementation uses:
 
 The overlay is transparent outside the native-MSAA geometry. This means the composite pass
 preserves the authoritative target where the MSAA run did not draw, without requiring a
-full-frame snapshot, copy, or seed pass.
+full-frame snapshot, copy, or seed pass. Transparent overlay fragments are discarded by the
+composite shader so they cannot affect pixels outside native-AA geometry.
 
 Texture cache entries, gradient lookup resources and vertex buffers remain shared across
 runs. Run segmentation does not trigger per-run CPU texture re-upload or LUT regeneration.
@@ -99,6 +102,7 @@ runs. Run segmentation does not trigger per-run CPU texture re-upload or LUT reg
 - Resolve each native-AA run exactly once into the dedicated overlay texture.
 - Composite the resolved premultiplied overlay with source factor `One` and destination
   factor `OneMinusSrcAlpha`; do not multiply its RGB by alpha a second time.
+- Discard zero-alpha overlay fragments before composition.
 - Preserve the original order of every display-list command, including translucent
   interleavings across rectangles, triangles, textures and gradients.
 - A `Clear` command resets the accumulated target and discards all prior runs during
@@ -131,8 +135,10 @@ Adapter-backed tests cover:
     counts through a test-only sample-count override, with hard-edge pixels, untouched clear
     pixels, per-coverage execution counters and CPU-reference parity; the same test runs the
     CPU-coverage fallback at 1x;
-13. a focused forced-2x regression checks preservation of prior hard-edge pixels, trailing
-    hard-edge pixels and untouched background across a native-MSAA run;
+13. a focused forced-2x regression verifies that prior hard-edge content is preserved,
+    the resolved overlay remains transparent outside geometry, and an interior path pixel
+    resolves to the expected color. It is exercised on Linux only while Windows and macOS
+    have backend-specific 2x failures;
 14. a controlled `Device::destroy()` event reaches the registered WGPU device-lost callback,
     rejects full and regional readback, rendering and resize with `GpuRenderError::DeviceLost`,
     leaves caller-owned readback storage and target dimensions unchanged, and permits target
@@ -141,9 +147,8 @@ Adapter-backed tests cover:
 
 Still required before completion:
 
-- pass the new resolved-overlay implementation on Linux, Windows and macOS, including
-  forced 2x and mixed translucent-resource pixel-parity tests; keep production 2x disabled
-  until that is proven;
+- fix the native 2x path on Metal and D3D12, then run forced-2x and mixed translucent-resource
+  pixel-parity tests on all three backends; keep production 2x disabled until that is proven;
 - broader pixel-reference comparisons for translucent hard/AA/hard and overlapping
   native-MSAA runs, especially edge pixels where CPU supersampling and GPU MSAA differ;
 - physical device-loss scenarios such as driver resets, TDRs, GPU removal and recovery
