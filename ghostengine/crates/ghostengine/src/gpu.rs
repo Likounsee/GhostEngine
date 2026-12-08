@@ -9397,10 +9397,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         let clear = crate::Color::rgb(11, 17, 23);
         let mut list = crate::DisplayList::new();
         list.clear_color(clear);
-        list.fill_rect(
-            crate::Rect::new(2, 2, 8, 7),
-            crate::Color::rgb(221, 43, 29),
-        );
+        list.fill_rect(crate::Rect::new(2, 2, 8, 7), crate::Color::rgb(221, 43, 29));
 
         let mut path = crate::Path::new();
         path.move_to(crate::Vector::new(14.25, 4.5))
