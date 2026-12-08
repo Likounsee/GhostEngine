@@ -5514,12 +5514,48 @@ mod tests {
                 Err(GpuInitError::AdapterUnavailable(_)) => return,
                 Err(error) => panic!("replacement GPU context could not initialize: {error}"),
             };
+        // Exercise the borrowed and owned recovery APIs against the same
+        // replacement device. Both must restore policy, budgets and resident
+        // CPU-backed assets rather than only rebuilding the render target.
+        let mut borrowed_replacement = original
+            .recreate(&replacement_context)
+            .expect("recreate borrowed target and restore resident textures");
+        assert!(!borrowed_replacement.is_device_lost());
+        assert_eq!(borrowed_replacement.width, 8);
+        assert_eq!(borrowed_replacement.height, 6);
+        assert_eq!(
+            borrowed_replacement.antialiasing_mode(),
+            GpuAntialiasingMode::CpuCoverage
+        );
+        assert_eq!(borrowed_replacement.cached_texture_count(), 1);
+        assert_eq!(borrowed_replacement.cached_texture_bytes(), cached_bytes);
+        assert_eq!(
+            borrowed_replacement.texture_cache_budget_bytes(),
+            cache_budget
+        );
+        assert_eq!(
+            borrowed_replacement.display_list_cpu_workspace_budget(),
+            Some(64 * 1024)
+        );
+        borrowed_replacement
+            .render_texture(
+                &texture,
+                GpuRect::new(2.0, 1.0, 2.0, 2.0),
+                crate::texture::TextureFilter::Nearest,
+                Some(GpuColor::from(crate::Color::TRANSPARENT)),
+            )
+            .expect("render using borrowed restored texture cache");
+
         let mut replacement = original
-            .recreate_owned(replacement_context)
-            .expect("recreate target and restore resident textures on a new context");
+            .recreate_owned(replacement_context.clone())
+            .expect("recreate owned target and restore resident textures");
         assert!(!replacement.is_device_lost());
         assert_eq!(replacement.width, 8);
         assert_eq!(replacement.height, 6);
+        assert_eq!(
+            replacement.antialiasing_mode(),
+            GpuAntialiasingMode::CpuCoverage
+        );
         assert_eq!(replacement.cached_texture_count(), 1);
         assert_eq!(replacement.cached_texture_bytes(), cached_bytes);
         assert_eq!(replacement.texture_cache_budget_bytes(), cache_budget);
@@ -5545,7 +5581,7 @@ mod tests {
                 crate::texture::TextureFilter::Nearest,
                 Some(GpuColor::from(crate::Color::TRANSPARENT)),
             )
-            .expect("render using restored texture cache");
+            .expect("render using owned restored texture cache");
         assert_eq!(replacement.cached_texture_count(), 1);
     }
 
