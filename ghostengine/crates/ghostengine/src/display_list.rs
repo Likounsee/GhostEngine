@@ -5864,6 +5864,9 @@ fn gpu_record_display_list_batch(
         _ => {}
     }
 
+    // CPU-generated coverage can contain translucent pixels whose order is
+    // semantically significant when commands overlap. Keep command boundaries
+    // as separate draw calls instead of coalescing adjacent CpuCoverage runs.
     if let Some(previous) = batches.last_mut() {
         let merged = match (previous, batch) {
             (
@@ -5877,7 +5880,9 @@ fn gpu_record_display_list_batch(
                     count: next_count,
                     coverage: next_coverage,
                 },
-            ) if *coverage == next_coverage && start.checked_add(*count) == Some(next_start) => {
+            ) if *coverage != crate::gpu::GpuBatchCoverage::CpuCoverage
+                && *coverage == next_coverage
+                && start.checked_add(*count) == Some(next_start) => {
                 *count = count.checked_add(next_count).ok_or(
                     crate::gpu::GpuRenderError::AllocationFailed {
                         requested_bytes: usize::MAX,
@@ -5896,7 +5901,9 @@ fn gpu_record_display_list_batch(
                     count: next_count,
                     coverage: next_coverage,
                 },
-            ) if *coverage == next_coverage && start.checked_add(*count) == Some(next_start) => {
+            ) if *coverage != crate::gpu::GpuBatchCoverage::CpuCoverage
+                && *coverage == next_coverage
+                && start.checked_add(*count) == Some(next_start) => {
                 *count = count.checked_add(next_count).ok_or(
                     crate::gpu::GpuRenderError::AllocationFailed {
                         requested_bytes: usize::MAX,
@@ -5915,7 +5922,9 @@ fn gpu_record_display_list_batch(
                     count: next_count,
                     coverage: next_coverage,
                 },
-            ) if *coverage == next_coverage && start.checked_add(*count) == Some(next_start) => {
+            ) if *coverage != crate::gpu::GpuBatchCoverage::CpuCoverage
+                && *coverage == next_coverage
+                && start.checked_add(*count) == Some(next_start) => {
                 *count = count.checked_add(next_count).ok_or(
                     crate::gpu::GpuRenderError::AllocationFailed {
                         requested_bytes: usize::MAX,
@@ -5934,7 +5943,9 @@ fn gpu_record_display_list_batch(
                     count: next_count,
                     coverage: next_coverage,
                 },
-            ) if *coverage == next_coverage && start.checked_add(*count) == Some(next_start) => {
+            ) if *coverage != crate::gpu::GpuBatchCoverage::CpuCoverage
+                && *coverage == next_coverage
+                && start.checked_add(*count) == Some(next_start) => {
                 *count = count.checked_add(next_count).ok_or(
                     crate::gpu::GpuRenderError::AllocationFailed {
                         requested_bytes: usize::MAX,
@@ -10316,6 +10327,49 @@ mod tests {
                 ..
             }
         )));
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
+    fn gpu_cpu_coverage_batches_preserve_command_boundaries() {
+        use crate::gpu::{GpuBatchCoverage::CpuCoverage, GpuDisplayListBatch::Rectangles};
+
+        let mut batches = Vec::new();
+        super::gpu_record_display_list_batch(
+            &mut batches,
+            Rectangles {
+                start: 0,
+                count: 2,
+                coverage: CpuCoverage,
+            },
+        )
+        .unwrap();
+        super::gpu_record_display_list_batch(
+            &mut batches,
+            Rectangles {
+                start: 2,
+                count: 3,
+                coverage: CpuCoverage,
+            },
+        )
+        .unwrap();
+
+        assert_eq!(
+            batches,
+            [
+                Rectangles {
+                    start: 0,
+                    count: 2,
+                    coverage: CpuCoverage,
+                },
+                Rectangles {
+                    start: 2,
+                    count: 3,
+                    coverage: CpuCoverage,
+                },
+            ],
+            "separate CPU-coverage commands must retain their compositing order",
+        );
     }
 
     #[cfg(feature = "gpu-wgpu")]
