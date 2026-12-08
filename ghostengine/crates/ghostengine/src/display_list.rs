@@ -4079,18 +4079,19 @@ fn gpu_stroke_outline_is_simple(outline: &[crate::Vector]) -> bool {
         return false;
     }
     let edge_count = outline.len();
-    for first in 0..edge_count {
+    for (first, &first_start) in outline.iter().enumerate() {
         let first_next = (first + 1) % edge_count;
-        for second in first + 2..edge_count {
+        let first_end = outline[first_next];
+        for (second, &second_start) in outline.iter().enumerate().skip(first + 2) {
             let second_next = (second + 1) % edge_count;
             // The first and last edges are adjacent through the closed seam.
             if first == 0 && second_next == 0 {
                 continue;
             }
             if gpu_stroke_segments_intersect(
-                outline[first],
-                outline[first_next],
-                outline[second],
+                first_start,
+                first_end,
+                second_start,
                 outline[second_next],
             ) {
                 return false;
@@ -9299,7 +9300,7 @@ mod tests {
 
     #[cfg(feature = "gpu-wgpu")]
     #[test]
-    fn gpu_translation_clips_native_single_bend_mesh_and_preserves_alpha_fallback() {
+    fn gpu_translation_clips_native_single_bend_mesh_and_uses_translucent_union_mesh() {
         let mut path = Path::new();
         path.move_to(crate::Vector::new(2.0, 4.0))
             .line_to(crate::Vector::new(8.0, 4.0))
@@ -9479,7 +9480,7 @@ mod tests {
 
     #[cfg(feature = "gpu-wgpu")]
     #[test]
-    fn gpu_translation_keeps_translucent_native_polyline_candidates_on_coverage_fallback() {
+    fn gpu_translation_uses_native_translucent_union_mesh_for_cap_join_matrix() {
         let mut path = Path::new();
         path.move_to(crate::Vector::new(2.0, 4.0))
             .line_to(crate::Vector::new(8.0, 4.0))
