@@ -255,21 +255,52 @@ where
         // If surface configuration then fails, the next resize event can retry
         // without leaving the swapchain ahead of the authoritative image.
         if size.width != 0 && size.height != 0 {
-            let offscreen = self.offscreen.as_mut().ok_or_else(|| {
-                NativeWindowError::Backend("GPU render target is not initialized".into())
-            })?;
-            offscreen
-                .resize(size.width, size.height)
-                .map_err(|error| NativeWindowError::Backend(error.to_string()))?;
+            let resize_result = {
+                let offscreen = self.offscreen.as_mut().ok_or_else(|| {
+                    NativeWindowError::Backend("GPU render target is not initialized".into())
+                })?;
+                offscreen.resize(size.width, size.height)
+            };
+            if let Err(error) = resize_result {
+                // Device loss can race the initial check above. Recover here
+                // instead of turning a transient loss during allocation into
+                // a fatal window-event failure.
+                if self
+                    .offscreen
+                    .as_ref()
+                    .is_some_and(GpuOffscreenTarget::is_device_lost)
+                {
+                    if let Some(window) = self.window.clone() {
+                        self.recover_gpu(window)?;
+                        return Ok(());
+                    }
+                }
+                return Err(NativeWindowError::Backend(error.to_string()));
+            }
         }
 
-        let surface = self
-            .surface
-            .as_mut()
-            .ok_or_else(|| NativeWindowError::Backend("GPU surface is not initialized".into()))?;
-        surface
-            .resize(size.width, size.height)
-            .map_err(|error| NativeWindowError::Backend(error.to_string()))?;
+        let surface_resize_result = {
+            let surface = self.surface.as_mut().ok_or_else(|| {
+                NativeWindowError::Backend("GPU surface is not initialized".into())
+            })?;
+            surface.resize(size.width, size.height)
+        };
+        if let Err(error) = surface_resize_result {
+            // The device may be lost after the off-screen resize completed but
+            // before the swapchain was reconfigured. Rebuild both resources as
+            // one recovery operation so their dimensions/context cannot drift.
+            if self
+                .offscreen
+                .as_ref()
+                .is_some_and(GpuOffscreenTarget::is_device_lost)
+            {
+                if let Some(window) = self.window.clone() {
+                    self.recover_gpu(window)?;
+                    return Ok(());
+                }
+            }
+            return Err(NativeWindowError::Backend(error.to_string()));
+        }
 
         self.drawable_size = next_size;
         self.pending_events.push(HostEvent::Resized {
