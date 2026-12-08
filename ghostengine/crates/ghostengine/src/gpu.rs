@@ -11834,9 +11834,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
                 max_difference <= 96,
                 "open-stroke MSAA/CPU coverage diverged at pixel {index}: GPU={gpu:?}, CPU={cpu:?}"
             );
-            if gpu[..3] != [clear.r, clear.g, clear.b]
-                && gpu[..3] != [231, 113, 47]
-            {
+            if gpu[..3] != [clear.r, clear.g, clear.b] && gpu[..3] != [231, 113, 47] {
                 partially_covered_pixels += 1;
             }
         }
