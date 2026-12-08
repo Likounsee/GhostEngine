@@ -9192,8 +9192,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         // native sample count; 2x remains gated until cross-backend parity passes.
         if flags.contains(Flags::MULTISAMPLE_X4 | resolve) {
             let sample_count = 4;
-            let attachment =
-                super::create_multisample_attachment(&context, 16, 12, sample_count);
+            let attachment = super::create_multisample_attachment(&context, 16, 12, sample_count);
             assert!(
                 attachment.is_some(),
                 "adapter advertised {sample_count}x MSAA but attachment creation failed"

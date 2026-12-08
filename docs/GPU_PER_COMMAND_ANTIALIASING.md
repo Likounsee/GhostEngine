@@ -26,11 +26,10 @@ the target is resized. Target recreation after device loss constructs a fresh se
 resources.
 
 The implementation is not yet considered complete: representative physical GPUs must
-validate pixel output and fallback behavior. The GPU backend workflow passed on commit
-a951274; Rust 1.87 passed on the subsequent validation run, but its full lint/test matrix
-was superseded before completion. The current ordered translucent pixel-reference test
-and target-recreation assertions require a green CI run on their exact commit. Do not treat
-successful compilation alone as proof of correct compositing.
+validate pixel output and fallback behavior. The GPU backend workflow passed on commit b2be539 on Linux, Windows and macOS. The
+follow-up commit 8198d7f fixed Clippy's single-element-loop findings; its complete lint/test
+and GPU workflow must pass before this implementation is considered validated. Do not
+treat successful compilation alone as proof of correct compositing.
 
 ## Rendering model
 
@@ -124,10 +123,10 @@ Adapter-backed tests currently cover:
 9. target resize rebuilds the MSAA snapshot resources before another native-AA render;
 10. adapters with no supported MSAA count take the single-sample fallback branch;
 11. the enabled 4x native sample count advertised by the active adapter creates a real
-    multisample attachment, target selection matches the adapter's highest supported count,
+    multisample attachment, target selection matches the adapter's highest validated count,
     and CPU-coverage mode remains single-sample;
-12. the complete display-list renderer is exercised at each adapter-supported native count
-    (4x and/or 2x) through a test-only sample-count override, with hard-edge pixels,
+12. the complete display-list renderer is exercised at each enabled adapter-supported native
+    count (4x only) through a test-only sample-count override, with hard-edge pixels,
     untouched clear pixels, per-coverage execution counters and CPU-reference parity over
     more than half of the target checked; the same test runs the CPU-coverage fallback at 1x;
 13. a controlled `Device::destroy()` event reaches the registered WGPU device-lost callback,
