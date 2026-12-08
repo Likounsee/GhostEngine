@@ -11884,7 +11884,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         list.line(
             crate::Point::new(2, 10),
             crate::Point::new(88, 52),
-            crate::Color::rgba(231, 91, 47, 191),
+            crate::Color::rgb(231, 91, 47),
         );
         list.line(
             crate::Point::new(18, 2),
