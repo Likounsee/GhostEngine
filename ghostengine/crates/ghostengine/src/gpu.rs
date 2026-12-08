@@ -9541,9 +9541,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
                     super::tests::assert_premultiplied_rgba_matches_cpu(
                         &gpu_pixels[offset..offset + 4],
                         &cpu_pixels[offset..offset + 4],
-                        &format!(
-                            "interleaved translucent resources at {sample_count}x ({x}, {y})"
-                        ),
+                        &format!("interleaved translucent resources at {sample_count}x ({x}, {y})"),
                     );
                     compared_pixels += 1;
                 }

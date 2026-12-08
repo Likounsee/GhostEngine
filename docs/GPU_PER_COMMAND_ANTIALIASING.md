@@ -78,7 +78,7 @@ The implementation uses:
 
 - sample-count-1 pipelines for hard-edge and CPU-coverage draws;
 - sample-count-N pipelines for native AA draws, using only counts supported by the target
-  format (currently 4x, 2x, or 1x);
+  format (currently 4x or 1x);
 - a reusable multisample render attachment;
 - a reusable single-sample snapshot texture with `COPY_DST | TEXTURE_BINDING` usage;
 - a seed pipeline and bind group that initialize every MSAA sample from the snapshot;
@@ -116,14 +116,14 @@ Adapter-backed tests currently cover:
    narrow band around the AA triangle boundary, and checks an untouched background pixel;
 7. a dedicated translucent-resource sequence places a linear gradient and texture
    before a native-MSAA path, then another texture and gradient after its resolve; this
-   sequence is executed at every adapter-supported native sample count (4x and/or 2x), and
+   sequence is executed at every adapter-supported native sample count (4x), and
    more than half of each target is compared pixel-by-pixel with the layered CPU display-list
    reference, excluding only the narrow AA contour band;
 8. a Clear following both hard-edge and antialiased path commands discards all prior
    content, including geometry that would otherwise enter an MSAA run;
 9. target resize rebuilds the MSAA snapshot resources before another native-AA render;
 10. adapters with no supported MSAA count take the single-sample fallback branch;
-11. every native sample count advertised by the active adapter (4x and/or 2x) creates a real
+11. the enabled 4x native sample count advertised by the active adapter creates a real
     multisample attachment, target selection matches the adapter's highest supported count,
     and CPU-coverage mode remains single-sample;
 12. the complete display-list renderer is exercised at each adapter-supported native count
