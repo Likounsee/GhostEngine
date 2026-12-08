@@ -11860,6 +11860,92 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     }
 
     #[test]
+    fn translucent_single_segment_strokes_use_native_msaa() {
+        let Some(context) = test_context() else {
+            return;
+        };
+
+        let width = 72;
+        let height = 48;
+        let clear = crate::Color::rgb(17, 23, 31);
+        let color = crate::Color::rgba(231, 113, 47, 191);
+        let caps = [
+            crate::StrokeCap::Butt,
+            crate::StrokeCap::Square,
+            crate::StrokeCap::Round,
+        ];
+        let mut list = crate::DisplayList::new();
+        list.clear_color(clear);
+
+        for (index, cap) in caps.into_iter().enumerate() {
+            let y = 8.0 + index as f32 * 15.0;
+            let mut path = crate::Path::new();
+            path.move_to(crate::Vector::new(16.0, y))
+                .line_to(crate::Vector::new(54.0, y));
+            list.stroke_path(
+                path,
+                crate::Transform2D::IDENTITY,
+                crate::StrokeStyle::new(6.0).with_cap(cap),
+                color,
+                0.1,
+            )
+            .expect("record translucent single-segment stroke");
+        }
+
+        let mut target = super::GpuOffscreenTarget::new_with_antialiasing(
+            &context,
+            width,
+            height,
+            super::GpuAntialiasingMode::Multisample,
+        )
+        .expect("create translucent stroke MSAA target");
+        let sample_count = target.antialiasing_sample_count();
+        target
+            .render_display_list(&list)
+            .expect("render translucent single-segment strokes");
+        let stats = target.last_display_list_stats();
+        if sample_count > 1 {
+            assert!(
+                stats.gpu_multisample_batches > 0,
+                "supported translucent single-segment strokes should use native MSAA"
+            );
+            assert_eq!(
+                stats.cpu_coverage_batches, 0,
+                "supported translucent single-segment strokes should not use CPU coverage"
+            );
+        } else {
+            assert_eq!(stats.gpu_multisample_batches, 0);
+            assert!(
+                stats.cpu_coverage_batches > 0,
+                "single-sample adapters must preserve the CPU coverage fallback"
+            );
+        }
+
+        let gpu_pixels = target
+            .read_pixels()
+            .expect("read translucent native stroke output");
+        let mut cpu_target =
+            crate::Framebuffer::new(width, height, clear).expect("create CPU stroke reference");
+        crate::DisplayListRenderer::new().replay(&list, &mut cpu_target);
+        let cpu_pixels: Vec<u8> = cpu_target
+            .pixels()
+            .iter()
+            .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
+            .collect();
+
+        for (index, cap) in caps.into_iter().enumerate() {
+            let x = 34_usize;
+            let y = 8 + index * 15;
+            let offset = (y * width as usize + x) * 4;
+            super::tests::assert_premultiplied_rgba_matches_cpu(
+                &gpu_pixels[offset..offset + 4],
+                &cpu_pixels[offset..offset + 4],
+                &format!("translucent {cap:?} stroke interior"),
+            );
+        }
+    }
+
+    #[test]
     fn antialiased_open_stroke_coverage_matches_cpu_pixels() {
         let Some(context) = test_context() else {
             return;
