@@ -5597,6 +5597,13 @@ mod tests {
             Some(64 * 1024)
         );
 
+        // Re-uploading B must evict the least-recently-used A after recovery.
+        draw_texture(&mut replacement, &texture_b, 2.0);
+        assert_eq!(replacement.cached_texture_count(), 2);
+        assert!(!replacement.texture_cache.contains_key(&texture_a_id));
+        assert!(replacement.texture_cache.contains_key(&texture_b_id));
+        assert!(replacement.texture_cache.contains_key(&texture_c_id));
+
         // A replacement target must remain usable when the native window was
         // resized while the previous device was being lost.
         replacement
@@ -5607,11 +5614,13 @@ mod tests {
         assert_eq!(replacement.cached_texture_count(), 2);
         assert_eq!(replacement.cached_texture_bytes(), cached_bytes);
 
-        draw_texture(&mut replacement, &texture_c, 4.0);
+        // After resize, re-uploading A must evict C, preserving the restored
+        // LRU order and proving that cache reuse still works on the new target.
+        draw_texture(&mut replacement, &texture_a, 4.0);
         assert_eq!(replacement.cached_texture_count(), 2);
-        assert!(!replacement.texture_cache.contains_key(&texture_a_id));
+        assert!(replacement.texture_cache.contains_key(&texture_a_id));
         assert!(replacement.texture_cache.contains_key(&texture_b_id));
-        assert!(replacement.texture_cache.contains_key(&texture_c_id));
+        assert!(!replacement.texture_cache.contains_key(&texture_c_id));
     }
 
     #[test]
