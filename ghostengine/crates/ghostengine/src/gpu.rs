@@ -4049,12 +4049,80 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("GhostEngine textured quad encoder"),
                 });
-        {
+        if self.sample_count > 1 {
+            if let Some(color) = clear_color {
+                let _clear = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("GhostEngine native GPU texture target clear pass"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &self.view,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color {
+                                r: f64::from(color.red * color.alpha),
+                                g: f64::from(color.green * color.alpha),
+                                b: f64::from(color.blue * color.alpha),
+                                a: f64::from(color.alpha),
+                            }),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                });
+            }
+            {
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("GhostEngine native GPU texture overlay pass"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: self.multisample_view.as_ref().expect("MSAA target attachment"),
+                        resolve_target: self.multisample_resolve_view.as_ref(),
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                });
+                pass.set_pipeline(&self.texture_pipeline);
+                pass.set_bind_group(0, &self.bind_group, &[]);
+                pass.set_bind_group(1, texture_bind_group, &[]);
+                pass.set_vertex_buffer(0, self.texture_vertex_buffer.slice(..));
+                pass.draw(0..6, 0..1);
+            }
+            {
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("GhostEngine native GPU texture overlay composite pass"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &self.view,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Load,
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                });
+                pass.set_pipeline(&self.multisample_composite_pipeline);
+                pass.set_bind_group(
+                    0,
+                    self.multisample_composite_bind_group
+                        .as_ref()
+                        .expect("MSAA target overlay composite bind group"),
+                    &[],
+                );
+                pass.draw(0..3, 0..1);
+            }
+        } else {
             let load = match clear_color {
                 Some(color) => wgpu::LoadOp::Clear(wgpu::Color {
-                    r: f64::from(color.red),
-                    g: f64::from(color.green),
-                    b: f64::from(color.blue),
+                    r: f64::from(color.red * color.alpha),
+                    g: f64::from(color.green * color.alpha),
+                    b: f64::from(color.blue * color.alpha),
                     a: f64::from(color.alpha),
                 }),
                 None => wgpu::LoadOp::Load,
@@ -4062,12 +4130,9 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("GhostEngine native GPU texture pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: self.multisample_view.as_ref().unwrap_or(&self.view),
-                    resolve_target: (self.sample_count > 1).then_some(&self.view),
-                    ops: wgpu::Operations {
-                        load,
-                        store: wgpu::StoreOp::Store,
-                    },
+                    view: &self.view,
+                    resolve_target: None,
+                    ops: wgpu::Operations { load, store: wgpu::StoreOp::Store },
                 })],
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
@@ -4155,31 +4220,106 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         let mut encoder = self.context._device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("GhostEngine batched texture regions encoder"),
         });
-        {
+        if self.sample_count > 1 {
+            if let Some(color) = clear_color {
+                let _clear = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("GhostEngine batched texture regions target clear pass"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &self.view,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color {
+                                r: f64::from(color.red * color.alpha),
+                                g: f64::from(color.green * color.alpha),
+                                b: f64::from(color.blue * color.alpha),
+                                a: f64::from(color.alpha),
+                            }),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                });
+            }
+            {
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("GhostEngine batched texture regions overlay pass"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: self.multisample_view.as_ref().expect("MSAA target attachment"),
+                        resolve_target: self.multisample_resolve_view.as_ref(),
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                });
+                pass.set_pipeline(&self.texture_pipeline);
+                pass.set_bind_group(0, &self.bind_group, &[]);
+                pass.set_bind_group(1, texture_bind_group, &[]);
+                pass.set_vertex_buffer(0, self.texture_vertex_buffer.slice(..));
+                for index in 0..regions.len() {
+                    let first = (index * 6) as u32;
+                    pass.draw(first..first + 6, 0..1);
+                }
+            }
+            {
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("GhostEngine batched texture regions overlay composite pass"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &self.view,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Load,
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                });
+                pass.set_pipeline(&self.multisample_composite_pipeline);
+                pass.set_bind_group(
+                    0,
+                    self.multisample_composite_bind_group
+                        .as_ref()
+                        .expect("MSAA target overlay composite bind group"),
+                    &[],
+                );
+                pass.draw(0..3, 0..1);
+            }
+        } else {
             let load = match clear_color {
                 Some(color) => wgpu::LoadOp::Clear(wgpu::Color {
-                    r: f64::from(color.red), g: f64::from(color.green),
-                    b: f64::from(color.blue), a: f64::from(color.alpha),
+                    r: f64::from(color.red * color.alpha),
+                    g: f64::from(color.green * color.alpha),
+                    b: f64::from(color.blue * color.alpha),
+                    a: f64::from(color.alpha),
                 }),
                 None => wgpu::LoadOp::Load,
             };
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("GhostEngine batched texture regions pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: self.multisample_view.as_ref().unwrap_or(&self.view),
-                    resolve_target: (self.sample_count > 1).then_some(&self.view),
+                    view: &self.view,
+                    resolve_target: None,
                     ops: wgpu::Operations { load, store: wgpu::StoreOp::Store },
                 })],
-                depth_stencil_attachment: None, timestamp_writes: None, occlusion_query_set: None,
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
             });
             pass.set_pipeline(&self.texture_pipeline);
             pass.set_bind_group(0, &self.bind_group, &[]);
             pass.set_bind_group(1, texture_bind_group, &[]);
             pass.set_vertex_buffer(0, self.texture_vertex_buffer.slice(..));
             for index in 0..regions.len() {
-                let first = (index * 6) as u32;
-                pass.draw(first..first + 6, 0..1);
-            }
+                    let first = (index * 6) as u32;
+                    pass.draw(first..first + 6, 0..1);
+                }
         }
         self.context._queue.submit(Some(encoder.finish()));
         Ok(())
