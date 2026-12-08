@@ -9178,10 +9178,13 @@ mod tests {
         )
         .unwrap();
         assert!(
-            !handled,
-            "translucent joins must retain the non-overlapping coverage fallback"
+            handled,
+            "simple translucent single-bend strokes should use the non-overlapping native mesh"
         );
-        assert!(translucent.is_empty());
+        assert!(
+            !translucent.is_empty(),
+            "the tessellated translucent stroke should emit native triangles"
+        );
     }
 
     #[cfg(feature = "gpu-wgpu")]
@@ -9330,11 +9333,15 @@ mod tests {
         )
         .unwrap();
         assert!(
-            !handled,
-            "translucent joins and caps must avoid alpha overdraw"
+            handled,
+            "simple translucent multi-bend strokes should use one native union mesh"
         );
-        assert!(triangles.is_empty());
+        assert!(
+            !triangles.is_empty(),
+            "the translucent union mesh should emit native triangles"
+        );
 
+        triangles.clear();
         let mut closed = Path::new();
         closed
             .move_to(crate::Vector::new(2.0, 2.0))
