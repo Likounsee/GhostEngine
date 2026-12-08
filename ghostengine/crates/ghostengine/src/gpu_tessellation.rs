@@ -171,16 +171,28 @@ impl TessellationScratch {
                     .capacity()
                     .saturating_mul(core::mem::size_of::<[Vector; 3]>()),
             )
-            .saturating_add(self.stroke_directions.capacity().saturating_mul(core::mem::size_of::<(f32, f32)>()))
             .saturating_add(
-                self.stroke_left.capacity()
+                self.stroke_directions
+                    .capacity()
+                    .saturating_mul(core::mem::size_of::<(f32, f32)>()),
+            )
+            .saturating_add(
+                self.stroke_left
+                    .capacity()
                     .saturating_add(self.stroke_right.capacity())
                     .saturating_add(self.stroke_outline.capacity())
                     .saturating_mul(core::mem::size_of::<Vector>()),
             )
             .saturating_add(
-                self.stroke_geometry.subpaths.iter()
-                    .map(|subpath| subpath.points.capacity().saturating_mul(core::mem::size_of::<Vector>()))
+                self.stroke_geometry
+                    .subpaths
+                    .iter()
+                    .map(|subpath| {
+                        subpath
+                            .points
+                            .capacity()
+                            .saturating_mul(core::mem::size_of::<Vector>())
+                    })
                     .sum::<usize>(),
             )
     }

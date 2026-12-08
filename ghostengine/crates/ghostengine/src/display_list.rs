@@ -3365,7 +3365,11 @@ fn gpu_append_native_stroke_with_scratch(
             2
         } else if let Some(triangles) =
             gpu_native_polyline_stroke_triangle_count_with_scratch(
-                &subpath.points, radius, style, color, tessellation_scratch,
+                &subpath.points,
+                radius,
+                style,
+                color,
+                tessellation_scratch,
             )
         {
             triangles
@@ -3670,7 +3674,13 @@ fn gpu_native_polyline_stroke_triangle_count_with_scratch(
         return None;
     }
     if color.a != u8::MAX {
-        return gpu_with_native_translucent_polyline_mesh(points, radius, style, scratch, |mesh| mesh.len());
+        return gpu_with_native_translucent_polyline_mesh(
+            points,
+            radius,
+            style,
+            scratch,
+            |mesh| mesh.len(),
+        );
     }
     let mut triangles = points.len().checked_sub(1)?.checked_mul(2)?;
     let last_segment = points.len() - 2;
@@ -3724,17 +3734,26 @@ fn gpu_with_native_translucent_polyline_mesh<R>(
     consume: impl FnOnce(&[[crate::Vector; 3]]) -> R,
 ) -> Option<R> {
     const MAX_SEGMENTS: usize = 4096;
-    if points.len() < 3 || points.len() > MAX_SEGMENTS + 1
-        || !radius.is_finite() || radius <= 0.0
+    if points.len() < 3
+        || points.len() > MAX_SEGMENTS + 1
+        || !radius.is_finite()
+        || radius <= 0.0
         || (style.join == crate::StrokeJoin::Miter
             && (!style.miter_limit.is_finite() || style.miter_limit < 1.0))
-        || points.iter().any(|point| !point.x.is_finite() || !point.y.is_finite())
+        || points
+            .iter()
+            .any(|point| !point.x.is_finite() || !point.y.is_finite())
     {
         return None;
     }
     for first in 0..points.len() - 1 {
         for second in first + 2..points.len() - 1 {
-            if gpu_stroke_segments_intersect(points[first], points[first + 1], points[second], points[second + 1]) {
+            if gpu_stroke_segments_intersect(
+                points[first],
+                points[first + 1],
+                points[second],
+                points[second + 1],
+            ) {
                 return None;
             }
         }
@@ -3746,7 +3765,10 @@ fn gpu_with_native_translucent_polyline_mesh<R>(
             scratch.stroke_geometry = geometry;
             return None;
         }
-        geometry.subpaths.push(crate::path::FlattenedSubpath::default());
+        geometry.subpaths.push(crate::path::FlattenedSubpath {
+            points: Vec::new(),
+            closed: false,
+        });
     } else {
         geometry.subpaths.truncate(1);
     }
@@ -3766,24 +3788,41 @@ fn gpu_with_native_translucent_polyline_mesh<R>(
 
         let left = &mut scratch.stroke_left;
         let right = &mut scratch.stroke_right;
-        left.clear(); right.clear();
+        left.clear();
+        right.clear();
         left.try_reserve(points.len()).ok()?;
         right.try_reserve(points.len()).ok()?;
         gpu_append_translucent_stroke_side(points, directions, radius, style, 1.0, left)?;
         gpu_append_translucent_stroke_side(points, directions, radius, style, -1.0, right)?;
-        if left.len() < 2 || right.len() < 2 { return None; }
+        if left.len() < 2 || right.len() < 2 {
+            return None;
+        }
 
         let outline = &mut scratch.stroke_outline;
         outline.clear();
-        outline.try_reserve(left.len().saturating_add(right.len()).saturating_add(
-            if style.cap == StrokeCap::Round { gpu_round_cap_segments(radius).saturating_mul(2) } else { 0 }
-        )).ok()?;
-        for point in left.iter().copied() { gpu_push_stroke_outline_point(outline, point)?; }
+        outline
+            .try_reserve(left.len().saturating_add(right.len()).saturating_add(
+                if style.cap == StrokeCap::Round {
+                    gpu_round_cap_segments(radius).saturating_mul(2)
+                } else {
+                    0
+                },
+            ))
+            .ok()?;
+        for point in left.iter().copied() {
+            gpu_push_stroke_outline_point(outline, point)?;
+        }
         if style.cap == StrokeCap::Round {
             let end = *points.last()?;
             let (ux, uy) = *directions.last()?;
-            gpu_append_translucent_stroke_arc(outline, end, radius, ux.atan2(-uy),
-                -core::f32::consts::PI, gpu_round_cap_segments(radius))?;
+            gpu_append_translucent_stroke_arc(
+                outline,
+                end,
+                radius,
+                ux.atan2(-uy),
+                -core::f32::consts::PI,
+                gpu_round_cap_segments(radius),
+            )?;
         } else {
             gpu_push_stroke_outline_point(outline, *right.last()?)?;
         }
@@ -3795,15 +3834,22 @@ fn gpu_with_native_translucent_polyline_mesh<R>(
             gpu_append_translucent_stroke_arc(outline, points[0], radius, (-ux).atan2(uy),
                 -core::f32::consts::PI, gpu_round_cap_segments(radius))?;
         }
-        if outline.len() < 3 { return None; }
-        if outline.first() == outline.last() { outline.pop(); }
+        if outline.len() < 3 {
+            return None;
+        }
+        if outline.first() == outline.last() {
+            outline.pop();
+        }
 
         let subpath = &mut geometry.subpaths[0];
         subpath.points.clear();
         core::mem::swap(&mut subpath.points, outline);
         subpath.closed = true;
-        let result = scratch.tessellate(&geometry, crate::gpu_tessellation::FillRule::NonZero)
-            .ok().filter(|mesh| !mesh.is_empty()).map(consume);
+        let result = scratch
+            .tessellate(&geometry, crate::gpu_tessellation::FillRule::NonZero)
+            .ok()
+            .filter(|mesh| !mesh.is_empty())
+            .map(consume);
         core::mem::swap(&mut geometry.subpaths[0].points, &mut scratch.stroke_outline);
         geometry.subpaths[0].closed = false;
         result
@@ -4048,7 +4094,10 @@ fn gpu_append_native_polyline_stroke(
             },
         ) else {
             return Err(crate::gpu::GpuRenderError::AllocationFailed {
-                requested_bytes: points.len().saturating_mul(core::mem::size_of::<crate::Vector>()).saturating_mul(4),
+                requested_bytes: points
+                    .len()
+                    .saturating_mul(core::mem::size_of::<crate::Vector>())
+                    .saturating_mul(4),
             });
         };
         result?;
@@ -9347,9 +9396,10 @@ mod tests {
                     "translucent union mesh should emit triangles: {cap:?}/{join:?}"
                 );
                 assert!(
-                    triangles.iter().flat_map(|triangle| triangle.points).all(
-                        |point| point.x.is_finite() && point.y.is_finite()
-                    ),
+                    triangles
+                        .iter()
+                        .flat_map(|triangle| triangle.points)
+                        .all(|point| point.x.is_finite() && point.y.is_finite()),
                     "translucent union mesh should remain finite: {cap:?}/{join:?}"
                 );
             }
