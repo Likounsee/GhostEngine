@@ -3529,12 +3529,6 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                         label: Some("GhostEngine encoder after pre-MSAA diagnostic"),
                     },
                 );
-
-                encoder = self.context._device.create_command_encoder(
-                    &wgpu::CommandEncoderDescriptor {
-                        label: Some("GhostEngine encoder after pre-MSAA diagnostic"),
-                    },
-                );
             }
             #[cfg(test)]
             if coverage == GpuBatchCoverage::HardEdge {
