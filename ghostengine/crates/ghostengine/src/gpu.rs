@@ -8488,7 +8488,7 @@ mod compute_pipeline_tests {
             recreated_sample_count > 1
         );
         assert_eq!(
-            recreated._snapshot_texture.is_some(),
+            recreated._multisample_resolve_texture.is_some(),
             recreated_sample_count > 1
         );
         assert_eq!(recreated.texture_cache.len(), 1);
