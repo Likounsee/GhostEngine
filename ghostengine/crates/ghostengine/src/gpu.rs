@@ -5144,7 +5144,8 @@ impl GpuOffscreenTarget<'static> {
             source.antialiasing_mode,
         )?;
         replacement.set_texture_cache_budget_bytes(source.texture_cache_budget_bytes);
-        replacement.set_display_list_cpu_workspace_budget(source.display_list_cpu_workspace_budget_bytes);
+        replacement
+            .set_display_list_cpu_workspace_budget(source.display_list_cpu_workspace_budget_bytes);
         for texture in &retained_textures {
             replacement.ensure_texture_cached(Arc::clone(texture))?;
         }
@@ -5522,7 +5523,10 @@ mod tests {
         assert_eq!(replacement.cached_texture_count(), 1);
         assert_eq!(replacement.cached_texture_bytes(), cached_bytes);
         assert_eq!(replacement.texture_cache_budget_bytes(), cache_budget);
-        assert_eq!(replacement.display_list_cpu_workspace_budget(), Some(64 * 1024));
+        assert_eq!(
+            replacement.display_list_cpu_workspace_budget(),
+            Some(64 * 1024)
+        );
 
         // A replacement target must remain usable when the native window was
         // resized while the previous device was being lost.
