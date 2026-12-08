@@ -3655,8 +3655,7 @@ fn gpu_native_polyline_stroke_triangle_count(
         return None;
     }
     if color.a != u8::MAX {
-        return gpu_native_translucent_polyline_mesh(points, radius, style)
-            .map(|mesh| mesh.len());
+        return gpu_native_translucent_polyline_mesh(points, radius, style).map(|mesh| mesh.len());
     }
     let mut triangles = points.len().checked_sub(1)?.checked_mul(2)?;
     let last_segment = points.len() - 2;
@@ -3714,7 +3713,9 @@ fn gpu_native_translucent_polyline_mesh(
         || radius <= 0.0
         || (style.join == crate::StrokeJoin::Miter
             && (!style.miter_limit.is_finite() || style.miter_limit < 1.0))
-        || points.iter().any(|point| !point.x.is_finite() || !point.y.is_finite())
+        || points
+            .iter()
+            .any(|point| !point.x.is_finite() || !point.y.is_finite())
     {
         return None;
     }
@@ -3757,13 +3758,15 @@ fn gpu_native_translucent_polyline_mesh(
     }
 
     let mut outline = Vec::new();
-    outline.try_reserve(left.len().saturating_add(right.len()).saturating_add(
-        if style.cap == StrokeCap::Round {
-            gpu_round_cap_segments(radius).saturating_mul(2)
-        } else {
-            0
-        },
-    )).ok()?;
+    outline
+        .try_reserve(left.len().saturating_add(right.len()).saturating_add(
+            if style.cap == StrokeCap::Round {
+                gpu_round_cap_segments(radius).saturating_mul(2)
+            } else {
+                0
+            },
+        ))
+        .ok()?;
     for point in left.iter().copied() {
         gpu_push_stroke_outline_point(&mut outline, point)?;
     }
@@ -3867,7 +3870,11 @@ fn gpu_append_translucent_stroke_side(
     side: f32,
     output: &mut Vec<crate::Vector>,
 ) -> Option<()> {
-    let square_extension = if style.cap == StrokeCap::Square { radius } else { 0.0 };
+    let square_extension = if style.cap == StrokeCap::Square {
+        radius
+    } else {
+        0.0
+    };
     let (first_ux, first_uy) = *directions.first()?;
     let first = points[0];
     gpu_push_stroke_outline_point(
@@ -3889,14 +3896,10 @@ fn gpu_append_translucent_stroke_side(
         }
         let normal0 = (-uy0 * side, ux0 * side);
         let normal1 = (-uy1 * side, ux1 * side);
-        let offset0 = crate::Vector::new(
-            corner.x + normal0.0 * radius,
-            corner.y + normal0.1 * radius,
-        );
-        let offset1 = crate::Vector::new(
-            corner.x + normal1.0 * radius,
-            corner.y + normal1.1 * radius,
-        );
+        let offset0 =
+            crate::Vector::new(corner.x + normal0.0 * radius, corner.y + normal0.1 * radius);
+        let offset1 =
+            crate::Vector::new(corner.x + normal1.0 * radius, corner.y + normal1.1 * radius);
 
         if cross.abs() <= 1.0e-5 {
             gpu_push_stroke_outline_point(output, offset1)?;
@@ -3905,12 +3908,8 @@ fn gpu_append_translucent_stroke_side(
 
         let outer = cross * side < 0.0;
         if !outer {
-            let intersection = gpu_stroke_offset_intersection(
-                offset0,
-                (ux0, uy0),
-                offset1,
-                (ux1, uy1),
-            )?;
+            let intersection =
+                gpu_stroke_offset_intersection(offset0, (ux0, uy0), offset1, (ux1, uy1))?;
             gpu_push_stroke_outline_point(output, intersection)?;
             continue;
         }
@@ -3921,12 +3920,8 @@ fn gpu_append_translucent_stroke_side(
                 gpu_push_stroke_outline_point(output, offset1)?;
             }
             crate::StrokeJoin::Miter => {
-                let miter = gpu_stroke_offset_intersection(
-                    offset0,
-                    (ux0, uy0),
-                    offset1,
-                    (ux1, uy1),
-                )?;
+                let miter =
+                    gpu_stroke_offset_intersection(offset0, (ux0, uy0), offset1, (ux1, uy1))?;
                 let dx = miter.x - corner.x;
                 let dy = miter.y - corner.y;
                 let length = dx.mul_add(dx, dy * dy).sqrt();
@@ -3982,10 +3977,9 @@ fn gpu_stroke_offset_intersection(
 ) -> Option<crate::Vector> {
     let dx = second.x - first.x;
     let dy = second.y - first.y;
-    let denominator = first_direction.0.mul_add(
-        second_direction.1,
-        -first_direction.1 * second_direction.0,
-    );
+    let denominator = first_direction
+        .0
+        .mul_add(second_direction.1, -first_direction.1 * second_direction.0);
     if !denominator.is_finite() || denominator.abs() <= 1.0e-6 {
         return None;
     }
@@ -4060,13 +4054,7 @@ fn gpu_append_native_polyline_stroke(
         let mesh = gpu_native_translucent_polyline_mesh(points, radius, style)
             .expect("validated translucent polyline mesh must remain constructible");
         for triangle in mesh {
-            gpu_append_native_stroke_triangle(
-                triangle,
-                clip,
-                target_bounds,
-                color,
-                output,
-            )?;
+            gpu_append_native_stroke_triangle(triangle, clip, target_bounds, color, output)?;
         }
         return Ok(());
     }
