@@ -1474,7 +1474,7 @@ impl<'a> GpuOffscreenTarget<'a> {
             self.antialiasing_mode,
         )?;
         replacement.set_texture_cache_budget_bytes(self.texture_cache_budget_bytes);
-        replacement.set_display_list_cpu_workspace_budget(self.display_list_cpu_workspace_budget);
+        replacement.set_display_list_cpu_workspace_budget(self.display_list_cpu_workspace_budget());
         for texture in &retained_textures {
             replacement.ensure_texture_cached(Arc::clone(texture))?;
         }
