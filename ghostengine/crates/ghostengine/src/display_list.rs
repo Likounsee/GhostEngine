@@ -4959,6 +4959,18 @@ fn gpu_append_line_pixels(
         return Ok(());
     }
 
+    // The CPU display-list renderer clips aliased line endpoints before
+    // running Bresenham. Rasterizing the original segment and merely masking
+    // pixels afterward changes tie-breaking at the clip boundary.
+    let (start, end) = if antialias {
+        (start, end)
+    } else {
+        let Some((clipped_start, clipped_end)) = clip_line(start, end, clip) else {
+            return Ok(());
+        };
+        (clipped_start, clipped_end)
+    };
+
     // Axis-aligned lines produce a contiguous run of fully covered pixels.
     // Represent that run as one rectangle instead of one instance per pixel.
     // This is exact for both the aliased and antialiased line paths.
@@ -5877,8 +5889,9 @@ fn gpu_record_display_list_batch(
                     coverage: next_coverage,
                 },
             ) if *coverage == next_coverage
-                    && *coverage != crate::gpu::GpuBatchCoverage::CpuCoverage
-                    && start.checked_add(*count) == Some(next_start) => {
+                && *coverage != crate::gpu::GpuBatchCoverage::CpuCoverage
+                && start.checked_add(*count) == Some(next_start) =>
+            {
                 *count = count.checked_add(next_count).ok_or(
                     crate::gpu::GpuRenderError::AllocationFailed {
                         requested_bytes: usize::MAX,
@@ -5898,8 +5911,9 @@ fn gpu_record_display_list_batch(
                     coverage: next_coverage,
                 },
             ) if *coverage == next_coverage
-                    && *coverage != crate::gpu::GpuBatchCoverage::CpuCoverage
-                    && start.checked_add(*count) == Some(next_start) => {
+                && *coverage != crate::gpu::GpuBatchCoverage::CpuCoverage
+                && start.checked_add(*count) == Some(next_start) =>
+            {
                 *count = count.checked_add(next_count).ok_or(
                     crate::gpu::GpuRenderError::AllocationFailed {
                         requested_bytes: usize::MAX,
@@ -5919,8 +5933,9 @@ fn gpu_record_display_list_batch(
                     coverage: next_coverage,
                 },
             ) if *coverage == next_coverage
-                    && *coverage != crate::gpu::GpuBatchCoverage::CpuCoverage
-                    && start.checked_add(*count) == Some(next_start) => {
+                && *coverage != crate::gpu::GpuBatchCoverage::CpuCoverage
+                && start.checked_add(*count) == Some(next_start) =>
+            {
                 *count = count.checked_add(next_count).ok_or(
                     crate::gpu::GpuRenderError::AllocationFailed {
                         requested_bytes: usize::MAX,
@@ -5940,8 +5955,9 @@ fn gpu_record_display_list_batch(
                     coverage: next_coverage,
                 },
             ) if *coverage == next_coverage
-                    && *coverage != crate::gpu::GpuBatchCoverage::CpuCoverage
-                    && start.checked_add(*count) == Some(next_start) => {
+                && *coverage != crate::gpu::GpuBatchCoverage::CpuCoverage
+                && start.checked_add(*count) == Some(next_start) =>
+            {
                 *count = count.checked_add(next_count).ok_or(
                     crate::gpu::GpuRenderError::AllocationFailed {
                         requested_bytes: usize::MAX,
@@ -11016,40 +11032,80 @@ mod tests {
 
     #[cfg(feature = "gpu-wgpu")]
     #[test]
+    fn gpu_aliased_line_clips_endpoints_before_rasterization() {
+        let width = 96;
+        let height = 64;
+        let clip = Rect::new(8, 6, 80, 52);
+        let start = Point::new(2, 10);
+        let end = Point::new(88, 52);
+        let color = Color::rgb(231, 91, 47);
+
+        let mut list = DisplayList::new();
+        list.push_clip(clip);
+        list.line(start, end, color);
+        assert!(list.pop_clip());
+
+        let mut expected = Framebuffer::new(width, height, Color::TRANSPARENT).unwrap();
+        list.replay(&mut expected);
+
+        let mut rectangles = Vec::new();
+        super::gpu_append_line_pixels(
+            start,
+            end,
+            color,
+            false,
+            clip,
+            width,
+            height,
+            &mut rectangles,
+        )
+        .unwrap();
+
+        let mut actual = Framebuffer::new(width, height, Color::TRANSPARENT).unwrap();
+        for rectangle in rectangles {
+            assert_eq!(rectangle.rect.width, 1.0);
+            assert_eq!(rectangle.rect.height, 1.0);
+            let x = rectangle.rect.x as u32;
+            let y = rectangle.rect.y as u32;
+            actual.pixels_mut()[y as usize * width as usize + x as usize] = color;
+        }
+
+        assert_eq!(
+            actual.pixels(),
+            expected.pixels(),
+            "GPU hard-line translation must match CPU endpoint clipping and Bresenham tie-breaking",
+        );
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
     fn gpu_batch_coalescing_preserves_cpu_coverage_command_boundaries() {
         use crate::gpu::{GpuBatchCoverage as Coverage, GpuDisplayListBatch as Batch};
 
-        let mut batches = Vec::new();
-        super::gpu_record_display_list_batch(
-            &mut batches,
+        fn assert_boundaries(first: Batch, second: Batch, third: Batch, expected: [Batch; 3]) {
+            let mut batches = Vec::new();
+            for batch in [first, second, third] {
+                super::gpu_record_display_list_batch(&mut batches, batch).unwrap();
+            }
+            assert_eq!(batches, expected);
+        }
+
+        assert_boundaries(
             Batch::Rectangles {
                 start: 0,
                 count: 1,
                 coverage: Coverage::HardEdge,
             },
-        )
-        .unwrap();
-        super::gpu_record_display_list_batch(
-            &mut batches,
             Batch::Rectangles {
                 start: 1,
                 count: 1,
                 coverage: Coverage::CpuCoverage,
             },
-        )
-        .unwrap();
-        super::gpu_record_display_list_batch(
-            &mut batches,
             Batch::Rectangles {
                 start: 2,
                 count: 2,
                 coverage: Coverage::CpuCoverage,
             },
-        )
-        .unwrap();
-
-        assert_eq!(
-            batches,
             [
                 Batch::Rectangles {
                     start: 0,
@@ -11066,7 +11122,109 @@ mod tests {
                     count: 2,
                     coverage: Coverage::CpuCoverage,
                 },
-            ]
+            ],
+        );
+        assert_boundaries(
+            Batch::Triangles {
+                start: 0,
+                count: 1,
+                coverage: Coverage::HardEdge,
+            },
+            Batch::Triangles {
+                start: 1,
+                count: 1,
+                coverage: Coverage::CpuCoverage,
+            },
+            Batch::Triangles {
+                start: 2,
+                count: 2,
+                coverage: Coverage::CpuCoverage,
+            },
+            [
+                Batch::Triangles {
+                    start: 0,
+                    count: 1,
+                    coverage: Coverage::HardEdge,
+                },
+                Batch::Triangles {
+                    start: 1,
+                    count: 1,
+                    coverage: Coverage::CpuCoverage,
+                },
+                Batch::Triangles {
+                    start: 2,
+                    count: 2,
+                    coverage: Coverage::CpuCoverage,
+                },
+            ],
+        );
+        assert_boundaries(
+            Batch::Textures {
+                start: 0,
+                count: 1,
+                coverage: Coverage::HardEdge,
+            },
+            Batch::Textures {
+                start: 1,
+                count: 1,
+                coverage: Coverage::CpuCoverage,
+            },
+            Batch::Textures {
+                start: 2,
+                count: 2,
+                coverage: Coverage::CpuCoverage,
+            },
+            [
+                Batch::Textures {
+                    start: 0,
+                    count: 1,
+                    coverage: Coverage::HardEdge,
+                },
+                Batch::Textures {
+                    start: 1,
+                    count: 1,
+                    coverage: Coverage::CpuCoverage,
+                },
+                Batch::Textures {
+                    start: 2,
+                    count: 2,
+                    coverage: Coverage::CpuCoverage,
+                },
+            ],
+        );
+        assert_boundaries(
+            Batch::Gradients {
+                start: 0,
+                count: 1,
+                coverage: Coverage::HardEdge,
+            },
+            Batch::Gradients {
+                start: 1,
+                count: 1,
+                coverage: Coverage::CpuCoverage,
+            },
+            Batch::Gradients {
+                start: 2,
+                count: 2,
+                coverage: Coverage::CpuCoverage,
+            },
+            [
+                Batch::Gradients {
+                    start: 0,
+                    count: 1,
+                    coverage: Coverage::HardEdge,
+                },
+                Batch::Gradients {
+                    start: 1,
+                    count: 1,
+                    coverage: Coverage::CpuCoverage,
+                },
+                Batch::Gradients {
+                    start: 2,
+                    count: 2,
+                    coverage: Coverage::CpuCoverage,
+                },
+            ],
         );
     }
 
