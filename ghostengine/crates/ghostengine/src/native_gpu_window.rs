@@ -250,10 +250,10 @@ where
             return Ok(());
         }
 
-        // Resize the render target first. If allocation or validation fails,
-        // the currently configured presentation surface remains untouched.
-        // If surface configuration then fails, the next resize event can retry
-        // without leaving the swapchain ahead of the authoritative image.
+        // Resize the render target first so allocation/validation failures
+        // leave the currently configured presentation surface untouched.
+        // Device loss during either resize is handled by recreating both targets
+        // against the current window size before another frame is drawn.
         if size.width != 0 && size.height != 0 {
             let resize_result = {
                 let offscreen = self.offscreen.as_mut().ok_or_else(|| {
