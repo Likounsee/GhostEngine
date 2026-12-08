@@ -2764,15 +2764,9 @@ impl DisplayList {
                     // fractional edge pixels into hard edges, so retain the CPU
                     // coverage path for every stroke in single-sample mode.
                     let native_multisample = gpu_multisampling
-                        && gpu_append_native_stroke(
-                            geometry,
-                            *style,
-                            *color,
-                            false,
-                            effective_clip,
-                            width,
-                            height,
-                            triangles,
+                        && gpu_append_native_stroke_with_scratch(
+                            geometry, *style, *color, false, effective_clip, width, height,
+                            triangles, tessellation_scratch,
                         )?;
                     if native_multisample {
                         coverage = crate::gpu::GpuBatchCoverage::GpuMultisample;
@@ -3311,14 +3305,19 @@ impl DisplayList {
 #[cfg(feature = "gpu-wgpu")]
 #[allow(clippy::too_many_arguments)]
 fn gpu_append_native_stroke(
-    geometry: &FlattenedPath,
-    style: StrokeStyle,
-    color: Color,
-    antialias: bool,
-    clip: Rect,
-    width: u32,
-    height: u32,
-    output: &mut Vec<crate::gpu::GpuTriangle>,
+    geometry: &FlattenedPath, style: StrokeStyle, color: Color, antialias: bool,
+    clip: Rect, width: u32, height: u32, output: &mut Vec<crate::gpu::GpuTriangle>,
+) -> Result<bool, crate::gpu::GpuRenderError> {
+    let mut scratch = crate::gpu_tessellation::TessellationScratch::default();
+    gpu_append_native_stroke_with_scratch(geometry, style, color, antialias, clip, width, height, output, &mut scratch)
+}
+
+#[cfg(feature = "gpu-wgpu")]
+#[allow(clippy::too_many_arguments)]
+fn gpu_append_native_stroke_with_scratch(
+    geometry: &FlattenedPath, style: StrokeStyle, color: Color, antialias: bool,
+    clip: Rect, width: u32, height: u32, output: &mut Vec<crate::gpu::GpuTriangle>,
+    tessellation_scratch: &mut crate::gpu_tessellation::TessellationScratch,
 ) -> Result<bool, crate::gpu::GpuRenderError> {
     if color.a == 0 || width == 0 || height == 0 || geometry.subpaths.is_empty() {
         return Ok(true);
@@ -3365,7 +3364,7 @@ fn gpu_append_native_stroke(
         {
             2
         } else if let Some(triangles) =
-            gpu_native_polyline_stroke_triangle_count(&subpath.points, radius, style, color)
+            gpu_native_polyline_stroke_triangle_count(&subpath.points, radius, style, color, tessellation_scratch)
         {
             triangles
         } else {
@@ -3443,6 +3442,7 @@ fn gpu_append_native_stroke(
                     target_bounds,
                     gpu_color,
                     output,
+                    tessellation_scratch,
                 )?;
             }
         } else if let Some([a, b, c, d]) =
@@ -3464,6 +3464,7 @@ fn gpu_append_native_stroke(
                 target_bounds,
                 gpu_color,
                 output,
+                    tessellation_scratch,
             )?;
         }
     }
@@ -3650,12 +3651,13 @@ fn gpu_native_polyline_stroke_triangle_count(
     radius: f32,
     style: StrokeStyle,
     color: Color,
+    scratch: &mut crate::gpu_tessellation::TessellationScratch,
 ) -> Option<usize> {
     if points.len() < 3 || !radius.is_finite() || radius <= 0.0 {
         return None;
     }
     if color.a != u8::MAX {
-        return gpu_native_translucent_polyline_mesh(points, radius, style).map(|mesh| mesh.len());
+        return gpu_with_native_translucent_polyline_mesh(points, radius, style, scratch, |mesh| mesh.len());
     }
     let mut triangles = points.len().checked_sub(1)?.checked_mul(2)?;
     let last_segment = points.len() - 2;
@@ -3701,138 +3703,98 @@ fn gpu_native_polyline_stroke_triangle_count(
 /// and cap geometry, then tessellated as one non-zero-winding contour. This
 /// avoids source-over accumulation where independent segment quads overlap.
 #[cfg(feature = "gpu-wgpu")]
-fn gpu_native_translucent_polyline_mesh(
+fn gpu_with_native_translucent_polyline_mesh<R>(
     points: &[crate::Vector],
     radius: f32,
     style: StrokeStyle,
-) -> Option<Vec<[crate::Vector; 3]>> {
+    scratch: &mut crate::gpu_tessellation::TessellationScratch,
+    consume: impl FnOnce(&[[crate::Vector; 3]]) -> R,
+) -> Option<R> {
     const MAX_SEGMENTS: usize = 4096;
-    if points.len() < 3
-        || points.len() > MAX_SEGMENTS + 1
-        || !radius.is_finite()
-        || radius <= 0.0
+    if points.len() < 3 || points.len() > MAX_SEGMENTS + 1
+        || !radius.is_finite() || radius <= 0.0
         || (style.join == crate::StrokeJoin::Miter
             && (!style.miter_limit.is_finite() || style.miter_limit < 1.0))
-        || points
-            .iter()
-            .any(|point| !point.x.is_finite() || !point.y.is_finite())
+        || points.iter().any(|point| !point.x.is_finite() || !point.y.is_finite())
     {
         return None;
     }
-
-    // Self-crossing centerlines can produce multiple disconnected stroke
-    // regions. Keep those on the established coverage path until a union
-    // tessellator for multiple contours is available.
     for first in 0..points.len() - 1 {
         for second in first + 2..points.len() - 1 {
-            if gpu_stroke_segments_intersect(
-                points[first],
-                points[first + 1],
-                points[second],
-                points[second + 1],
-            ) {
+            if gpu_stroke_segments_intersect(points[first], points[first + 1], points[second], points[second + 1]) {
                 return None;
             }
         }
     }
 
-    let mut directions = Vec::new();
-    directions.try_reserve(points.len() - 1).ok()?;
-    for segment in points.windows(2) {
-        let dx = segment[1].x - segment[0].x;
-        let dy = segment[1].y - segment[0].y;
-        let length_squared = dx.mul_add(dx, dy * dy);
-        if !length_squared.is_finite() || length_squared <= f32::EPSILON {
-            return None;
+    let mut geometry = core::mem::take(&mut scratch.stroke_geometry);
+    geometry.subpaths.clear();
+    if geometry.subpaths.try_reserve(1).is_err() {
+        scratch.stroke_geometry = geometry;
+        return None;
+    }
+    geometry.subpaths.push(crate::path::FlattenedSubpath::default());
+
+    let result = (|| {
+        let directions = &mut scratch.stroke_directions;
+        directions.clear();
+        directions.try_reserve(points.len() - 1).ok()?;
+        for segment in points.windows(2) {
+            let dx = segment[1].x - segment[0].x;
+            let dy = segment[1].y - segment[0].y;
+            let length_squared = dx.mul_add(dx, dy * dy);
+            if !length_squared.is_finite() || length_squared <= f32::EPSILON { return None; }
+            let inverse_length = length_squared.sqrt().recip();
+            directions.push((dx * inverse_length, dy * inverse_length));
         }
-        let inverse_length = length_squared.sqrt().recip();
-        directions.push((dx * inverse_length, dy * inverse_length));
-    }
 
-    let mut left = Vec::new();
-    let mut right = Vec::new();
-    left.try_reserve(points.len()).ok()?;
-    right.try_reserve(points.len()).ok()?;
-    gpu_append_translucent_stroke_side(points, &directions, radius, style, 1.0, &mut left)?;
-    gpu_append_translucent_stroke_side(points, &directions, radius, style, -1.0, &mut right)?;
-    if left.len() < 2 || right.len() < 2 {
-        return None;
-    }
+        let left = &mut scratch.stroke_left;
+        let right = &mut scratch.stroke_right;
+        left.clear(); right.clear();
+        left.try_reserve(points.len()).ok()?;
+        right.try_reserve(points.len()).ok()?;
+        gpu_append_translucent_stroke_side(points, directions, radius, style, 1.0, left)?;
+        gpu_append_translucent_stroke_side(points, directions, radius, style, -1.0, right)?;
+        if left.len() < 2 || right.len() < 2 { return None; }
 
-    let mut outline = Vec::new();
-    outline
-        .try_reserve(left.len().saturating_add(right.len()).saturating_add(
-            if style.cap == StrokeCap::Round {
-                gpu_round_cap_segments(radius).saturating_mul(2)
-            } else {
-                0
-            },
-        ))
-        .ok()?;
-    for point in left.iter().copied() {
-        gpu_push_stroke_outline_point(&mut outline, point)?;
-    }
+        let outline = &mut scratch.stroke_outline;
+        outline.clear();
+        outline.try_reserve(left.len().saturating_add(right.len()).saturating_add(
+            if style.cap == StrokeCap::Round { gpu_round_cap_segments(radius).saturating_mul(2) } else { 0 }
+        )).ok()?;
+        for point in left.iter().copied() { gpu_push_stroke_outline_point(outline, point)?; }
+        if style.cap == StrokeCap::Round {
+            let end = *points.last()?;
+            let (ux, uy) = *directions.last()?;
+            gpu_append_translucent_stroke_arc(outline, end, radius, ux.atan2(-uy),
+                -core::f32::consts::PI, gpu_round_cap_segments(radius))?;
+        } else {
+            gpu_push_stroke_outline_point(outline, *right.last()?)?;
+        }
+        for point in right.iter().rev().skip(1).copied() {
+            gpu_push_stroke_outline_point(outline, point)?;
+        }
+        if style.cap == StrokeCap::Round {
+            let (ux, uy) = directions[0];
+            gpu_append_translucent_stroke_arc(outline, points[0], radius, (-ux).atan2(uy),
+                -core::f32::consts::PI, gpu_round_cap_segments(radius))?;
+        }
+        if outline.len() < 3 { return None; }
+        if outline.first() == outline.last() { outline.pop(); }
 
-    if style.cap == StrokeCap::Round {
-        let end = *points.last()?;
-        let (ux, uy) = *directions.last()?;
-        let start_angle = ux.atan2(-uy);
-        gpu_append_translucent_stroke_arc(
-            &mut outline,
-            end,
-            radius,
-            start_angle,
-            -core::f32::consts::PI,
-            gpu_round_cap_segments(radius),
-        )?;
-    } else {
-        gpu_push_stroke_outline_point(&mut outline, *right.last()?)?;
-    }
-
-    for point in right.iter().rev().skip(1).copied() {
-        gpu_push_stroke_outline_point(&mut outline, point)?;
-    }
-
-    if style.cap == StrokeCap::Round {
-        let start = points[0];
-        let (ux, uy) = directions[0];
-        let start_angle = (-ux).atan2(uy);
-        gpu_append_translucent_stroke_arc(
-            &mut outline,
-            start,
-            radius,
-            start_angle,
-            -core::f32::consts::PI,
-            gpu_round_cap_segments(radius),
-        )?;
-    }
-
-    if outline.len() < 3 {
-        return None;
-    }
-    if outline.first() == outline.last() {
-        outline.pop();
-    }
-
-    let mut geometry = crate::path::FlattenedPath::default();
-    geometry.subpaths.try_reserve(1).ok()?;
-    geometry.subpaths.push(crate::path::FlattenedSubpath {
-        points: outline,
-        closed: true,
-    });
-    let mut tessellation = crate::gpu_tessellation::TessellationScratch::default();
-    let mesh = tessellation
-        .tessellate(&geometry, crate::gpu_tessellation::FillRule::NonZero)
-        .ok()?;
-    if mesh.is_empty() {
-        return None;
-    }
-    let mut owned_mesh = Vec::new();
-    owned_mesh.try_reserve(mesh.len()).ok()?;
-    owned_mesh.extend_from_slice(mesh);
-    Some(owned_mesh)
+        let subpath = &mut geometry.subpaths[0];
+        subpath.points.clear();
+        core::mem::swap(&mut subpath.points, outline);
+        subpath.closed = true;
+        let result = scratch.tessellate(&geometry, crate::gpu_tessellation::FillRule::NonZero)
+            .ok().filter(|mesh| !mesh.is_empty()).map(consume);
+        core::mem::swap(&mut geometry.subpaths[0].points, &mut scratch.stroke_outline);
+        geometry.subpaths[0].closed = false;
+        result
+    })();
+    scratch.stroke_geometry = geometry;
+    result
 }
-
 #[cfg(feature = "gpu-wgpu")]
 fn gpu_push_stroke_outline_point(
     output: &mut Vec<crate::Vector>,
@@ -4055,21 +4017,25 @@ fn gpu_append_native_polyline_stroke(
     target_bounds: Rect,
     color: crate::gpu::GpuColor,
     output: &mut Vec<crate::gpu::GpuTriangle>,
+    scratch: &mut crate::gpu_tessellation::TessellationScratch,
 ) -> Result<(), crate::gpu::GpuRenderError> {
     if color.alpha < 1.0 {
         // The preflight count path builds the same deterministic outline and
         // only routes here when it can be tessellated as one simple contour.
-        let Some(mesh) = gpu_native_translucent_polyline_mesh(points, radius, style) else {
+        let Some(result) = gpu_with_native_translucent_polyline_mesh(
+            points, radius, style, scratch,
+            |mesh| {
+                for triangle in mesh.iter().copied() {
+                    gpu_append_native_stroke_triangle(triangle, clip, target_bounds, color, output)?;
+                }
+                Ok(())
+            },
+        ) else {
             return Err(crate::gpu::GpuRenderError::AllocationFailed {
-                requested_bytes: points
-                    .len()
-                    .saturating_mul(core::mem::size_of::<crate::Vector>())
-                    .saturating_mul(4),
+                requested_bytes: points.len().saturating_mul(core::mem::size_of::<crate::Vector>()).saturating_mul(4),
             });
         };
-        for triangle in mesh {
-            gpu_append_native_stroke_triangle(triangle, clip, target_bounds, color, output)?;
-        }
+        result?;
         return Ok(());
     }
     let last_segment = points.len() - 2;

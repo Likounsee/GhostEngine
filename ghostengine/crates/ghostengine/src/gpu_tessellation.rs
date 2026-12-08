@@ -130,6 +130,12 @@ pub(crate) struct TessellationScratch {
     // Edge indices sorted by minimum X to prune disjoint intersection pairs.
     x_order: Vec<usize>,
     mesh: Vec<[Vector; 3]>,
+    // Reusable geometry workspace for translucent open-stroke outlines.
+    pub(crate) stroke_directions: Vec<(f32, f32)>,
+    pub(crate) stroke_left: Vec<Vector>,
+    pub(crate) stroke_right: Vec<Vector>,
+    pub(crate) stroke_outline: Vec<Vector>,
+    pub(crate) stroke_geometry: FlattenedPath,
 }
 
 impl TessellationScratch {
@@ -164,6 +170,18 @@ impl TessellationScratch {
                 self.mesh
                     .capacity()
                     .saturating_mul(core::mem::size_of::<[Vector; 3]>()),
+            )
+            .saturating_add(self.stroke_directions.capacity().saturating_mul(core::mem::size_of::<(f32, f32)>()))
+            .saturating_add(
+                self.stroke_left.capacity()
+                    .saturating_add(self.stroke_right.capacity())
+                    .saturating_add(self.stroke_outline.capacity())
+                    .saturating_mul(core::mem::size_of::<Vector>()),
+            )
+            .saturating_add(
+                self.stroke_geometry.subpaths.iter()
+                    .map(|subpath| subpath.points.capacity().saturating_mul(core::mem::size_of::<Vector>()))
+                    .sum::<usize>(),
             )
     }
 
