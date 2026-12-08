@@ -5876,7 +5876,9 @@ fn gpu_record_display_list_batch(
                     count: next_count,
                     coverage: next_coverage,
                 },
-            ) if *coverage == next_coverage && start.checked_add(*count) == Some(next_start) => {
+            ) if *coverage == next_coverage
+                    && *coverage != crate::gpu::GpuBatchCoverage::CpuCoverage
+                    && start.checked_add(*count) == Some(next_start) => {
                 *count = count.checked_add(next_count).ok_or(
                     crate::gpu::GpuRenderError::AllocationFailed {
                         requested_bytes: usize::MAX,
@@ -5895,7 +5897,9 @@ fn gpu_record_display_list_batch(
                     count: next_count,
                     coverage: next_coverage,
                 },
-            ) if *coverage == next_coverage && start.checked_add(*count) == Some(next_start) => {
+            ) if *coverage == next_coverage
+                    && *coverage != crate::gpu::GpuBatchCoverage::CpuCoverage
+                    && start.checked_add(*count) == Some(next_start) => {
                 *count = count.checked_add(next_count).ok_or(
                     crate::gpu::GpuRenderError::AllocationFailed {
                         requested_bytes: usize::MAX,
@@ -5914,7 +5918,9 @@ fn gpu_record_display_list_batch(
                     count: next_count,
                     coverage: next_coverage,
                 },
-            ) if *coverage == next_coverage && start.checked_add(*count) == Some(next_start) => {
+            ) if *coverage == next_coverage
+                    && *coverage != crate::gpu::GpuBatchCoverage::CpuCoverage
+                    && start.checked_add(*count) == Some(next_start) => {
                 *count = count.checked_add(next_count).ok_or(
                     crate::gpu::GpuRenderError::AllocationFailed {
                         requested_bytes: usize::MAX,
@@ -5933,7 +5939,9 @@ fn gpu_record_display_list_batch(
                     count: next_count,
                     coverage: next_coverage,
                 },
-            ) if *coverage == next_coverage && start.checked_add(*count) == Some(next_start) => {
+            ) if *coverage == next_coverage
+                    && *coverage != crate::gpu::GpuBatchCoverage::CpuCoverage
+                    && start.checked_add(*count) == Some(next_start) => {
                 *count = count.checked_add(next_count).ok_or(
                     crate::gpu::GpuRenderError::AllocationFailed {
                         requested_bytes: usize::MAX,
@@ -11008,7 +11016,7 @@ mod tests {
 
     #[cfg(feature = "gpu-wgpu")]
     #[test]
-    fn gpu_batch_coalescing_never_merges_different_coverage_semantics() {
+    fn gpu_batch_coalescing_preserves_cpu_coverage_command_boundaries() {
         use crate::gpu::{GpuBatchCoverage as Coverage, GpuDisplayListBatch as Batch};
 
         let mut batches = Vec::new();
@@ -11050,7 +11058,12 @@ mod tests {
                 },
                 Batch::Rectangles {
                     start: 1,
-                    count: 3,
+                    count: 1,
+                    coverage: Coverage::CpuCoverage,
+                },
+                Batch::Rectangles {
+                    start: 2,
+                    count: 2,
                     coverage: Coverage::CpuCoverage,
                 },
             ]
