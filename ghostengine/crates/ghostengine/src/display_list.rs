@@ -3304,12 +3304,12 @@ impl DisplayList {
 /// Emits supported non-antialiased strokes as native GPU triangles.
 ///
 /// Open collinear strokes support all cap styles; opaque open polylines support
-/// butt caps and native joins. Simple opaque closed contours support native
-/// joins independent of cap style. Unsupported geometry, and antialiasing when
-/// the target lacks multisampling, retain the coverage-rasterizer fallback.
-#[cfg(all(feature = "gpu-wgpu", test))]
+/// butt caps and native joins, while simple translucent polylines use one
+/// tessellated union mesh. Simple opaque closed contours support native joins.
+/// Unsupported geometry, and antialiasing without multisampling, retain the
+/// coverage-rasterizer fallback.
 #[cfg(feature = "gpu-wgpu")]
-#[allow(clippy::too_many_arguments)]
+#[allow(dead_code, clippy::too_many_arguments)]
 fn gpu_append_native_stroke(
     geometry: &FlattenedPath,
     style: StrokeStyle,
