@@ -9320,28 +9320,46 @@ mod tests {
             .line_to(crate::Vector::new(8.0, 10.0))
             .line_to(crate::Vector::new(12.0, 12.0));
         let geometry = path.flatten(0.25).unwrap();
-        let mut triangles = Vec::new();
-        let handled = super::gpu_append_native_stroke(
-            &geometry,
-            StrokeStyle::new(2.0).with_cap(super::StrokeCap::Round),
-            Color::rgba(255, 255, 255, 128),
-            false,
-            Rect::new(0, 0, 16, 16),
-            16,
-            16,
-            &mut triangles,
-        )
-        .unwrap();
-        assert!(
-            handled,
-            "simple translucent multi-bend strokes should use one native union mesh"
-        );
-        assert!(
-            !triangles.is_empty(),
-            "the translucent union mesh should emit native triangles"
-        );
+        for cap in [
+            super::StrokeCap::Butt,
+            super::StrokeCap::Square,
+            super::StrokeCap::Round,
+        ] {
+            for join in [
+                crate::StrokeJoin::Bevel,
+                crate::StrokeJoin::Miter,
+                crate::StrokeJoin::Round,
+            ] {
+                let mut triangles = Vec::new();
+                let handled = super::gpu_append_native_stroke(
+                    &geometry,
+                    StrokeStyle::new(2.0).with_cap(cap).with_join(join),
+                    Color::rgba(255, 255, 255, 128),
+                    false,
+                    Rect::new(0, 0, 16, 16),
+                    16,
+                    16,
+                    &mut triangles,
+                )
+                .unwrap();
+                assert!(
+                    handled,
+                    "translucent multi-bend strokes should use one native mesh: {cap:?}/{join:?}"
+                );
+                assert!(
+                    !triangles.is_empty(),
+                    "translucent union mesh should emit triangles: {cap:?}/{join:?}"
+                );
+                assert!(
+                    triangles.iter().flat_map(|triangle| triangle.points).all(
+                        |point| point.x.is_finite() && point.y.is_finite()
+                    ),
+                    "translucent union mesh should remain finite: {cap:?}/{join:?}"
+                );
+            }
+        }
 
-        triangles.clear();
+        let mut triangles = Vec::new();
         let mut closed = Path::new();
         closed
             .move_to(crate::Vector::new(2.0, 2.0))
