@@ -3674,13 +3674,9 @@ fn gpu_native_polyline_stroke_triangle_count_with_scratch(
         return None;
     }
     if color.a != u8::MAX {
-        return gpu_with_native_translucent_polyline_mesh(
-            points,
-            radius,
-            style,
-            scratch,
-            |mesh| mesh.len(),
-        );
+        return gpu_with_native_translucent_polyline_mesh(points, radius, style, scratch, |mesh| {
+            mesh.len()
+        });
     }
     let mut triangles = points.len().checked_sub(1)?.checked_mul(2)?;
     let last_segment = points.len() - 2;
@@ -3850,7 +3846,10 @@ fn gpu_with_native_translucent_polyline_mesh<R>(
             .ok()
             .filter(|mesh| !mesh.is_empty())
             .map(consume);
-        core::mem::swap(&mut geometry.subpaths[0].points, &mut scratch.stroke_outline);
+        core::mem::swap(
+            &mut geometry.subpaths[0].points,
+            &mut scratch.stroke_outline,
+        );
         geometry.subpaths[0].closed = false;
         result
     })();
@@ -4084,15 +4083,20 @@ fn gpu_append_native_polyline_stroke(
     if color.alpha < 1.0 {
         // The preflight count path builds the same deterministic outline and
         // only routes here when it can be tessellated as one simple contour.
-        let Some(result) = gpu_with_native_translucent_polyline_mesh(
-            points, radius, style, scratch,
-            |mesh| {
+        let Some(result) =
+            gpu_with_native_translucent_polyline_mesh(points, radius, style, scratch, |mesh| {
                 for triangle in mesh.iter().copied() {
-                    gpu_append_native_stroke_triangle(triangle, clip, target_bounds, color, output)?;
+                    gpu_append_native_stroke_triangle(
+                        triangle,
+                        clip,
+                        target_bounds,
+                        color,
+                        output,
+                    )?;
                 }
                 Ok(())
-            },
-        ) else {
+            })
+        else {
             return Err(crate::gpu::GpuRenderError::AllocationFailed {
                 requested_bytes: points
                     .len()
