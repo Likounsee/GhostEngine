@@ -2045,6 +2045,11 @@ impl DisplayList {
                                 style.cap,
                             ).is_some() {
                                 2
+                            } else if color.a != u8::MAX {
+                                // This is only a capacity hint. The native
+                                // stroke path performs the exact tessellation
+                                // once it has the persistent target workspace.
+                                0
                             } else {
                                 gpu_native_polyline_stroke_triangle_count(
                                     &path.points,
