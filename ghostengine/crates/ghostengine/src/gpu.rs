@@ -3903,11 +3903,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     /// MSAA draws are composed onto this target after their transparent overlay
     /// has been resolved. Clearing the authoritative target directly avoids
     /// depending on the contents of a multisample attachment.
-    fn encode_authoritative_clear(
-        &self,
-        encoder: &mut wgpu::CommandEncoder,
-        color: GpuColor,
-    ) {
+    fn encode_authoritative_clear(&self, encoder: &mut wgpu::CommandEncoder, color: GpuColor) {
         let _pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("GhostEngine authoritative target clear pass"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -9955,12 +9951,8 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             return;
         }
 
-        let texture = crate::Texture::new(
-            1,
-            1,
-            vec![crate::Color::rgba(220, 40, 60, 128)],
-        )
-        .expect("create translucent texture fixture");
+        let texture = crate::Texture::new(1, 1, vec![crate::Color::rgba(220, 40, 60, 128)])
+            .expect("create translucent texture fixture");
         let background = crate::Color::rgb(10, 20, 30);
         let mut target = GpuOffscreenTarget::new_with_context_and_sample_count(
             context,
