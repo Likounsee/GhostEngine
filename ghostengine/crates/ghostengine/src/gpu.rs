@@ -1404,7 +1404,6 @@ pub struct GpuOffscreenTarget<'a> {
     last_display_list_stats: GpuFrameStats,
     #[cfg(test)]
     capture_pre_msaa_pixel: bool,
-
     #[cfg(test)]
     last_pre_msaa_pixel: Option<[u8; 4]>,
     #[cfg(test)]
@@ -2604,7 +2603,6 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             last_display_list_stats: GpuFrameStats::default(),
             #[cfg(test)]
             capture_pre_msaa_pixel: false,
-
             #[cfg(test)]
             last_pre_msaa_pixel: None,
             #[cfg(test)]
@@ -6918,9 +6916,9 @@ mod tests {
 
         let resolve = Flags::MULTISAMPLE_RESOLVE;
         assert_eq!(select_msaa_sample_count(Flags::MULTISAMPLE_X4 | resolve), 4);
-        // Two-sample resolve is advertised by some adapters but the current
-        // ordered seed/resolve path is not yet pixel-correct on those backends.
-        // Keep those adapters on the single-sample CPU-coverage fallback.
+        // Some adapters advertise 2x resolve support even though the native 2x
+        // overlay still fails pixel validation on Metal and D3D12. Keep those
+        // adapters on the single-sample CPU-coverage fallback.
         assert_eq!(select_msaa_sample_count(Flags::MULTISAMPLE_X2 | resolve), 1);
         assert_eq!(
             select_msaa_sample_count(Flags::MULTISAMPLE_X4 | Flags::MULTISAMPLE_X2 | resolve),
@@ -9563,15 +9561,12 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         }
     }
 
+    #[cfg_attr(
+        any(target_os = "macos", target_os = "windows"),
+        ignore = "native 2x overlay currently resolves path interiors transparent on Metal and D3D12"
+    )]
     #[test]
     fn two_sample_msaa_overlay_preserves_prior_hard_edges_and_background() {
-        // Metal and D3D12 currently advertise 2x format support but resolve
-        // native path interiors as transparent. Production stays gated to 4x
-        // or 1x on those backends until the sample-count-2 path is fixed.
-        if cfg!(any(target_os = "macos", target_os = "windows")) {
-            return;
-        }
-
         let Some(context) = test_context() else {
             return;
         };
