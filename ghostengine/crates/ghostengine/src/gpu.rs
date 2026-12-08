@@ -1024,12 +1024,11 @@ fn validate_display_list_batches(
 }
 
 const GPU_MSAA_SAMPLE_COUNT: u32 = 4;
-const GPU_MSAA_FALLBACK_SAMPLE_COUNT: u32 = 2;
 
 /// Controls how antialiased display-list commands are rasterized by the GPU target.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum GpuAntialiasingMode {
-    /// Use the highest supported native MSAA mode (4x, 2x, or 1x) for
+    /// Use native 4x MSAA when validated by the adapter; otherwise use 1x CPU coverage for
     /// display-list batches whose geometry requests GPU antialiasing.
     ///
     /// Hard-edge and already CPU-covered batches remain single-sample. The
@@ -9189,8 +9188,8 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         let resolve = Flags::MULTISAMPLE_RESOLVE;
         let mut supported_counts = Vec::new();
 
-        // Exercise real device texture creation for every supported native
-        // sample count, rather than relying only on synthetic feature flags.
+        // Exercise real device texture creation for the currently enabled
+        // native sample count; 2x remains gated until cross-backend parity passes.
         for (sample_count, feature) in [(4, Flags::MULTISAMPLE_X4)] {
             if flags.contains(feature | resolve) {
                 let attachment =
@@ -9250,7 +9249,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             .get_texture_format_features(wgpu::TextureFormat::Rgba8Unorm)
             .flags;
         let mut sample_counts = vec![1];
-        for (sample_count, feature) in [(4, Flags::MULTISAMPLE_X4), (2, Flags::MULTISAMPLE_X2)] {
+        for (sample_count, feature) in [(4, Flags::MULTISAMPLE_X4)] {
             if flags.contains(feature | Flags::MULTISAMPLE_RESOLVE) {
                 sample_counts.push(sample_count);
             }
