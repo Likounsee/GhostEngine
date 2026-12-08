@@ -1407,6 +1407,10 @@ pub struct GpuOffscreenTarget<'a> {
     #[cfg(test)]
     last_pre_msaa_pixel: Option<[u8; 4]>,
     #[cfg(test)]
+    last_pre_msaa_rectangle_gpu_instance: Option<[f32; 8]>,
+    #[cfg(test)]
+    last_pre_msaa_rectangle_range: Option<(usize, usize)>,
+    #[cfg(test)]
     pre_msaa_hard_edge_runs: usize,
     // Retain a staging allocation across screenshots and diagnostic reads.
     readback_buffer: Mutex<GpuReadbackBuffer>,
@@ -1719,7 +1723,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         let vertex_buffer = context._device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("GhostEngine rectangle instances"),
             size: vertex_capacity,
-            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
             mapped_at_creation: false,
         });
         let bind_group = context
@@ -2606,6 +2610,10 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             #[cfg(test)]
             last_pre_msaa_pixel: None,
             #[cfg(test)]
+            last_pre_msaa_rectangle_gpu_instance: None,
+            #[cfg(test)]
+            last_pre_msaa_rectangle_range: None,
+            #[cfg(test)]
             pre_msaa_hard_edge_runs: 0,
             readback_buffer: Mutex::new(GpuReadbackBuffer::default()),
             display_list_antialias_scratch: crate::display_list::GpuAntialiasScratch::default(),
@@ -2904,7 +2912,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                 self.vertex_buffer = self.context._device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("GhostEngine expanded mixed rectangle buffer"),
             size: new_capacity,
-            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
                     mapped_at_creation: false,
                 });
                 self.vertex_capacity = new_capacity;
@@ -3397,17 +3405,32 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             #[cfg(test)]
             if multisampled_run && self.capture_pre_msaa_pixel && self.last_pre_msaa_pixel.is_none() {
                 self.pre_msaa_hard_edge_runs = hard_edge_runs_before_msaa;
+                self.last_pre_msaa_rectangle_range = batches.iter().find_map(|batch| match batch {
+                    GpuDisplayListBatch::Rectangles {
+                        start,
+                        count,
+                        coverage: GpuBatchCoverage::HardEdge,
+                    } => Some((*start, *count)),
+                    _ => None,
+                });
 
                 // Finish and wait for every preceding coverage run before
-                // reading the authoritative target. Keep the diagnostic copy
-                // in its own command buffer so it cannot be reordered with
-                // the following multisample attachment/resolve work.
+                // inspecting both the authoritative pixel and the actual
+                // rectangle instance uploaded to the GPU. This distinguishes
+                // a bad CPU translation/upload from a backend draw/attachment
+                // problem without relying on CPU-side staging bytes.
                 self.context._queue.submit(Some(encoder.finish()));
                 let _ = self.context._device.poll(wgpu::Maintain::Wait);
 
-                let buffer = self.context._device.create_buffer(&wgpu::BufferDescriptor {
+                let pixel_buffer = self.context._device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some("GhostEngine pre-MSAA target-pixel diagnostic"),
                     size: 256,
+                    usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                    mapped_at_creation: false,
+                });
+                let rectangle_buffer = self.context._device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("GhostEngine pre-MSAA rectangle-instance diagnostic"),
+                    size: 32,
                     usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
                     mapped_at_creation: false,
                 });
@@ -3424,7 +3447,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                         aspect: wgpu::TextureAspect::All,
                     },
                     wgpu::TexelCopyBufferInfo {
-                        buffer: &buffer,
+                        buffer: &pixel_buffer,
                         layout: wgpu::TexelCopyBufferLayout {
                             offset: 0,
                             bytes_per_row: Some(256),
@@ -3437,22 +3460,71 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                         depth_or_array_layers: 1,
                     },
                 );
+                if self.last_pre_msaa_rectangle_range.is_some() {
+                    readback_encoder.copy_buffer_to_buffer(
+                        &self.vertex_buffer,
+                        0,
+                        &rectangle_buffer,
+                        0,
+                        32,
+                    );
+                }
                 self.context._queue.submit(Some(readback_encoder.finish()));
                 let _ = self.context._device.poll(wgpu::Maintain::Wait);
-                let slice = buffer.slice(..256);
-                let (sender, receiver) = std::sync::mpsc::channel();
-                slice.map_async(wgpu::MapMode::Read, move |result| {
-                    let _ = sender.send(result);
+
+                let pixel_slice = pixel_buffer.slice(..256);
+                let (pixel_sender, pixel_receiver) = std::sync::mpsc::channel();
+                pixel_slice.map_async(wgpu::MapMode::Read, move |result| {
+                    let _ = pixel_sender.send(result);
                 });
+                let rectangle_slice = rectangle_buffer.slice(..32);
+                let (rectangle_sender, rectangle_receiver) = std::sync::mpsc::channel();
+                if self.last_pre_msaa_rectangle_range.is_some() {
+                    rectangle_slice.map_async(wgpu::MapMode::Read, move |result| {
+                        let _ = rectangle_sender.send(result);
+                    });
+                }
                 let _ = self.context._device.poll(wgpu::Maintain::Wait);
-                receiver
+                pixel_receiver
                     .recv()
-                    .expect("receive pre-MSAA diagnostic map result")
+                    .expect("receive pre-MSAA diagnostic pixel map result")
                     .expect("map pre-MSAA diagnostic pixel");
-                let mapped = slice.get_mapped_range();
-                self.last_pre_msaa_pixel = Some([mapped[0], mapped[1], mapped[2], mapped[3]]);
-                drop(mapped);
-                buffer.unmap();
+                let mapped_pixel = pixel_slice.get_mapped_range();
+                self.last_pre_msaa_pixel = Some([
+                    mapped_pixel[0],
+                    mapped_pixel[1],
+                    mapped_pixel[2],
+                    mapped_pixel[3],
+                ]);
+                drop(mapped_pixel);
+                pixel_buffer.unmap();
+
+                if self.last_pre_msaa_rectangle_range.is_some() {
+                    rectangle_receiver
+                        .recv()
+                        .expect("receive pre-MSAA rectangle map result")
+                        .expect("map pre-MSAA rectangle instance");
+                    let mapped_rectangle = rectangle_slice.get_mapped_range();
+                    let mut instance = [0.0_f32; 8];
+                    for (index, value) in instance.iter_mut().enumerate() {
+                        let offset = index * 4;
+                        *value = f32::from_ne_bytes([
+                            mapped_rectangle[offset],
+                            mapped_rectangle[offset + 1],
+                            mapped_rectangle[offset + 2],
+                            mapped_rectangle[offset + 3],
+                        ]);
+                    }
+                    self.last_pre_msaa_rectangle_gpu_instance = Some(instance);
+                    drop(mapped_rectangle);
+                    rectangle_buffer.unmap();
+                }
+
+                encoder = self.context._device.create_command_encoder(
+                    &wgpu::CommandEncoderDescriptor {
+                        label: Some("GhostEngine encoder after pre-MSAA diagnostic"),
+                    },
+                );
 
                 encoder = self.context._device.create_command_encoder(
                     &wgpu::CommandEncoderDescriptor {
@@ -9658,6 +9730,23 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             target.pre_msaa_hard_edge_runs > 0,
             "a hard-edge coverage run must precede the native-MSAA run"
         );
+        assert_eq!(
+            target.last_pre_msaa_rectangle_range,
+            Some((0, 1)),
+            "the first hard-edge rectangle must occupy the first uploaded instance"
+        );
+        let uploaded_rectangle = target
+            .last_pre_msaa_rectangle_gpu_instance
+            .expect("read back the actual GPU rectangle instance before MSAA");
+        for (actual, expected) in uploaded_rectangle
+            .into_iter()
+            .zip([2.0, 2.0, 8.0, 7.0, 221.0 / 255.0, 43.0 / 255.0, 29.0 / 255.0, 1.0])
+        {
+            assert!(
+                (actual - expected).abs() <= 1.0 / 255.0,
+                "uploaded rectangle instance must match the translated rectangle: {uploaded_rectangle:?}"
+            );
+        }
         assert_eq!(
             target.last_pre_msaa_pixel,
             Some([221, 43, 29, 255]),
