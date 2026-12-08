@@ -1493,6 +1493,16 @@ impl<'a> GpuOffscreenTarget<'a> {
         self.context.is_device_lost()
     }
 
+    /// Takes the most recent uncaptured WGPU error reported by this target device.
+    ///
+    /// Polling dispatches pending backend callbacks before reading the error.
+    /// Reading clears the error; device-loss state remains independently
+    /// available through `is_device_lost`.
+    pub fn take_uncaptured_error(&self) -> Option<String> {
+        let _ = self.context._device.poll(wgpu::Maintain::Poll);
+        self.context.take_uncaptured_error()
+    }
+
     fn ensure_device_available(&self) -> Result<(), GpuRenderError> {
         self.context
             .device_loss_reason()

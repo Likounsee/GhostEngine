@@ -501,6 +501,32 @@ where
                         return;
                     }
                 };
+                // Poll and surface asynchronous WGPU validation/backend errors
+                // instead of silently presenting a corrupted frame.
+                let uncaptured_error = self
+                    .offscreen
+                    .as_ref()
+                    .and_then(GpuOffscreenTarget::take_uncaptured_error);
+                if self
+                    .offscreen
+                    .as_ref()
+                    .is_some_and(GpuOffscreenTarget::is_device_lost)
+                {
+                    if let Some(window) = self.window.clone() {
+                        if let Err(error) = self.recover_gpu(window) {
+                            self.failure = Some(error);
+                            event_loop.exit();
+                        }
+                    }
+                    return;
+                }
+                if let Some(error) = uncaptured_error {
+                    self.failure = Some(NativeWindowError::Backend(format!(
+                        "uncaptured WGPU error during frame rendering: {error}"
+                    )));
+                    event_loop.exit();
+                    return;
+                }
                 if control == HostRunControl::Exit {
                     event_loop.exit();
                     return;
@@ -526,6 +552,31 @@ where
                         return;
                     }
                 };
+
+                let uncaptured_error = self
+                    .offscreen
+                    .as_ref()
+                    .and_then(GpuOffscreenTarget::take_uncaptured_error);
+                if self
+                    .offscreen
+                    .as_ref()
+                    .is_some_and(GpuOffscreenTarget::is_device_lost)
+                {
+                    if let Some(window) = self.window.clone() {
+                        if let Err(error) = self.recover_gpu(window) {
+                            self.failure = Some(error);
+                            event_loop.exit();
+                        }
+                    }
+                    return;
+                }
+                if let Some(error) = uncaptured_error {
+                    self.failure = Some(NativeWindowError::Backend(format!(
+                        "uncaptured WGPU error during frame presentation: {error}"
+                    )));
+                    event_loop.exit();
+                    return;
+                }
 
                 if present_status == GpuPresentStatus::Presented {
                     self.recovery_attempts = 0;
