@@ -10073,7 +10073,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             .expect("read directly resolved two-sample triangle");
 
         let offset = (12 * 40 + 22) * 4;
-        let background_offset = (0 * 40 + 0) * 4;
+        let background_offset = 0;
         assert_eq!(
             &pixels[offset..offset + 4],
             &[30, 190, 230, 255],
