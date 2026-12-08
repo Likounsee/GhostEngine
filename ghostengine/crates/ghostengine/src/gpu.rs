@@ -1405,6 +1405,8 @@ pub struct GpuOffscreenTarget<'a> {
     #[cfg(test)]
     capture_pre_msaa_pixel: bool,
     #[cfg(test)]
+    submit_between_coverage_runs: bool,
+    #[cfg(test)]
     last_pre_msaa_pixel: Option<[u8; 4]>,
     #[cfg(test)]
     pre_msaa_hard_edge_runs: usize,
@@ -2604,6 +2606,8 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             #[cfg(test)]
             capture_pre_msaa_pixel: false,
             #[cfg(test)]
+            submit_between_coverage_runs: false,
+            #[cfg(test)]
             last_pre_msaa_pixel: None,
             #[cfg(test)]
             pre_msaa_hard_edge_runs: 0,
@@ -3541,6 +3545,15 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                     &[],
                 );
                 composite_pass.draw(0..3, 0..1);
+            }
+            #[cfg(test)]
+            if self.submit_between_coverage_runs {
+                self.context._queue.submit(Some(encoder.finish()));
+                encoder = self.context._device.create_command_encoder(
+                    &wgpu::CommandEncoderDescriptor {
+                        label: Some("GhostEngine test coverage-run submission boundary"),
+                    },
+                );
             }
         }
         self.context._queue.submit(Some(encoder.finish()));
@@ -9632,6 +9645,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         )
         .expect("create forced two-sample target");
         target.capture_pre_msaa_pixel = true;
+        target.submit_between_coverage_runs = true;
         target
             .render_display_list(&list)
             .expect("render isolated two-sample overlay sequence");
