@@ -12038,4 +12038,97 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             "native MSAA line should produce partially covered edge pixels"
         );
     }
+
+    #[test]
+    fn gpu_multisample_diagonal_aa_lines_match_cpu_across_all_directions() {
+        let Some(context) = test_context() else {
+            return;
+        };
+        let flags = context
+            ._adapter
+            .get_texture_format_features(wgpu::TextureFormat::Rgba8Unorm)
+            .flags;
+        if !flags.contains(
+            wgpu::TextureFormatFeatureFlags::MULTISAMPLE_X4
+                | wgpu::TextureFormatFeatureFlags::MULTISAMPLE_RESOLVE,
+        ) {
+            return;
+        }
+
+        let width = 128;
+        let height = 128;
+        let clear = crate::Color::rgb(9, 17, 25);
+        let color = crate::Color::rgb(230, 80, 40);
+        let cases = [
+            (crate::Rect::new(4, 4, 52, 52), crate::Point::new(-8, 50), crate::Point::new(58, 8)),
+            (crate::Rect::new(68, 4, 52, 52), crate::Point::new(58, 8), crate::Point::new(126, 50)),
+            (crate::Rect::new(4, 68, 52, 52), crate::Point::new(58, 62), crate::Point::new(-8, 110)),
+            (crate::Rect::new(68, 68, 52, 52), crate::Point::new(126, 110), crate::Point::new(58, 62)),
+        ];
+        let mut list = crate::DisplayList::new();
+        list.clear_color(clear);
+        for (clip, start, end) in cases {
+            list.push_clip(clip);
+            list.line_aa(start, end, color);
+            assert!(list.pop_clip());
+        }
+
+        let mut target = GpuOffscreenTarget::new_with_context_and_sample_count(
+            context,
+            width,
+            height,
+            GpuAntialiasingMode::Multisample,
+            4,
+        )
+        .expect("create four-direction MSAA line target");
+        target
+            .render_display_list(&list)
+            .expect("render four-direction MSAA lines");
+        let stats = target.last_display_list_stats();
+        assert_eq!(
+            stats.gpu_multisample_batches, 4,
+            "each opaque diagonal line should remain a separate ordered MSAA batch"
+        );
+        assert_eq!(
+            stats.cpu_coverage_batches, 0,
+            "eligible opaque diagonal lines must not use CPU coverage"
+        );
+        let gpu_pixels = target.read_pixels().expect("read four-direction MSAA output");
+
+        let mut cpu_target =
+            crate::Framebuffer::new(width, height, clear).expect("create CPU line reference");
+        crate::DisplayListRenderer::new().replay(&list, &mut cpu_target);
+        let cpu_pixels: Vec<u8> = cpu_target
+            .pixels()
+            .iter()
+            .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
+            .collect();
+
+        let mut partially_covered_pixels = 0_usize;
+        for (index, (gpu, cpu)) in gpu_pixels
+            .chunks_exact(4)
+            .zip(cpu_pixels.chunks_exact(4))
+            .enumerate()
+        {
+            assert_eq!(gpu[3], 255, "opaque target alpha at pixel {index}");
+            let max_difference = (0..3)
+                .map(|channel| gpu[channel].abs_diff(cpu[channel]))
+                .max()
+                .unwrap_or(0);
+            assert!(
+                max_difference <= 96,
+                "four-direction MSAA/Wu parity diverged at pixel {index}: GPU={gpu:?}, CPU={cpu:?}"
+            );
+            if gpu[..3] != [clear.r, clear.g, clear.b]
+                && gpu[..3] != [color.r, color.g, color.b]
+            {
+                partially_covered_pixels += 1;
+            }
+        }
+        assert!(
+            partially_covered_pixels >= 4,
+            "four clipped diagonals should produce antialiased edge pixels"
+        );
+    }
+
 }
