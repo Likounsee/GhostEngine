@@ -1723,7 +1723,9 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         let vertex_buffer = context._device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("GhostEngine rectangle instances"),
             size: vertex_capacity,
-            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
+            usage: wgpu::BufferUsages::VERTEX
+                | wgpu::BufferUsages::COPY_DST
+                | wgpu::BufferUsages::COPY_SRC,
             mapped_at_creation: false,
         });
         let bind_group = context
@@ -2912,7 +2914,9 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                 self.vertex_buffer = self.context._device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("GhostEngine expanded mixed rectangle buffer"),
             size: new_capacity,
-            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
+            usage: wgpu::BufferUsages::VERTEX
+                        | wgpu::BufferUsages::COPY_DST
+                        | wgpu::BufferUsages::COPY_SRC,
                     mapped_at_creation: false,
                 });
                 self.vertex_capacity = new_capacity;
@@ -9738,10 +9742,16 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         let uploaded_rectangle = target
             .last_pre_msaa_rectangle_gpu_instance
             .expect("read back the actual GPU rectangle instance before MSAA");
-        for (actual, expected) in uploaded_rectangle
-            .into_iter()
-            .zip([2.0, 2.0, 8.0, 7.0, 221.0 / 255.0, 43.0 / 255.0, 29.0 / 255.0, 1.0])
-        {
+        for (actual, expected) in uploaded_rectangle.into_iter().zip([
+            2.0,
+            2.0,
+            8.0,
+            7.0,
+            221.0 / 255.0,
+            43.0 / 255.0,
+            29.0 / 255.0,
+            1.0,
+        ]) {
             assert!(
                 (actual - expected).abs() <= 1.0 / 255.0,
                 "uploaded rectangle instance must match the translated rectangle: {uploaded_rectangle:?}"
