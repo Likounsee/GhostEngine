@@ -1058,8 +1058,6 @@ fn select_msaa_sample_count(flags: wgpu::TextureFormatFeatureFlags) -> u32 {
     let resolve = Flags::MULTISAMPLE_RESOLVE;
     if flags.contains(Flags::MULTISAMPLE_X4 | resolve) {
         GPU_MSAA_SAMPLE_COUNT
-    } else if flags.contains(Flags::MULTISAMPLE_X2 | resolve) {
-        GPU_MSAA_FALLBACK_SAMPLE_COUNT
     } else {
         1
     }
@@ -4430,10 +4428,11 @@ struct VertexOutput { @builtin(position) position: vec4<f32>, };
         self.antialiasing_mode
     }
 
-    /// Returns the active rasterization sample count (4x, 2x, or 1x).
+    /// Returns the active rasterization sample count (4x or 1x).
     ///
-    /// Four samples are preferred; two samples are used when that is the
-    /// highest supported count. The format must also advertise resolve support.
+    /// Four samples are used when the format advertises resolve support.
+    /// Adapters exposing only two-sample resolve currently use CPU coverage
+    /// until the ordered two-sample path passes cross-backend pixel parity.
     /// All rendering APIs share the attachment and resolve into the regular target.
     #[must_use]
     pub const fn antialiasing_sample_count(&self) -> u32 {
@@ -6736,7 +6735,10 @@ mod tests {
 
         let resolve = Flags::MULTISAMPLE_RESOLVE;
         assert_eq!(select_msaa_sample_count(Flags::MULTISAMPLE_X4 | resolve), 4);
-        assert_eq!(select_msaa_sample_count(Flags::MULTISAMPLE_X2 | resolve), 2);
+        // Two-sample resolve is advertised by some adapters but the current
+        // ordered seed/resolve path is not yet pixel-correct on those backends.
+        // Keep those adapters on the single-sample CPU-coverage fallback.
+        assert_eq!(select_msaa_sample_count(Flags::MULTISAMPLE_X2 | resolve), 1);
         assert_eq!(
             select_msaa_sample_count(Flags::MULTISAMPLE_X4 | Flags::MULTISAMPLE_X2 | resolve),
             4
@@ -9189,7 +9191,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
 
         // Exercise real device texture creation for every supported native
         // sample count, rather than relying only on synthetic feature flags.
-        for (sample_count, feature) in [(4, Flags::MULTISAMPLE_X4), (2, Flags::MULTISAMPLE_X2)] {
+        for (sample_count, feature) in [(4, Flags::MULTISAMPLE_X4)] {
             if flags.contains(feature | resolve) {
                 let attachment =
                     super::create_multisample_attachment(&context, 16, 12, sample_count);
@@ -9392,8 +9394,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             ._adapter
             .get_texture_format_features(wgpu::TextureFormat::Rgba8Unorm)
             .flags;
-        let sample_counts: Vec<u32> = [(4, wgpu::TextureFormatFeatureFlags::MULTISAMPLE_X4),
-            (2, wgpu::TextureFormatFeatureFlags::MULTISAMPLE_X2)]
+        let sample_counts: Vec<u32> = [(4, wgpu::TextureFormatFeatureFlags::MULTISAMPLE_X4)]
             .into_iter()
             .filter_map(|(count, feature)| {
                 format_flags
