@@ -3375,8 +3375,6 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             },
         );
         #[cfg(test)]
-        let mut pre_msaa_pixel_readback = None;
-        #[cfg(test)]
         let mut hard_edge_runs_before_msaa = 0_usize;
         let clear = wgpu::Color {
             r: f64::from(clear_color.red * clear_color.alpha),
@@ -3401,15 +3399,28 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         for (coverage, run) in display_list_coverage_runs(batches) {
             let multisampled_run = coverage == GpuBatchCoverage::GpuMultisample && self.sample_count > 1;
             #[cfg(test)]
-            if multisampled_run && self.capture_pre_msaa_pixel && pre_msaa_pixel_readback.is_none() {
+            if multisampled_run && self.capture_pre_msaa_pixel && self.last_pre_msaa_pixel.is_none() {
                 self.pre_msaa_hard_edge_runs = hard_edge_runs_before_msaa;
+
+                // Finish and wait for every preceding coverage run before
+                // reading the authoritative target. Keep the diagnostic copy
+                // in its own command buffer so it cannot be reordered with
+                // the following multisample attachment/resolve work.
+                self.context._queue.submit(Some(encoder.finish()));
+                let _ = self.context._device.poll(wgpu::Maintain::Wait);
+
                 let buffer = self.context._device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some("GhostEngine pre-MSAA target-pixel diagnostic"),
                     size: 256,
                     usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
                     mapped_at_creation: false,
                 });
-                encoder.copy_texture_to_buffer(
+                let mut readback_encoder = self.context._device.create_command_encoder(
+                    &wgpu::CommandEncoderDescriptor {
+                        label: Some("GhostEngine pre-MSAA diagnostic copy"),
+                    },
+                );
+                readback_encoder.copy_texture_to_buffer(
                     wgpu::TexelCopyTextureInfo {
                         texture: &self._texture,
                         mip_level: 0,
@@ -3430,7 +3441,28 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                         depth_or_array_layers: 1,
                     },
                 );
-                pre_msaa_pixel_readback = Some(buffer);
+                self.context._queue.submit(Some(readback_encoder.finish()));
+                let _ = self.context._device.poll(wgpu::Maintain::Wait);
+                let slice = buffer.slice(..256);
+                let (sender, receiver) = std::sync::mpsc::channel();
+                slice.map_async(wgpu::MapMode::Read, move |result| {
+                    let _ = sender.send(result);
+                });
+                let _ = self.context._device.poll(wgpu::Maintain::Wait);
+                receiver
+                    .recv()
+                    .expect("receive pre-MSAA diagnostic map result")
+                    .expect("map pre-MSAA diagnostic pixel");
+                let mapped = slice.get_mapped_range();
+                self.last_pre_msaa_pixel = Some([mapped[0], mapped[1], mapped[2], mapped[3]]);
+                drop(mapped);
+                buffer.unmap();
+
+                encoder = self.context._device.create_command_encoder(
+                    &wgpu::CommandEncoderDescriptor {
+                        label: Some("GhostEngine encoder after pre-MSAA diagnostic"),
+                    },
+                );
             }
             #[cfg(test)]
             if coverage == GpuBatchCoverage::HardEdge {
@@ -3562,23 +3594,6 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             }
         }
         self.context._queue.submit(Some(encoder.finish()));
-        #[cfg(test)]
-        if let Some(buffer) = pre_msaa_pixel_readback {
-            let slice = buffer.slice(..256);
-            let (sender, receiver) = std::sync::mpsc::channel();
-            slice.map_async(wgpu::MapMode::Read, move |result| {
-                let _ = sender.send(result);
-            });
-            let _queue_empty = self.context._device.poll(wgpu::Maintain::Wait);
-            receiver
-                .recv()
-                .expect("receive pre-MSAA diagnostic map result")
-                .expect("map pre-MSAA diagnostic pixel");
-            let mapped = slice.get_mapped_range();
-            self.last_pre_msaa_pixel = Some([mapped[0], mapped[1], mapped[2], mapped[3]]);
-            drop(mapped);
-            buffer.unmap();
-        }
         let cpu_encode_submit_time_ns =
             u64::try_from(encode_submit_started.elapsed().as_nanos()).unwrap_or(u64::MAX);
         if let Some(budget) = self.display_list_cpu_workspace_budget_bytes {
