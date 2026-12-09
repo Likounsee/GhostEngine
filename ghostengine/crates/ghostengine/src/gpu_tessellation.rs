@@ -100,6 +100,29 @@ fn try_reserve<T>(
         })
 }
 
+fn try_reserve_for<T>(
+    values: &mut Vec<T>,
+    additional: usize,
+) -> Result<(), TessellationAllocationError> {
+    if additional > values.capacity().saturating_sub(values.len()) {
+        try_reserve(values, additional)?;
+    }
+    Ok(())
+}
+
+fn try_push<T>(
+    values: &mut Vec<T>,
+    value: T,
+) -> Result<(), TessellationAllocationError> {
+    if values.len() == values.capacity() {
+        // Grow in chunks to avoid a fallible reserve call for every
+        // intersection event while retaining explicit allocation handling.
+        try_reserve(values, values.capacity().max(8))?;
+    }
+    values.push(value);
+    Ok(())
+}
+
 fn append_triangle(output: &mut Vec<[Vector; 3]>, a: (f64, f64), b: (f64, f64), c: (f64, f64)) {
     let area = (b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0);
     if area == 0.0 || !area.is_finite() {
@@ -288,8 +311,7 @@ impl TessellationScratch {
                     break;
                 }
                 if let Some(y) = intersection_y(first, second) {
-                    try_reserve(&mut self.y_events, 1)?;
-                    self.y_events.push(y);
+                    try_push(&mut self.y_events, y)?;
                 }
             }
         }
@@ -353,7 +375,7 @@ impl TessellationScratch {
                 }
             }
 
-            try_reserve(&mut self.mesh, self.spans.len().saturating_mul(2))?;
+            try_reserve_for(&mut self.mesh, self.spans.len().saturating_mul(2))?;
             for span_index in 0..self.spans.len() {
                 let (left_index, right_index) = self.spans[span_index];
                 let left = self.edges[left_index];
@@ -498,6 +520,50 @@ mod tests {
                 scratch.spans.capacity(),
                 scratch.x_order.capacity(),
                 scratch.mesh.capacity(),
+            ),
+            capacities
+        );
+    }
+
+    #[test]
+    fn dense_crossing_contour_reuses_event_and_mesh_capacity() {
+        let points: Vec<_> = (0..96)
+            .map(|index| {
+                let angle = (index * 37 % 96) as f32 * std::f32::consts::TAU / 96.0;
+                (
+                    angle.cos().mul_add(64.0, 64.0),
+                    angle.sin().mul_add(64.0, 64.0),
+                )
+            })
+            .collect();
+        let path = geometry(&[(&points, true)]);
+        let mut scratch = TessellationScratch::default();
+
+        let first = scratch
+            .tessellate(&path, FillRule::EvenOdd)
+            .expect("dense crossing contour should tessellate")
+            .to_vec();
+        assert!(!first.is_empty());
+        assert!(first.iter().flatten().all(|point| {
+            point.x.is_finite() && point.y.is_finite()
+        }));
+
+        let capacities = (
+            scratch.y_events.capacity(),
+            scratch.mesh.capacity(),
+            scratch.active.capacity(),
+            scratch.spans.capacity(),
+        );
+        let second = scratch
+            .tessellate(&path, FillRule::EvenOdd)
+            .expect("reused dense crossing workspace should tessellate");
+        assert_eq!(second, first.as_slice());
+        assert_eq!(
+            (
+                scratch.y_events.capacity(),
+                scratch.mesh.capacity(),
+                scratch.active.capacity(),
+                scratch.spans.capacity(),
             ),
             capacities
         );
