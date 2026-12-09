@@ -43,7 +43,6 @@ impl Edge {
     fn x_at(self, y: f64) -> f64 {
         self.x0 + (y - self.y0) * (self.x1 - self.x0) / (self.y1 - self.y0)
     }
-
 }
 
 fn intersection_y(first: Edge, second: Edge) -> Option<f64> {
@@ -107,10 +106,7 @@ fn try_reserve_for<T>(
     Ok(())
 }
 
-fn try_push<T>(
-    values: &mut Vec<T>,
-    value: T,
-) -> Result<(), TessellationAllocationError> {
+fn try_push<T>(values: &mut Vec<T>, value: T) -> Result<(), TessellationAllocationError> {
     if values.len() == values.capacity() {
         // Grow in chunks to avoid a fallible reserve call for every
         // intersection event while retaining explicit allocation handling.
@@ -591,9 +587,10 @@ mod tests {
             .expect("dense crossing contour should tessellate")
             .to_vec();
         assert!(!first.is_empty());
-        assert!(first.iter().flatten().all(|point| {
-            point.x.is_finite() && point.y.is_finite()
-        }));
+        assert!(first
+            .iter()
+            .flatten()
+            .all(|point| { point.x.is_finite() && point.y.is_finite() }));
 
         let capacities = (
             scratch.y_events.capacity(),
