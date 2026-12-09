@@ -9844,7 +9844,7 @@ mod tests {
     #[cfg(feature = "gpu-wgpu")]
     #[test]
     fn gpu_translucent_polyline_preflight_rolls_back_prior_subpaths_on_fallback() {
-        let geometry = FlattenedPath {
+        let geometry = crate::path::FlattenedPath {
             subpaths: vec![
                 crate::path::FlattenedSubpath {
                     points: vec![
