@@ -66,8 +66,16 @@ fn intersection_sort_x(edges: &[Edge]) -> bool {
     }
     let x_extent = max_x - min_x;
     let y_extent = max_y - min_y;
-    let x_density = if x_extent > 0.0 { total_x / x_extent } else { f64::INFINITY };
-    let y_density = if y_extent > 0.0 { total_y / y_extent } else { f64::INFINITY };
+    let x_density = if x_extent > 0.0 {
+        total_x / x_extent
+    } else {
+        f64::INFINITY
+    };
+    let y_density = if y_extent > 0.0 {
+        total_y / y_extent
+    } else {
+        f64::INFINITY
+    };
     x_density <= y_density
 }
 
@@ -352,16 +360,30 @@ impl TessellationScratch {
         });
         for order_index in 0..self.intersection_order.len() {
             let first = self.edges[self.intersection_order[order_index]];
-            let first_max = if sort_x { first.x0.max(first.x1) } else { first.y1 };
-            for later_index in self.intersection_order.iter().copied().skip(order_index + 1) {
+            let first_max = if sort_x {
+                first.x0.max(first.x1)
+            } else {
+                first.y1
+            };
+            for later_index in self
+                .intersection_order
+                .iter()
+                .copied()
+                .skip(order_index + 1)
+            {
                 let second = self.edges[later_index];
-                let second_min = if sort_x { second.x0.min(second.x1) } else { second.y0 };
+                let second_min = if sort_x {
+                    second.x0.min(second.x1)
+                } else {
+                    second.y0
+                };
                 if second_min >= first_max {
                     break;
                 }
                 #[cfg(test)]
                 {
-                    self.intersection_candidate_checks = self.intersection_candidate_checks.saturating_add(1);
+                    self.intersection_candidate_checks =
+                        self.intersection_candidate_checks.saturating_add(1);
                 }
                 if let Some(y) = intersection_y(first, second) {
                     try_push(&mut self.y_events, y)?;
@@ -709,15 +731,22 @@ mod tests {
                 .collect(),
         };
         let mut scratch = TessellationScratch::default();
-        let triangles = scratch.tessellate(&path, FillRule::EvenOdd)
+        let triangles = scratch
+            .tessellate(&path, FillRule::EvenOdd)
             .expect("sparse Y intervals should tessellate");
 
         assert!((area(triangles) - 128.0 * 50.0).abs() < 1.0e-2);
-        assert!(scratch.intersection_candidate_checks < scratch.edges.len() * 4,
-            "Y sweep should prune most pairs despite broadly overlapping X bounds");
-        assert!(scratch.intersection_order.windows(2).all(|pair| {
-            scratch.edges[pair[0]].y0 <= scratch.edges[pair[1]].y0
-        }), "candidate order should be sorted by Y");
+        assert!(
+            scratch.intersection_candidate_checks < scratch.edges.len() * 4,
+            "Y sweep should prune most pairs despite broadly overlapping X bounds"
+        );
+        assert!(
+            scratch
+                .intersection_order
+                .windows(2)
+                .all(|pair| { scratch.edges[pair[0]].y0 <= scratch.edges[pair[1]].y0 }),
+            "candidate order should be sorted by Y"
+        );
     }
 
     #[test]
