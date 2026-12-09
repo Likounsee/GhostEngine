@@ -4171,12 +4171,7 @@ fn gpu_stroke_polyline_has_intersections(points: &[crate::Vector], closed: bool)
             let first_end = points[(a.4 + 1) % points.len()];
             let second_start = points[b.4];
             let second_end = points[(b.4 + 1) % points.len()];
-            if gpu_stroke_segments_intersect(
-                first_start,
-                first_end,
-                second_start,
-                second_end,
-            ) {
+            if gpu_stroke_segments_intersect(first_start, first_end, second_start, second_end) {
                 return true;
             }
         }
@@ -9805,7 +9800,11 @@ mod tests {
     #[test]
     fn gpu_stroke_sweep_intersection_matches_brute_force_reference() {
         fn brute_force(points: &[crate::Vector], closed: bool) -> bool {
-            let count = if closed { points.len() } else { points.len() - 1 };
+            let count = if closed {
+                points.len()
+            } else {
+                points.len() - 1
+            };
             for first in 0..count {
                 for second in first + 1..count {
                     let distance = second - first;
@@ -9855,7 +9854,10 @@ mod tests {
             crate::Vector::new(5.0, 10.0),
             crate::Vector::new(5.0, 0.0),
         ];
-        assert!(super::gpu_stroke_polyline_has_intersections(&horizontal, false));
+        assert!(super::gpu_stroke_polyline_has_intersections(
+            &horizontal,
+            false
+        ));
 
         let vertical = [
             crate::Vector::new(5.0, 0.0),
@@ -9864,7 +9866,9 @@ mod tests {
             crate::Vector::new(10.0, 5.0),
             crate::Vector::new(0.0, 5.0),
         ];
-        assert!(super::gpu_stroke_polyline_has_intersections(&vertical, false));
+        assert!(super::gpu_stroke_polyline_has_intersections(
+            &vertical, false
+        ));
     }
 
     #[cfg(feature = "gpu-wgpu")]
