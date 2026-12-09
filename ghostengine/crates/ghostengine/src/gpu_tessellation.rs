@@ -722,8 +722,8 @@ mod tests {
                     FlattenedSubpath {
                         points: vec![
                             Vector::new(0.0, top),
-                            Vector::new(1000.0, top + 0.1),
-                            Vector::new(1000.0, top + 0.2),
+                            Vector::new(10.0, top + 0.1),
+                            Vector::new(10.0, top + 0.2),
                         ],
                         closed: true,
                     }
@@ -735,7 +735,7 @@ mod tests {
             .tessellate(&path, FillRule::EvenOdd)
             .expect("sparse Y intervals should tessellate");
 
-        assert!((area(triangles) - 128.0 * 50.0).abs() < 1.0e-2);
+        assert!((area(triangles) - 128.0 * 0.5).abs() < 1.0e-2);
         assert!(
             scratch.intersection_candidate_checks < scratch.edges.len() * 4,
             "Y sweep should prune most pairs despite broadly overlapping X bounds"
@@ -750,7 +750,7 @@ mod tests {
     }
 
     #[test]
-    fn separated_contours_keep_exact_area_with_x_sorted_intersection_candidates() {
+    fn separated_contours_keep_exact_area_with_adaptive_intersection_candidates() {
         let path = FlattenedPath {
             subpaths: (0..32)
                 .map(|index| {
