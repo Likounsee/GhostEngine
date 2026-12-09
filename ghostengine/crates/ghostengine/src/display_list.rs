@@ -9906,6 +9906,7 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "gpu-wgpu")]
     #[test]
     fn gpu_stroke_sweep_intersection_keeps_vertical_and_horizontal_crossings() {
         let mut scratch = crate::gpu_tessellation::TessellationScratch::default();
