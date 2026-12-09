@@ -4090,10 +4090,53 @@ fn gpu_stroke_outline_is_simple(
     outline.len() >= 3 && !gpu_stroke_polyline_has_intersections(outline, true, bounds)
 }
 
+/// Selects the sweep axis with the lower estimated interval density.
+#[cfg(feature = "gpu-wgpu")]
+fn gpu_stroke_intersection_sort_x(points: &[crate::Vector], segment_count: usize) -> bool {
+    let mut min_x = f64::INFINITY;
+    let mut max_x = f64::NEG_INFINITY;
+    let mut min_y = f64::INFINITY;
+    let mut max_y = f64::NEG_INFINITY;
+    let mut total_x = 0.0_f64;
+    let mut total_y = 0.0_f64;
+
+    for index in 0..segment_count {
+        let start = points[index];
+        let end = points[(index + 1) % points.len()];
+        let start_x = f64::from(start.x);
+        let end_x = f64::from(end.x);
+        let start_y = f64::from(start.y);
+        let end_y = f64::from(end.y);
+        min_x = min_x.min(start_x);
+        max_x = max_x.max(start_x);
+        min_y = min_y.min(start_y);
+        max_y = max_y.max(start_y);
+        total_x += (end_x - start_x).abs();
+        total_y += (end_y - start_y).abs();
+    }
+
+    // Lower summed interval density means fewer candidate pairs are expected
+    // to overlap on that axis. Use f64 so finite f32 endpoints cannot overflow
+    // while computing extents or accumulated segment lengths.
+    let x_extent = max_x - min_x;
+    let y_extent = max_y - min_y;
+    let x_density = if x_extent > 0.0 {
+        total_x / x_extent
+    } else {
+        f64::INFINITY
+    };
+    let y_density = if y_extent > 0.0 {
+        total_y / y_extent
+    } else {
+        f64::INFINITY
+    };
+    x_density <= y_density
+}
+
 /// Broad-phase segment intersection check.
 ///
-/// Sorts segment bounds along the axis with the larger overall extent, then
-/// performs exact intersection tests only while the primary intervals overlap.
+/// Chooses the sweep axis using estimated interval density, then performs
+/// exact intersection tests only while the primary intervals overlap.
 /// Allocation failure is conservative: callers retain the CPU coverage path.
 #[cfg(feature = "gpu-wgpu")]
 fn gpu_stroke_polyline_has_intersections(
@@ -4116,17 +4159,7 @@ fn gpu_stroke_polyline_has_intersections(
         return true;
     }
 
-    let mut min_x = f32::INFINITY;
-    let mut max_x = f32::NEG_INFINITY;
-    let mut min_y = f32::INFINITY;
-    let mut max_y = f32::NEG_INFINITY;
-    for point in points {
-        min_x = min_x.min(point.x);
-        max_x = max_x.max(point.x);
-        min_y = min_y.min(point.y);
-        max_y = max_y.max(point.y);
-    }
-    let sort_x = (max_x - min_x) >= (max_y - min_y);
+    let sort_x = gpu_stroke_intersection_sort_x(points, segment_count);
 
     // (minimum primary, maximum primary, minimum secondary,
     //  maximum secondary, original segment index)
@@ -9858,6 +9891,21 @@ mod tests {
     }
 
     #[cfg(feature = "gpu-wgpu")]
+    #[test]
+    fn gpu_stroke_intersection_axis_uses_interval_density() {
+        let points = [
+            crate::Vector::new(0.0, 0.0),
+            crate::Vector::new(900.0, 1.0),
+            crate::Vector::new(100.0, 2.0),
+            crate::Vector::new(1000.0, 3.0),
+        ];
+
+        assert!(
+            !super::gpu_stroke_intersection_sort_x(&points, points.len()),
+            "short, sparse Y intervals should be the sweep axis even when X has greater extent"
+        );
+    }
+
     #[test]
     fn gpu_stroke_sweep_intersection_keeps_vertical_and_horizontal_crossings() {
         let mut scratch = crate::gpu_tessellation::TessellationScratch::default();
