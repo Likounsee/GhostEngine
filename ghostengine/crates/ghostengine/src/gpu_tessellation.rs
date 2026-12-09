@@ -44,9 +44,6 @@ impl Edge {
         self.x0 + (y - self.y0) * (self.x1 - self.x0) / (self.y1 - self.y0)
     }
 
-    fn active_at(self, y: f64) -> bool {
-        self.y0 <= y && y < self.y1
-    }
 }
 
 fn intersection_y(first: Edge, second: Edge) -> Option<f64> {
@@ -152,6 +149,8 @@ pub(crate) struct TessellationScratch {
     spans: Vec<(usize, usize)>,
     // Edge indices sorted by minimum X to prune disjoint intersection pairs.
     x_order: Vec<usize>,
+    // Edge indices sorted by their lower Y coordinate for incremental scan bands.
+    edge_y_order: Vec<usize>,
     mesh: Vec<[Vector; 3]>,
     // Reusable geometry workspace for translucent open-stroke outlines.
     pub(crate) stroke_directions: Vec<(f32, f32)>,
@@ -162,6 +161,8 @@ pub(crate) struct TessellationScratch {
     pub(crate) stroke_geometry: FlattenedPath,
     #[cfg(test)]
     pub(crate) tessellation_calls: usize,
+    #[cfg(test)]
+    active_edge_sorts: usize,
 }
 
 impl TessellationScratch {
@@ -189,6 +190,11 @@ impl TessellationScratch {
             )
             .saturating_add(
                 self.x_order
+                    .capacity()
+                    .saturating_mul(core::mem::size_of::<usize>()),
+            )
+            .saturating_add(
+                self.edge_y_order
                     .capacity()
                     .saturating_mul(core::mem::size_of::<usize>()),
             )
@@ -251,7 +257,12 @@ impl TessellationScratch {
         self.active.clear();
         self.spans.clear();
         self.x_order.clear();
+        self.edge_y_order.clear();
         self.mesh.clear();
+        #[cfg(test)]
+        {
+            self.active_edge_sorts = 0;
+        }
 
         let point_count = geometry
             .subpaths
@@ -321,10 +332,23 @@ impl TessellationScratch {
         self.y_events.sort_unstable_by(f64::total_cmp);
         self.y_events.dedup_by(|left, right| *left == *right);
 
+        // Build a Y-start order once. Each edge enters the active set once
+        // and leaves it once, instead of rescanning every edge for every band.
+        try_reserve(&mut self.edge_y_order, self.edges.len())?;
+        self.edge_y_order.extend(0..self.edges.len());
+        let edges = &self.edges;
+        self.edge_y_order.sort_unstable_by(|left, right| {
+            edges[*left]
+                .y0
+                .total_cmp(&edges[*right].y0)
+                .then_with(|| left.cmp(right))
+        });
+
         // Active edges and spans can never exceed the number of input edges.
-        // Keep their capacity stable across all scan bands.
         try_reserve(&mut self.active, self.edges.len())?;
         try_reserve(&mut self.spans, self.edges.len())?;
+        let edge_y_order = &self.edge_y_order;
+        let mut next_edge = 0;
 
         for band_index in 0..self.y_events.len().saturating_sub(1) {
             let top = self.y_events[band_index];
@@ -333,16 +357,39 @@ impl TessellationScratch {
                 continue;
             }
             let middle = top + (bottom - top) * 0.5;
-            self.active.clear();
-            for (index, edge) in self.edges.iter().copied().enumerate() {
-                if edge.active_at(middle) {
-                    self.active.push((edge.x_at(middle), index, edge.winding));
+
+            // Remove edges that ended before this band and activate only the
+            // edges whose lower endpoint has now been reached.
+            self.active
+                .retain(|(_, index, _)| edges[*index].y1 > middle);
+            while next_edge < edge_y_order.len() {
+                let edge_index = edge_y_order[next_edge];
+                let edge = edges[edge_index];
+                if edge.y0 > middle {
+                    break;
+                }
+                next_edge += 1;
+                if edge.y1 > middle {
+                    self.active
+                        .push((edge.x_at(middle), edge_index, edge.winding));
                 }
             }
-            // Equal-X crossings are grouped by the fill-rule sweep below;
-            // their relative order is irrelevant, so keep this hot sort in-place.
-            self.active
-                .sort_unstable_by(|left, right| left.0.total_cmp(&right.0));
+
+            // Between adjacent Y events no two edges can exchange order:
+            // all proper intersections are already inserted as events. Update
+            // X positions in-place and sort only when a newly activated edge
+            // or a crossing actually invalidates the retained order.
+            for active in &mut self.active {
+                active.0 = edges[active.1].x_at(middle);
+            }
+            if self.active.windows(2).any(|pair| pair[0].0 > pair[1].0) {
+                self.active
+                    .sort_unstable_by(|left, right| left.0.total_cmp(&right.0));
+                #[cfg(test)]
+                {
+                    self.active_edge_sorts = self.active_edge_sorts.saturating_add(1);
+                }
+            }
 
             self.spans.clear();
             match fill_rule {
@@ -566,6 +613,38 @@ mod tests {
                 scratch.spans.capacity(),
             ),
             capacities
+        );
+    }
+
+    #[test]
+    fn incremental_band_sweep_avoids_repeated_active_edge_sorts() {
+        let path = FlattenedPath {
+            subpaths: (0..64)
+                .map(|index| {
+                    let left = index as f32 * 10.0;
+                    let top = index as f32 * 2.0;
+                    FlattenedSubpath {
+                        points: vec![
+                            Vector::new(left, top),
+                            Vector::new(left, top + 256.0),
+                            Vector::new(left + 4.0, top + 256.0),
+                            Vector::new(left + 4.0, top),
+                        ],
+                        closed: true,
+                    }
+                })
+                .collect(),
+        };
+        let mut scratch = TessellationScratch::default();
+        let triangles = scratch
+            .tessellate(&path, FillRule::EvenOdd)
+            .expect("overlapping scan bands should tessellate");
+
+        assert!((area(triangles) - 64.0 * 4.0 * 256.0).abs() < 1.0e-3);
+        assert!(scratch.y_events.len() > 64);
+        assert_eq!(
+            scratch.active_edge_sorts, 0,
+            "non-crossing edges should retain their horizontal order between bands"
         );
     }
 
