@@ -3801,17 +3801,8 @@ fn gpu_with_native_translucent_polyline_mesh<R>(
     {
         return None;
     }
-    for first in 0..points.len() - 1 {
-        for second in first + 2..points.len() - 1 {
-            if gpu_stroke_segments_intersect(
-                points[first],
-                points[first + 1],
-                points[second],
-                points[second + 1],
-            ) {
-                return None;
-            }
-        }
+    if gpu_stroke_polyline_has_intersections(points, false) {
+        return None;
     }
 
     let mut geometry = core::mem::take(&mut scratch.stroke_geometry);
@@ -4092,30 +4083,105 @@ fn gpu_append_translucent_stroke_side(
 /// cases on the CPU coverage path.
 #[cfg(feature = "gpu-wgpu")]
 fn gpu_stroke_outline_is_simple(outline: &[crate::Vector]) -> bool {
-    if outline.len() < 3 {
+    outline.len() >= 3 && !gpu_stroke_polyline_has_intersections(outline, true)
+}
+
+/// Broad-phase segment intersection check.
+///
+/// Sorts segment bounds along the axis with the larger overall extent, then
+/// performs exact intersection tests only while the primary intervals overlap.
+/// Allocation failure is conservative: callers retain the CPU coverage path.
+#[cfg(feature = "gpu-wgpu")]
+fn gpu_stroke_polyline_has_intersections(points: &[crate::Vector], closed: bool) -> bool {
+    let segment_count = if closed {
+        points.len()
+    } else {
+        points.len().saturating_sub(1)
+    };
+    if segment_count < 2 {
         return false;
     }
-    let edge_count = outline.len();
-    for (first, &first_start) in outline.iter().enumerate() {
-        let first_next = (first + 1) % edge_count;
-        let first_end = outline[first_next];
-        for (second, &second_start) in outline.iter().enumerate().skip(first + 2) {
-            let second_next = (second + 1) % edge_count;
-            // The first and last edges are adjacent through the closed seam.
-            if first == 0 && second_next == 0 {
+    if points
+        .iter()
+        .any(|point| !point.x.is_finite() || !point.y.is_finite())
+    {
+        return true;
+    }
+
+    let mut min_x = f32::INFINITY;
+    let mut max_x = f32::NEG_INFINITY;
+    let mut min_y = f32::INFINITY;
+    let mut max_y = f32::NEG_INFINITY;
+    for point in points {
+        min_x = min_x.min(point.x);
+        max_x = max_x.max(point.x);
+        min_y = min_y.min(point.y);
+        max_y = max_y.max(point.y);
+    }
+    let sort_x = (max_x - min_x) >= (max_y - min_y);
+
+    // (minimum primary, maximum primary, minimum secondary,
+    //  maximum secondary, original segment index)
+    let mut bounds = Vec::new();
+    if bounds.try_reserve_exact(segment_count).is_err() {
+        return true;
+    }
+    for index in 0..segment_count {
+        let start = points[index];
+        let end = points[(index + 1) % points.len()];
+        let (primary_min, primary_max, secondary_min, secondary_max) = if sort_x {
+            (
+                start.x.min(end.x),
+                start.x.max(end.x),
+                start.y.min(end.y),
+                start.y.max(end.y),
+            )
+        } else {
+            (
+                start.y.min(end.y),
+                start.y.max(end.y),
+                start.x.min(end.x),
+                start.x.max(end.x),
+            )
+        };
+        bounds.push((
+            primary_min,
+            primary_max,
+            secondary_min,
+            secondary_max,
+            index,
+        ));
+    }
+    bounds.sort_unstable_by(|first, second| first.0.total_cmp(&second.0));
+
+    for first in 0..bounds.len() {
+        let a = bounds[first];
+        for b in bounds.iter().skip(first + 1) {
+            if b.0 > a.1 {
+                break;
+            }
+            if b.2 > a.3 || a.2 > b.3 {
                 continue;
             }
+            let distance = a.4.abs_diff(b.4);
+            if distance == 1 || (closed && distance == segment_count - 1) {
+                continue;
+            }
+            let first_start = points[a.4];
+            let first_end = points[(a.4 + 1) % points.len()];
+            let second_start = points[b.4];
+            let second_end = points[(b.4 + 1) % points.len()];
             if gpu_stroke_segments_intersect(
                 first_start,
                 first_end,
                 second_start,
-                outline[second_next],
+                second_end,
             ) {
-                return false;
+                return true;
             }
         }
     }
-    true
+    false
 }
 
 #[cfg(feature = "gpu-wgpu")]
@@ -9733,6 +9799,72 @@ mod tests {
             crate::Vector::new(f32::MAX, 0.0),
             f32::MAX * 0.5,
         ));
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
+    fn gpu_stroke_sweep_intersection_matches_brute_force_reference() {
+        fn brute_force(points: &[crate::Vector], closed: bool) -> bool {
+            let count = if closed { points.len() } else { points.len() - 1 };
+            for first in 0..count {
+                for second in first + 1..count {
+                    let distance = second - first;
+                    if distance == 1 || (closed && distance == count - 1) {
+                        continue;
+                    }
+                    if super::gpu_stroke_segments_intersect(
+                        points[first],
+                        points[(first + 1) % points.len()],
+                        points[second],
+                        points[(second + 1) % points.len()],
+                    ) {
+                        return true;
+                    }
+                }
+            }
+            false
+        }
+
+        let mut seed = 0x9e37_79b9_u32;
+        for closed in [false, true] {
+            for _ in 0..256 {
+                let mut points = Vec::new();
+                for _ in 0..12 {
+                    seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                    let x = ((seed >> 8) % 97) as f32;
+                    seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                    let y = ((seed >> 8) % 89) as f32;
+                    points.push(crate::Vector::new(x, y));
+                }
+                assert_eq!(
+                    super::gpu_stroke_polyline_has_intersections(&points, closed),
+                    brute_force(&points, closed),
+                    "broad-phase result diverged for closed={closed}, points={points:?}"
+                );
+            }
+        }
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
+    fn gpu_stroke_sweep_intersection_keeps_vertical_and_horizontal_crossings() {
+        let horizontal = [
+            crate::Vector::new(0.0, 5.0),
+            crate::Vector::new(10.0, 5.0),
+            crate::Vector::new(10.0, 10.0),
+            crate::Vector::new(5.0, 10.0),
+            crate::Vector::new(5.0, 0.0),
+        ];
+        assert!(super::gpu_stroke_polyline_has_intersections(&horizontal, false));
+
+        let vertical = [
+            crate::Vector::new(5.0, 0.0),
+            crate::Vector::new(5.0, 10.0),
+            crate::Vector::new(10.0, 10.0),
+            crate::Vector::new(10.0, 5.0),
+            crate::Vector::new(0.0, 5.0),
+        ];
+        assert!(super::gpu_stroke_polyline_has_intersections(&vertical, false));
     }
 
     #[cfg(feature = "gpu-wgpu")]
