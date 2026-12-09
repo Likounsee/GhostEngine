@@ -868,4 +868,113 @@ mod tests {
         let path = geometry(&[(&[(0.0, 0.0), (8.0, 0.0), (8.0, 8.0)], false)]);
         assert!(tessellate(&path, FillRule::EvenOdd).is_empty());
     }
+    /// Manual CPU-side benchmark for the geometry preparation used by GPU 2D paths.
+    ///
+    /// Run with:
+    /// `cargo test -p ghostengine --features gpu-wgpu benchmark_adaptive_intersection_sweep -- --ignored --nocapture`
+    ///
+    /// Reports end-to-end tessellation time and broad-phase candidate reduction.
+    /// This does not measure GPU execution or claim a GPU speedup.
+    #[test]
+    #[ignore = "manual tessellation benchmark; run with --ignored --nocapture"]
+    fn benchmark_adaptive_intersection_sweep() {
+        use std::hint::black_box;
+        use std::time::Instant;
+
+        const WARMUP: usize = 5;
+        const ITERATIONS: usize = 30;
+
+        let sparse_y = FlattenedPath {
+            subpaths: (0..256)
+                .map(|index| {
+                    let top = index as f32 * 2.0;
+                    FlattenedSubpath {
+                        points: vec![
+                            Vector::new(0.0, top),
+                            Vector::new(10.0, top + 0.1),
+                            Vector::new(10.0, top + 0.2),
+                        ],
+                        closed: true,
+                    }
+                })
+                .collect(),
+        };
+        let dense_y = FlattenedPath {
+            subpaths: (0..64)
+                .map(|index| {
+                    let top = index as f32 * 0.0005;
+                    FlattenedSubpath {
+                        points: vec![
+                            Vector::new(0.0, top),
+                            Vector::new(10.0, top + 0.1),
+                            Vector::new(10.0, top + 0.2),
+                        ],
+                        closed: true,
+                    }
+                })
+                .collect(),
+        };
+        let star_points = (0..192)
+            .map(|index| {
+                let angle = index as f32 * 37.0 * core::f32::consts::TAU / 192.0;
+                Vector::new(100.0 * angle.cos(), 100.0 * angle.sin())
+            })
+            .collect();
+        let crossing_star = FlattenedPath {
+            subpaths: vec![FlattenedSubpath {
+                points: star_points,
+                closed: true,
+            }],
+        };
+
+        for (name, path) in [
+            ("sparse Y intervals", sparse_y),
+            ("dense Y intervals", dense_y),
+            ("self-crossing star", crossing_star),
+        ] {
+            let mut scratch = TessellationScratch::default();
+            let mut triangle_count = 0;
+            for _ in 0..WARMUP {
+                triangle_count = black_box(
+                    scratch
+                        .tessellate(&path, FillRule::EvenOdd)
+                        .expect("benchmark geometry should tessellate")
+                        .len(),
+                );
+            }
+
+            let start = Instant::now();
+            for _ in 0..ITERATIONS {
+                triangle_count = black_box(
+                    scratch
+                        .tessellate(&path, FillRule::EvenOdd)
+                        .expect("benchmark geometry should tessellate")
+                        .len(),
+                );
+            }
+            let elapsed = start.elapsed();
+            let possible_pairs = scratch
+                .edges
+                .len()
+                .saturating_mul(scratch.edges.len().saturating_sub(1))
+                / 2;
+            let candidate_ratio = if possible_pairs == 0 {
+                0.0
+            } else {
+                scratch.intersection_candidate_checks as f64 / possible_pairs as f64
+            };
+
+            println!(
+                "{name}: {:.3} us/iteration, {} edges, {} triangles, {} broad-phase candidates / {} possible pairs ({:.2}%), {} retained bytes",
+                elapsed.as_secs_f64() * 1_000_000.0 / ITERATIONS as f64,
+                scratch.edges.len(),
+                triangle_count,
+                scratch.intersection_candidate_checks,
+                possible_pairs,
+                candidate_ratio * 100.0,
+                scratch.allocated_bytes(),
+            );
+        }
+    }
+
 }
