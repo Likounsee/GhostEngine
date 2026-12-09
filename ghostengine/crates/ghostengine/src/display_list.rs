@@ -3801,7 +3801,8 @@ fn gpu_with_native_translucent_polyline_mesh<R>(
     {
         return None;
     }
-    if gpu_stroke_polyline_has_intersections(points, false, &mut scratch.stroke_intersection_bounds) {
+    if gpu_stroke_polyline_has_intersections(points, false, &mut scratch.stroke_intersection_bounds)
+    {
         return None;
     }
 
@@ -9832,6 +9833,7 @@ mod tests {
         }
 
         let mut seed = 0x9e37_79b9_u32;
+        let mut scratch = crate::gpu_tessellation::TessellationScratch::default();
         for closed in [false, true] {
             for _ in 0..256 {
                 let mut points = Vec::new();
@@ -9896,7 +9898,10 @@ mod tests {
             crate::Vector::new(0.0, 4.0),
             crate::Vector::new(4.0, 0.0),
         ];
-        assert!(!super::gpu_stroke_outline_is_simple(&crossing, &mut scratch.stroke_intersection_bounds));
+        assert!(!super::gpu_stroke_outline_is_simple(
+            &crossing,
+            &mut scratch.stroke_intersection_bounds
+        ));
 
         let touching = [
             crate::Vector::new(0.0, 0.0),
@@ -9905,7 +9910,10 @@ mod tests {
             crate::Vector::new(2.0, 0.0),
             crate::Vector::new(0.0, 4.0),
         ];
-        assert!(!super::gpu_stroke_outline_is_simple(&touching, &mut scratch.stroke_intersection_bounds));
+        assert!(!super::gpu_stroke_outline_is_simple(
+            &touching,
+            &mut scratch.stroke_intersection_bounds
+        ));
 
         let simple = [
             crate::Vector::new(0.0, 0.0),
@@ -9913,7 +9921,10 @@ mod tests {
             crate::Vector::new(4.0, 4.0),
             crate::Vector::new(0.0, 4.0),
         ];
-        assert!(super::gpu_stroke_outline_is_simple(&simple, &mut scratch.stroke_intersection_bounds));
+        assert!(super::gpu_stroke_outline_is_simple(
+            &simple,
+            &mut scratch.stroke_intersection_bounds
+        ));
     }
 
     #[cfg(feature = "gpu-wgpu")]

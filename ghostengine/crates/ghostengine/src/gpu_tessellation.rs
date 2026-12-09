@@ -230,6 +230,21 @@ impl TessellationScratch {
         self.x_order.clear();
         self.mesh.clear();
 
+        let point_count = geometry
+            .subpaths
+            .iter()
+            .filter(|subpath| subpath.closed && subpath.points.len() >= 3)
+            .try_fold(0_usize, |total, subpath| {
+                total.checked_add(subpath.points.len())
+            })
+            .ok_or(TessellationAllocationError {
+                requested_bytes: usize::MAX,
+            })?;
+        // Reserve predictable input storage once instead of asking the
+        // allocator for every contour vertex.
+        try_reserve(&mut self.edges, point_count)?;
+        try_reserve(&mut self.y_events, point_count)?;
+
         for contour in geometry
             .subpaths
             .iter()
@@ -242,10 +257,8 @@ impl TessellationScratch {
                     self.mesh.clear();
                     return Ok(&self.mesh);
                 }
-                try_reserve(&mut self.y_events, 1)?;
                 self.y_events.push(f64::from(a.y));
                 if let Some(edge) = Edge::new(a, b) {
-                    try_reserve(&mut self.edges, 1)?;
                     self.edges.push(edge);
                 }
             }
@@ -286,6 +299,11 @@ impl TessellationScratch {
         self.y_events.sort_unstable_by(f64::total_cmp);
         self.y_events.dedup_by(|left, right| *left == *right);
 
+        // Active edges and spans can never exceed the number of input edges.
+        // Keep their capacity stable across all scan bands.
+        try_reserve(&mut self.active, self.edges.len())?;
+        try_reserve(&mut self.spans, self.edges.len())?;
+
         for band_index in 0..self.y_events.len().saturating_sub(1) {
             let top = self.y_events[band_index];
             let bottom = self.y_events[band_index + 1];
@@ -294,7 +312,6 @@ impl TessellationScratch {
             }
             let middle = top + (bottom - top) * 0.5;
             self.active.clear();
-            try_reserve(&mut self.active, self.edges.len())?;
             for (index, edge) in self.edges.iter().copied().enumerate() {
                 if edge.active_at(middle) {
                     self.active.push((edge.x_at(middle), index, edge.winding));
@@ -306,7 +323,6 @@ impl TessellationScratch {
                 .sort_unstable_by(|left, right| left.0.total_cmp(&right.0));
 
             self.spans.clear();
-            try_reserve(&mut self.spans, self.active.len())?;
             match fill_rule {
                 FillRule::EvenOdd => {
                     for pair in self.active.chunks_exact(2) {
@@ -337,6 +353,7 @@ impl TessellationScratch {
                 }
             }
 
+            try_reserve(&mut self.mesh, self.spans.len().saturating_mul(2))?;
             for span_index in 0..self.spans.len() {
                 let (left_index, right_index) = self.spans[span_index];
                 let left = self.edges[left_index];
@@ -345,7 +362,6 @@ impl TessellationScratch {
                 let rt = (right.x_at(top), top);
                 let rb = (right.x_at(bottom), bottom);
                 let lb = (left.x_at(bottom), bottom);
-                try_reserve(&mut self.mesh, 2)?;
                 append_triangle(&mut self.mesh, lt, rt, rb);
                 append_triangle(&mut self.mesh, lt, rb, lb);
             }
