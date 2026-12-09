@@ -135,6 +135,7 @@ pub(crate) struct TessellationScratch {
     pub(crate) stroke_left: Vec<Vector>,
     pub(crate) stroke_right: Vec<Vector>,
     pub(crate) stroke_outline: Vec<Vector>,
+    pub(crate) stroke_intersection_bounds: Vec<(f32, f32, f32, f32, usize)>,
     pub(crate) stroke_geometry: FlattenedPath,
     #[cfg(test)]
     pub(crate) tessellation_calls: usize,
@@ -177,6 +178,11 @@ impl TessellationScratch {
                 self.stroke_directions
                     .capacity()
                     .saturating_mul(core::mem::size_of::<(f32, f32)>()),
+            )
+            .saturating_add(
+                self.stroke_intersection_bounds
+                    .capacity()
+                    .saturating_mul(core::mem::size_of::<(f32, f32, f32, f32, usize)>()),
             )
             .saturating_add(
                 self.stroke_left

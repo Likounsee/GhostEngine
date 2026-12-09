@@ -3801,7 +3801,7 @@ fn gpu_with_native_translucent_polyline_mesh<R>(
     {
         return None;
     }
-    if gpu_stroke_polyline_has_intersections(points, false) {
+    if gpu_stroke_polyline_has_intersections(points, false, &mut scratch.stroke_intersection_bounds) {
         return None;
     }
 
@@ -3909,7 +3909,7 @@ fn gpu_with_native_translucent_polyline_mesh<R>(
         if outline.first() == outline.last() {
             outline.pop();
         }
-        if !gpu_stroke_outline_is_simple(outline) {
+        if !gpu_stroke_outline_is_simple(outline, &mut scratch.stroke_intersection_bounds) {
             return None;
         }
 
@@ -4082,8 +4082,11 @@ fn gpu_append_translucent_stroke_side(
 /// non-zero tessellator can fill the wrong winding regions, so keep those
 /// cases on the CPU coverage path.
 #[cfg(feature = "gpu-wgpu")]
-fn gpu_stroke_outline_is_simple(outline: &[crate::Vector]) -> bool {
-    outline.len() >= 3 && !gpu_stroke_polyline_has_intersections(outline, true)
+fn gpu_stroke_outline_is_simple(
+    outline: &[crate::Vector],
+    bounds: &mut Vec<(f32, f32, f32, f32, usize)>,
+) -> bool {
+    outline.len() >= 3 && !gpu_stroke_polyline_has_intersections(outline, true, bounds)
 }
 
 /// Broad-phase segment intersection check.
@@ -4092,7 +4095,11 @@ fn gpu_stroke_outline_is_simple(outline: &[crate::Vector]) -> bool {
 /// performs exact intersection tests only while the primary intervals overlap.
 /// Allocation failure is conservative: callers retain the CPU coverage path.
 #[cfg(feature = "gpu-wgpu")]
-fn gpu_stroke_polyline_has_intersections(points: &[crate::Vector], closed: bool) -> bool {
+fn gpu_stroke_polyline_has_intersections(
+    points: &[crate::Vector],
+    closed: bool,
+    bounds: &mut Vec<(f32, f32, f32, f32, usize)>,
+) -> bool {
     let segment_count = if closed {
         points.len()
     } else {
@@ -4122,8 +4129,8 @@ fn gpu_stroke_polyline_has_intersections(points: &[crate::Vector], closed: bool)
 
     // (minimum primary, maximum primary, minimum secondary,
     //  maximum secondary, original segment index)
-    let mut bounds = Vec::new();
-    if bounds.try_reserve_exact(segment_count).is_err() {
+    bounds.clear();
+    if bounds.try_reserve(segment_count).is_err() {
         return true;
     }
     for index in 0..segment_count {
@@ -9836,7 +9843,11 @@ mod tests {
                     points.push(crate::Vector::new(x, y));
                 }
                 assert_eq!(
-                    super::gpu_stroke_polyline_has_intersections(&points, closed),
+                    super::gpu_stroke_polyline_has_intersections(
+                        &points,
+                        closed,
+                        &mut scratch.stroke_intersection_bounds,
+                    ),
                     brute_force(&points, closed),
                     "broad-phase result diverged for closed={closed}, points={points:?}"
                 );
@@ -9847,6 +9858,7 @@ mod tests {
     #[cfg(feature = "gpu-wgpu")]
     #[test]
     fn gpu_stroke_sweep_intersection_keeps_vertical_and_horizontal_crossings() {
+        let mut scratch = crate::gpu_tessellation::TessellationScratch::default();
         let horizontal = [
             crate::Vector::new(0.0, 5.0),
             crate::Vector::new(10.0, 5.0),
@@ -9856,7 +9868,8 @@ mod tests {
         ];
         assert!(super::gpu_stroke_polyline_has_intersections(
             &horizontal,
-            false
+            false,
+            &mut scratch.stroke_intersection_bounds
         ));
 
         let vertical = [
@@ -9867,20 +9880,23 @@ mod tests {
             crate::Vector::new(0.0, 5.0),
         ];
         assert!(super::gpu_stroke_polyline_has_intersections(
-            &vertical, false
+            &vertical,
+            false,
+            &mut scratch.stroke_intersection_bounds
         ));
     }
 
     #[cfg(feature = "gpu-wgpu")]
     #[test]
     fn gpu_stroke_outline_validation_rejects_crossings_and_non_adjacent_touches() {
+        let mut scratch = crate::gpu_tessellation::TessellationScratch::default();
         let crossing = [
             crate::Vector::new(0.0, 0.0),
             crate::Vector::new(4.0, 4.0),
             crate::Vector::new(0.0, 4.0),
             crate::Vector::new(4.0, 0.0),
         ];
-        assert!(!super::gpu_stroke_outline_is_simple(&crossing));
+        assert!(!super::gpu_stroke_outline_is_simple(&crossing, &mut scratch.stroke_intersection_bounds));
 
         let touching = [
             crate::Vector::new(0.0, 0.0),
@@ -9889,7 +9905,7 @@ mod tests {
             crate::Vector::new(2.0, 0.0),
             crate::Vector::new(0.0, 4.0),
         ];
-        assert!(!super::gpu_stroke_outline_is_simple(&touching));
+        assert!(!super::gpu_stroke_outline_is_simple(&touching, &mut scratch.stroke_intersection_bounds));
 
         let simple = [
             crate::Vector::new(0.0, 0.0),
@@ -9897,7 +9913,7 @@ mod tests {
             crate::Vector::new(4.0, 4.0),
             crate::Vector::new(0.0, 4.0),
         ];
-        assert!(super::gpu_stroke_outline_is_simple(&simple));
+        assert!(super::gpu_stroke_outline_is_simple(&simple, &mut scratch.stroke_intersection_bounds));
     }
 
     #[cfg(feature = "gpu-wgpu")]
@@ -10096,6 +10112,7 @@ mod tests {
             scratch.stroke_left.capacity(),
             scratch.stroke_right.capacity(),
             scratch.stroke_outline.capacity(),
+            scratch.stroke_intersection_bounds.capacity(),
             scratch.stroke_geometry.subpaths.capacity(),
         );
 
@@ -10115,6 +10132,7 @@ mod tests {
                 scratch.stroke_left.capacity(),
                 scratch.stroke_right.capacity(),
                 scratch.stroke_outline.capacity(),
+                scratch.stroke_intersection_bounds.capacity(),
                 scratch.stroke_geometry.subpaths.capacity(),
             ),
             retained_capacities
