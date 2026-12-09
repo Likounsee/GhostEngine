@@ -45,6 +45,32 @@ impl Edge {
     }
 }
 
+/// Selects the broad-phase sweep axis with the lowest summed interval density.
+fn intersection_sort_x(edges: &[Edge]) -> bool {
+    let Some(first) = edges.first().copied() else {
+        return true;
+    };
+    let mut min_x = first.x0.min(first.x1);
+    let mut max_x = first.x0.max(first.x1);
+    let mut min_y = first.y0;
+    let mut max_y = first.y1;
+    let mut total_x = 0.0_f64;
+    let mut total_y = 0.0_f64;
+    for edge in edges {
+        min_x = min_x.min(edge.x0.min(edge.x1));
+        max_x = max_x.max(edge.x0.max(edge.x1));
+        min_y = min_y.min(edge.y0);
+        max_y = max_y.max(edge.y1);
+        total_x += (edge.x1 - edge.x0).abs();
+        total_y += edge.y1 - edge.y0;
+    }
+    let x_extent = max_x - min_x;
+    let y_extent = max_y - min_y;
+    let x_density = if x_extent > 0.0 { total_x / x_extent } else { f64::INFINITY };
+    let y_density = if y_extent > 0.0 { total_y / y_extent } else { f64::INFINITY };
+    x_density <= y_density
+}
+
 fn intersection_y(first: Edge, second: Edge) -> Option<f64> {
     // Reject non-overlapping edge bounds before doing intersection arithmetic.
     // Complex paths often contain many edges whose bounding boxes are disjoint;
@@ -143,8 +169,10 @@ pub(crate) struct TessellationScratch {
     y_events: Vec<f64>,
     active: Vec<(f64, usize, i32)>,
     spans: Vec<(usize, usize)>,
-    // Edge indices sorted by minimum X to prune disjoint intersection pairs.
-    x_order: Vec<usize>,
+    // Edge indices sorted on the axis with the lowest interval density.
+    intersection_order: Vec<usize>,
+    #[cfg(test)]
+    intersection_candidate_checks: usize,
     // Edge indices sorted by their lower Y coordinate for incremental scan bands.
     edge_y_order: Vec<usize>,
     mesh: Vec<[Vector; 3]>,
@@ -185,7 +213,7 @@ impl TessellationScratch {
                     .saturating_mul(core::mem::size_of::<(usize, usize)>()),
             )
             .saturating_add(
-                self.x_order
+                self.intersection_order
                     .capacity()
                     .saturating_mul(core::mem::size_of::<usize>()),
             )
@@ -252,7 +280,11 @@ impl TessellationScratch {
         self.y_events.clear();
         self.active.clear();
         self.spans.clear();
-        self.x_order.clear();
+        self.intersection_order.clear();
+        #[cfg(test)]
+        {
+            self.intersection_candidate_checks = 0;
+        }
         self.edge_y_order.clear();
         self.mesh.clear();
         #[cfg(test)]
@@ -302,20 +334,34 @@ impl TessellationScratch {
         // slab. Sorting indices by minimum X lets each scan stop once later
         // edges cannot overlap the current edge's horizontal bounds.
         // Keep the edge array itself in contour order for stable winding.
-        try_reserve(&mut self.x_order, self.edges.len())?;
-        self.x_order.extend(0..self.edges.len());
-        self.x_order.sort_unstable_by(|left, right| {
+        // Choose the axis with the lower summed interval density. This avoids
+        // quadratic candidate scans for long, shallow edges whose X bounds
+        // overlap broadly but whose Y intervals are sparse (and vice versa).
+        let sort_x = intersection_sort_x(&self.edges);
+        try_reserve(&mut self.intersection_order, self.edges.len())?;
+        self.intersection_order.extend(0..self.edges.len());
+        self.intersection_order.sort_unstable_by(|left, right| {
             let a = self.edges[*left];
             let b = self.edges[*right];
-            a.x0.min(a.x1).total_cmp(&b.x0.min(b.x1))
+            let (a_min, b_min) = if sort_x {
+                (a.x0.min(a.x1), b.x0.min(b.x1))
+            } else {
+                (a.y0, b.y0)
+            };
+            a_min.total_cmp(&b_min).then_with(|| left.cmp(right))
         });
-        for order_index in 0..self.x_order.len() {
-            let first = self.edges[self.x_order[order_index]];
-            let first_max_x = first.x0.max(first.x1);
-            for later_index in self.x_order.iter().copied().skip(order_index + 1) {
+        for order_index in 0..self.intersection_order.len() {
+            let first = self.edges[self.intersection_order[order_index]];
+            let first_max = if sort_x { first.x0.max(first.x1) } else { first.y1 };
+            for later_index in self.intersection_order.iter().copied().skip(order_index + 1) {
                 let second = self.edges[later_index];
-                if second.x0.min(second.x1) >= first_max_x {
+                let second_min = if sort_x { second.x0.min(second.x1) } else { second.y0 };
+                if second_min >= first_max {
                     break;
+                }
+                #[cfg(test)]
+                {
+                    self.intersection_candidate_checks = self.intersection_candidate_checks.saturating_add(1);
                 }
                 if let Some(y) = intersection_y(first, second) {
                     try_push(&mut self.y_events, y)?;
@@ -547,7 +593,7 @@ mod tests {
             scratch.y_events.capacity(),
             scratch.active.capacity(),
             scratch.spans.capacity(),
-            scratch.x_order.capacity(),
+            scratch.intersection_order.capacity(),
             scratch.mesh.capacity(),
         );
 
@@ -561,7 +607,7 @@ mod tests {
                 scratch.y_events.capacity(),
                 scratch.active.capacity(),
                 scratch.spans.capacity(),
-                scratch.x_order.capacity(),
+                scratch.intersection_order.capacity(),
                 scratch.mesh.capacity(),
             ),
             capacities
@@ -646,6 +692,35 @@ mod tests {
     }
 
     #[test]
+    fn sparse_y_intervals_prune_dense_x_intersection_candidates() {
+        let path = FlattenedPath {
+            subpaths: (0..128)
+                .map(|index| {
+                    let top = index as f32 * 2.0;
+                    FlattenedSubpath {
+                        points: vec![
+                            Vector::new(0.0, top),
+                            Vector::new(1000.0, top + 0.1),
+                            Vector::new(1000.0, top + 0.2),
+                        ],
+                        closed: true,
+                    }
+                })
+                .collect(),
+        };
+        let mut scratch = TessellationScratch::default();
+        let triangles = scratch.tessellate(&path, FillRule::EvenOdd)
+            .expect("sparse Y intervals should tessellate");
+
+        assert!((area(triangles) - 128.0 * 50.0).abs() < 1.0e-2);
+        assert!(scratch.intersection_candidate_checks < scratch.edges.len() * 4,
+            "Y sweep should prune most pairs despite broadly overlapping X bounds");
+        assert!(scratch.intersection_order.windows(2).all(|pair| {
+            scratch.edges[pair[0]].y0 <= scratch.edges[pair[1]].y0
+        }), "candidate order should be sorted by Y");
+    }
+
+    #[test]
     fn separated_contours_keep_exact_area_with_x_sorted_intersection_candidates() {
         let path = FlattenedPath {
             subpaths: (0..32)
@@ -667,7 +742,7 @@ mod tests {
         let triangles = scratch.tessellate(&path, FillRule::EvenOdd).unwrap();
 
         assert!((area(triangles) - 32.0 * 16.0).abs() < 1.0e-6);
-        assert!(scratch.x_order.windows(2).all(|pair| {
+        assert!(scratch.intersection_order.windows(2).all(|pair| {
             let first = scratch.edges[pair[0]];
             let second = scratch.edges[pair[1]];
             first.x0.min(first.x1) <= second.x0.min(second.x1)
