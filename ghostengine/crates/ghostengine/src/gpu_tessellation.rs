@@ -331,8 +331,8 @@ impl TessellationScratch {
         }
 
         // Add crossing events so edges cannot swap order inside a trapezoid
-        // slab. Sorting indices by minimum X lets each scan stop once later
-        // edges cannot overlap the current edge's horizontal bounds.
+        // slab. Sorting by the sparsest interval axis lets each scan stop once
+        // later edges cannot overlap the current edge on that axis.
         // Keep the edge array itself in contour order for stable winding.
         // Choose the axis with the lower summed interval density. This avoids
         // quadratic candidate scans for long, shallow edges whose X bounds
@@ -665,7 +665,7 @@ mod tests {
             subpaths: (0..64)
                 .map(|index| {
                     let left = index as f32 * 10.0;
-                    let top = index as f32 * 2.0;
+                    let top = index as f32 * 0.25;
                     FlattenedSubpath {
                         points: vec![
                             Vector::new(left, top),
