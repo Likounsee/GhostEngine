@@ -37,3 +37,9 @@ pub use crate::gpu::{
 };
 #[cfg(all(feature = "gpu-wgpu", feature = "native-window"))]
 pub use crate::gpu::{GpuPresentError, GpuPresentStatus, GpuSurfaceTarget};
+
+#[cfg(feature = "gpu-native-window")]
+pub use crate::{
+    run_with_acceleration_control, GpuAccelerationBackend, GpuAccelerationConfig,
+    GpuAccelerationMode, GpuAccelerationReport,
+};

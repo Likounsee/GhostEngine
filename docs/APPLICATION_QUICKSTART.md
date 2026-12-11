@@ -137,3 +137,41 @@ opening a native window on each physical desktop.
 Linux runtime validation must cover both X11 and Wayland. A successful build
 on one Linux runner does not prove that both display protocols or every
 distribution-specific runtime environment is available.
+
+
+## One-call CPU/GPU selection
+
+Enable the optional `gpu-native-window` feature when the application wants the unified native host. The same callback records a `DisplayList`; GhostEngine chooses its executor:
+
+```toml
+[dependencies]
+ghostengine = { version = "0.1", features = ["gpu-native-window"] }
+```
+
+```rust
+use ghostengine::prelude::{
+    run_with_acceleration_control, Color, GpuAccelerationConfig,
+    GpuAccelerationMode, HostEvent, HostRunControl, HostWindowConfig,
+};
+
+let report = run_with_acceleration_control(
+    HostWindowConfig::new("My application", 1280, 720),
+    GpuAccelerationConfig::new(GpuAccelerationMode::Auto),
+    |frame, events, _clipboard| {
+        if events.iter().any(|event| matches!(event, HostEvent::CloseRequested)) {
+            return HostRunControl::Exit;
+        }
+        frame.clear_color(Color::rgb(24, 28, 36));
+        // Record the application's usual DisplayList drawing commands here.
+        HostRunControl::Wait
+    },
+)?;
+println!("Selected {:?}: {}", report.backend, report.reason);
+```
+
+- `Cpu` is the default and does not initialize WGPU.
+- `Gpu` forces the GPU path and returns initialization/rendering errors.
+- `Auto` runs a short 640×360 / 4,096-rectangle benchmark (3 warmups, 9 samples) and selects GPU only when its measured frame cost is at least 10% lower than CPU replay. Software adapters are rejected. The result is returned to the application so it can persist the choice alongside its own settings.
+- If Auto's surface-compatible GPU startup fails before the first application frame, GhostEngine reopens the CPU host. After the callback has run, it does not replay the callback on CPU because doing so could duplicate application side effects.
+
+The startup benchmark is a generic heuristic, not a guarantee for every application's workload. Applications with a known workload can persist the returned decision and expose a manual CPU/GPU override. GPU device-loss recovery remains handled by the GPU host. The regular CPU host remains available without the `gpu-native-window` feature.

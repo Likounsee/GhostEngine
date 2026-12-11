@@ -11,6 +11,8 @@ pub mod composition;
 pub mod display_list;
 pub mod effects;
 pub mod focus;
+#[cfg(feature = "gpu-native-window")]
+pub mod gpu_acceleration;
 pub mod framebuffer;
 pub mod geometry;
 pub mod headless;
@@ -100,6 +102,11 @@ pub use gpu::{
 };
 #[cfg(feature = "gpu-native-window")]
 pub use gpu::{GpuPresentError, GpuPresentStatus, GpuSurfaceTarget};
+#[cfg(feature = "gpu-native-window")]
+pub use gpu_acceleration::{
+    run_with_acceleration_control, GpuAccelerationBackend, GpuAccelerationConfig,
+    GpuAccelerationMode, GpuAccelerationReport,
+};
 pub use headless::{HeadlessHost, HeadlessHostError};
 pub use host::{
     current_host_platform, HostBackend, HostCapabilities, HostError, HostEvent, HostPlatform,
