@@ -19,6 +19,7 @@ pub use surface::{GpuPresentError, GpuPresentStatus, GpuSurfaceTarget};
 static NEXT_COMPUTE_BUFFER_ID: AtomicU64 = AtomicU64::new(1);
 static NEXT_GPU_CONTEXT_ID: AtomicU64 = AtomicU64::new(1);
 static NEXT_GPU_TARGET_ID: AtomicU64 = AtomicU64::new(1);
+static NEXT_GPU_PREPARED_FRAME_ID: AtomicU64 = AtomicU64::new(1);
 
 const TEXTURE_VERTEX_STRIDE: u64 = 80;
 const INITIAL_TEXTURE_VERTEX_CAPACITY: u64 = 9 * 6 * TEXTURE_VERTEX_STRIDE;
@@ -574,6 +575,9 @@ struct GpuMixedBatchInput<'a> {
     batches: &'a [GpuDisplayListBatch],
     clear_color: GpuColor,
     cpu_translation_time_ns: u64,
+    /// Identifies a prepared frame whose rectangle and triangle vertex data may
+    /// already be resident in the target's GPU buffers.
+    retained_frame_id: Option<u64>,
 }
 
 #[cfg(feature = "gpu-wgpu")]
@@ -736,6 +740,7 @@ pub struct GpuFrameStats {
 /// configuration it was prepared for; it is independent of the display list it
 /// came from, which may be changed or dropped afterwards.
 pub struct GpuPreparedFrame {
+    id: u64,
     width: u32,
     height: u32,
     multisampled: bool,
@@ -1506,6 +1511,9 @@ pub struct GpuOffscreenTarget<'a> {
     context: GpuContext,
     _context_lifetime: PhantomData<&'a GpuContext>,
     target_id: u64,
+    /// Prepared frame whose rectangle/triangle vertex data is currently
+    /// resident in the GPU vertex buffers (`None` when unknown or overwritten).
+    uploaded_frame_id: Option<u64>,
     gpu_timing_enabled: bool,
     gpu_timer: Option<GpuFrameTimer>,
     texture_generation: u64,
@@ -2730,6 +2738,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             context,
             _context_lifetime: PhantomData,
             target_id: NEXT_GPU_TARGET_ID.fetch_add(1, Ordering::Relaxed),
+            uploaded_frame_id: None,
             gpu_timing_enabled: false,
             gpu_timer: None,
             texture_generation: 1,
@@ -3067,6 +3076,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                 batches: &batches,
                 clear_color,
                 cpu_translation_time_ns,
+                retained_frame_id: None,
             })
         });
         self.display_list_rectangles = rectangles;
@@ -3092,6 +3102,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     ) -> Result<GpuPreparedFrame, GpuRenderError> {
         self.ensure_device_available()?;
         let mut frame = GpuPreparedFrame {
+            id: NEXT_GPU_PREPARED_FRAME_ID.fetch_add(1, Ordering::Relaxed),
             width: self.width,
             height: self.height,
             multisampled: self.sample_count > 1,
@@ -3146,6 +3157,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             batches: &frame.batches,
             clear_color: frame.clear_color,
             cpu_translation_time_ns: 0,
+            retained_frame_id: Some(frame.id),
         })
     }
 
@@ -3162,6 +3174,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             batches,
             clear_color,
             cpu_translation_time_ns,
+            retained_frame_id,
         } = input;
         let prepare_started = Instant::now();
         if !clear_color.is_valid() {
@@ -3223,7 +3236,14 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             })?;
 
         let mut buffer_reallocations = 0_u64;
-        if rectangle_count > 0 {
+        // Replaying the same prepared frame leaves the vertex buffers untouched
+        // since its last upload, so staging and the buffer writes are skipped.
+        let skip_vertex_upload =
+            retained_frame_id.is_some() && retained_frame_id == self.uploaded_frame_id;
+        if !skip_vertex_upload {
+            self.uploaded_frame_id = None;
+        }
+        if rectangle_count > 0 && !skip_vertex_upload {
             let capacity =
                 usize::try_from(rectangle_bytes).map_err(|_| GpuRenderError::BatchTooLarge {
                     requested_bytes: rectangle_bytes,
@@ -3236,7 +3256,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                 }
             })?;
             for instance in rectangles {
-                for value in [
+                let values = [
                     instance.rect.x,
                     instance.rect.y,
                     instance.rect.width,
@@ -3245,9 +3265,12 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                     instance.color.green,
                     instance.color.blue,
                     instance.color.alpha,
-                ] {
-                    self.vertex_staging.extend_from_slice(&value.to_ne_bytes());
+                ];
+                let mut bytes = [0_u8; RECT_STRIDE as usize];
+                for (chunk, value) in bytes.chunks_exact_mut(4).zip(values) {
+                    chunk.copy_from_slice(&value.to_ne_bytes());
                 }
+                self.vertex_staging.extend_from_slice(&bytes);
             }
             if rectangle_bytes > self.vertex_capacity {
                 buffer_reallocations = buffer_reallocations.saturating_add(1);
@@ -3268,7 +3291,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                 .write_buffer(&self.vertex_buffer, 0, &self.vertex_staging);
         }
 
-        if triangle_vertex_count > 0 {
+        if triangle_vertex_count > 0 && !skip_vertex_upload {
             let capacity =
                 usize::try_from(triangle_bytes).map_err(|_| GpuRenderError::BatchTooLarge {
                     requested_bytes: triangle_bytes,
@@ -3282,17 +3305,19 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                 })?;
             for triangle in triangles {
                 for point in triangle.points {
-                    for value in [
+                    let values = [
                         point.x,
                         point.y,
                         triangle.color.red,
                         triangle.color.green,
                         triangle.color.blue,
                         triangle.color.alpha,
-                    ] {
-                        self.triangle_vertex_staging
-                            .extend_from_slice(&value.to_ne_bytes());
+                    ];
+                    let mut bytes = [0_u8; TRIANGLE_VERTEX_STRIDE as usize];
+                    for (chunk, value) in bytes.chunks_exact_mut(4).zip(values) {
+                        chunk.copy_from_slice(&value.to_ne_bytes());
                     }
+                    self.triangle_vertex_staging.extend_from_slice(&bytes);
                 }
             }
             if triangle_bytes > self.triangle_vertex_capacity {
@@ -3317,6 +3342,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                 &self.triangle_vertex_staging,
             );
         }
+        self.uploaded_frame_id = retained_frame_id;
 
         let texture_vertex_count = textures.iter().try_fold(0_u64, |total, draw| {
             total.checked_add(u64::from(draw.vertex_count))
@@ -4911,6 +4937,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                     });
                 self.triangle_vertex_capacity = new_capacity;
             }
+            self.uploaded_frame_id = None;
             self.context._queue.write_buffer(
                 &self.triangle_vertex_buffer,
                 0,
@@ -5400,6 +5427,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                 });
                 self.vertex_capacity = new_capacity;
             }
+            self.uploaded_frame_id = None;
             self.context
                 ._queue
                 .write_buffer(&self.vertex_buffer, 0, &self.vertex_staging);
@@ -12938,5 +12966,64 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             target.render_prepared_frame(&frame),
             Err(super::GpuRenderError::PreparedFrameMismatch)
         );
+    }
+
+    #[test]
+    fn prepared_replay_reuploads_after_other_draws_overwrite_vertex_buffers() {
+        let Some(context) = test_context() else {
+            return;
+        };
+        let scene = |seed: u32| {
+            let mut list = crate::DisplayList::new();
+            list.clear_color(crate::Color::rgb(8, 10, 20));
+            for index in 0..30_u32 {
+                list.fill_rect(
+                    crate::Rect::new((index * 7 + seed) % 56, (index * 5 + seed) % 40, 8, 6),
+                    crate::Color::rgb((index * 8 + seed) as u8, 120, (200 - index * 5) as u8),
+                );
+            }
+            list.fill_triangle(
+                crate::Point::new(3, 3 + seed as i32),
+                crate::Point::new(40, 10),
+                crate::Point::new(20, 44),
+                crate::Color::rgb(240, 200, 30),
+            )
+            .expect("record triangle");
+            list
+        };
+        let (list_a, list_b) = (scene(0), scene(11));
+        let render_direct = |list: &crate::DisplayList| {
+            let mut target =
+                super::GpuOffscreenTarget::new(&context, 64, 48).expect("direct target");
+            target.render_display_list(list).expect("direct render");
+            target.read_pixels().expect("direct pixels")
+        };
+        let (expected_a, expected_b) = (render_direct(&list_a), render_direct(&list_b));
+        assert_ne!(expected_a, expected_b);
+
+        let mut target = super::GpuOffscreenTarget::new(&context, 64, 48).expect("target");
+        let frame_a = target.prepare_display_list(&list_a).expect("prepare A");
+        let frame_b = target.prepare_display_list(&list_b).expect("prepare B");
+        let check = |target: &mut super::GpuOffscreenTarget<'_>, expected: &Vec<u8>, what: &str| {
+            assert_eq!(
+                &target.read_pixels().expect("read pixels"),
+                expected,
+                "{what}"
+            );
+        };
+        target.render_prepared_frame(&frame_a).expect("A first");
+        check(&mut target, &expected_a, "A first upload");
+        target.render_prepared_frame(&frame_a).expect("A replay");
+        check(&mut target, &expected_a, "A replay skips upload");
+        target.render_prepared_frame(&frame_b).expect("B");
+        check(&mut target, &expected_b, "B replaces A");
+        target.render_prepared_frame(&frame_a).expect("A again");
+        check(&mut target, &expected_a, "A after B re-uploads");
+        target.render_display_list(&list_b).expect("direct B");
+        check(&mut target, &expected_b, "direct render");
+        target
+            .render_prepared_frame(&frame_a)
+            .expect("A after direct");
+        check(&mut target, &expected_a, "A after direct render re-uploads");
     }
 }
