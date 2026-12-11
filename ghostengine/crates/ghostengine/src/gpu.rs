@@ -726,6 +726,69 @@ pub struct GpuFrameStats {
     pub cpu_encode_submit_time_ns: u64,
 }
 
+/// A display list already translated into GPU draw streams.
+///
+/// Created by [`GpuOffscreenTarget::prepare_display_list`] and replayed with
+/// [`GpuOffscreenTarget::render_prepared_frame`]. Replaying skips the CPU
+/// translation step entirely, which suits frames that are drawn repeatedly
+/// without changes (static UI, presentation redraws, resize repaints). A frame
+/// is valid only for targets with the same size and antialiasing sample
+/// configuration it was prepared for; it is independent of the display list it
+/// came from, which may be changed or dropped afterwards.
+pub struct GpuPreparedFrame {
+    width: u32,
+    height: u32,
+    multisampled: bool,
+    rectangles: Vec<GpuRectInstance>,
+    triangles: Vec<GpuTriangle>,
+    textures: Vec<GpuTextureDraw>,
+    gradients: Vec<GpuGradientDraw>,
+    batches: Vec<GpuDisplayListBatch>,
+    clear_color: GpuColor,
+}
+
+impl GpuPreparedFrame {
+    /// Target width this frame was prepared for.
+    #[must_use]
+    pub fn width(&self) -> u32 {
+        self.width
+    }
+
+    /// Target height this frame was prepared for.
+    #[must_use]
+    pub fn height(&self) -> u32 {
+        self.height
+    }
+
+    /// Logical CPU bytes retained by the translated draw streams.
+    #[must_use]
+    pub fn allocated_bytes(&self) -> usize {
+        self.rectangles
+            .capacity()
+            .saturating_mul(core::mem::size_of::<GpuRectInstance>())
+            .saturating_add(
+                self.triangles
+                    .capacity()
+                    .saturating_mul(core::mem::size_of::<GpuTriangle>()),
+            )
+            .saturating_add(
+                self.textures
+                    .capacity()
+                    .saturating_mul(core::mem::size_of::<GpuTextureDraw>()),
+            )
+            .saturating_add(
+                self.gradients
+                    .capacity()
+                    .saturating_mul(core::mem::size_of::<GpuGradientDraw>()),
+            )
+            .saturating_add(
+                self.batches
+                    .capacity()
+                    .saturating_mul(core::mem::size_of::<GpuDisplayListBatch>()),
+            )
+    }
+}
+
 /// Reusable GPU-to-CPU readback buffer metrics for an off-screen target.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct GpuReadbackStats {
@@ -834,6 +897,9 @@ pub enum GpuRenderError {
     },
     ReadbackFailed(String),
     DeviceLost(String),
+    /// A prepared frame was translated for a different target size or
+    /// antialiasing configuration. Prepare it again for this target.
+    PreparedFrameMismatch,
 }
 
 impl fmt::Display for GpuRenderError {
@@ -868,6 +934,9 @@ impl fmt::Display for GpuRenderError {
             ),
             Self::UnsupportedDisplayListCommand => formatter.write_str(
                 "the display list contains commands not yet supported by the GPU backend"
+            ),
+            Self::PreparedFrameMismatch => formatter.write_str(
+                "prepared GPU frame was translated for a different target size or sample count",
             ),
             Self::InvalidBatchRange => formatter.write_str(
                 "GPU display-list batches contain overlapping, missing, or out-of-range data"
@@ -3010,6 +3079,74 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         self.display_list_gradients = gradients;
         self.display_list_batches = batches;
         result
+    }
+
+    /// Translates a display list once into a reusable [`GpuPreparedFrame`]
+    /// for this target's size and antialiasing configuration.
+    ///
+    /// Nothing is drawn. Pair with [`Self::render_prepared_frame`] to redraw
+    /// an unchanged frame without paying the CPU translation cost again.
+    pub fn prepare_display_list(
+        &mut self,
+        display_list: &crate::DisplayList,
+    ) -> Result<GpuPreparedFrame, GpuRenderError> {
+        self.ensure_device_available()?;
+        let mut frame = GpuPreparedFrame {
+            width: self.width,
+            height: self.height,
+            multisampled: self.sample_count > 1,
+            rectangles: Vec::new(),
+            triangles: Vec::new(),
+            textures: Vec::new(),
+            gradients: Vec::new(),
+            batches: Vec::new(),
+            clear_color: GpuColor::from(crate::Color::TRANSPARENT),
+        };
+        frame.clear_color = display_list.gpu_mixed_batches_into(
+            self.width,
+            self.height,
+            frame.multisampled,
+            &mut frame.rectangles,
+            &mut frame.triangles,
+            &mut frame.textures,
+            &mut frame.gradients,
+            &mut frame.batches,
+            &mut self.tessellation_scratch,
+            &mut self.display_list_antialias_scratch,
+            &mut self.display_list_text_layer,
+            &mut self.display_list_text_layer_dirty_bounds,
+            &mut self.display_list_text_texture,
+            &mut self.display_list_text_texture_scratch,
+            &mut self.display_list_text_stroke_scratch,
+        )?;
+        Ok(frame)
+    }
+
+    /// Draws a frame created by [`Self::prepare_display_list`] without
+    /// retranslating it. The reported `cpu_translation_time_ns` is zero.
+    ///
+    /// Returns [`GpuRenderError::PreparedFrameMismatch`] when the target was
+    /// resized or uses a different sample count since preparation.
+    pub fn render_prepared_frame(
+        &mut self,
+        frame: &GpuPreparedFrame,
+    ) -> Result<(), GpuRenderError> {
+        self.ensure_device_available()?;
+        if frame.width != self.width
+            || frame.height != self.height
+            || frame.multisampled != (self.sample_count > 1)
+        {
+            return Err(GpuRenderError::PreparedFrameMismatch);
+        }
+        self.render_mixed_batches(GpuMixedBatchInput {
+            rectangles: &frame.rectangles,
+            triangles: &frame.triangles,
+            textures: &frame.textures,
+            gradients: &frame.gradients,
+            batches: &frame.batches,
+            clear_color: frame.clear_color,
+            cpu_translation_time_ns: 0,
+        })
     }
 
     #[rustfmt::skip]
@@ -12743,6 +12880,63 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             &gpu_pixels,
             &cpu_pixels,
             "opaque shapes, nested clips and translucent outlines",
+        );
+    }
+
+    #[test]
+    fn prepared_frame_replays_identically_without_retranslation() {
+        let Some(context) = test_context() else {
+            return;
+        };
+        let (width, height) = (64_u32, 48_u32);
+        let mut list = crate::DisplayList::new();
+        list.clear_color(crate::Color::rgb(12, 16, 28));
+        for index in 0..40_u32 {
+            list.fill_rect(
+                crate::Rect::new((index % 8) * 8, (index / 8) * 8, 7, 7),
+                crate::Color::rgb((index * 6) as u8, 200 - (index * 4) as u8, 90),
+            );
+        }
+        list.fill_triangle(
+            crate::Point::new(4, 40),
+            crate::Point::new(30, 30),
+            crate::Point::new(20, 46),
+            crate::Color::rgb(250, 200, 40),
+        )
+        .expect("record triangle");
+        list.stroke_rect(
+            crate::Rect::new(1, 1, 62, 46),
+            crate::Color::rgba(255, 255, 255, 160),
+        );
+
+        let mut direct =
+            super::GpuOffscreenTarget::new(&context, width, height).expect("create direct target");
+        direct.render_display_list(&list).expect("render directly");
+        let expected = direct.read_pixels().expect("read direct pixels");
+
+        let mut target = super::GpuOffscreenTarget::new(&context, width, height)
+            .expect("create prepared target");
+        let frame = target.prepare_display_list(&list).expect("prepare frame");
+        assert!(frame.allocated_bytes() > 0);
+        assert_eq!((frame.width(), frame.height()), (width, height));
+        // The prepared frame must not depend on the source list afterwards.
+        drop(list);
+        for _ in 0..3 {
+            target
+                .render_prepared_frame(&frame)
+                .expect("render prepared frame");
+            assert_eq!(
+                target.read_pixels().expect("read prepared pixels"),
+                expected
+            );
+            assert_eq!(target.last_display_list_stats().cpu_translation_time_ns, 0);
+        }
+
+        // A resized target must reject the stale frame instead of drawing it.
+        target.resize(width + 8, height).expect("resize target");
+        assert_eq!(
+            target.render_prepared_frame(&frame),
+            Err(super::GpuRenderError::PreparedFrameMismatch)
         );
     }
 }

@@ -130,6 +130,31 @@ fn main() {
         let stats = target.last_display_list_stats();
         let _ = target.read_pixels().expect("final readback");
 
+        // Same scene replayed from a prepared frame: no CPU translation.
+        let frame = target.prepare_display_list(&list).expect("prepare frame");
+        for _ in 0..5 {
+            target
+                .render_prepared_frame(&frame)
+                .expect("prepared warm-up");
+        }
+        let _ = target.wait_gpu_execution_time_ns();
+        let mut prepared_cpu_us = Vec::with_capacity(frames as usize);
+        let mut prepared_gpu_us = Vec::new();
+        for _ in 0..frames {
+            let started = Instant::now();
+            target
+                .render_prepared_frame(&frame)
+                .expect("render prepared frame");
+            prepared_cpu_us.push(started.elapsed().as_secs_f64() * 1e6);
+            if timing {
+                if let Some(ns) = target.last_gpu_execution_time_ns() {
+                    prepared_gpu_us.push(ns as f64 / 1e3);
+                }
+            }
+        }
+        prepared_cpu_us.sort_by(f64::total_cmp);
+        prepared_gpu_us.sort_by(f64::total_cmp);
+
         let mut reference =
             Framebuffer::new(width, height, Color::rgb(16, 18, 26)).expect("reference framebuffer");
         let mut renderer = DisplayListRenderer::new();
@@ -159,6 +184,16 @@ fn main() {
             stats.draw_calls,
             stats.hard_edge_batches + stats.cpu_coverage_batches + stats.gpu_multisample_batches,
             stats.vertex_upload_bytes,
+        );
+        println!(
+            "  prepared replay: cpu p50 {:.0} µs | cpu p95 {:.0} µs | gpu p50 {}",
+            percentile(&prepared_cpu_us, 0.5),
+            percentile(&prepared_cpu_us, 0.95),
+            if prepared_gpu_us.is_empty() {
+                "n/a".to_owned()
+            } else {
+                format!("{:.0} µs", percentile(&prepared_gpu_us, 0.5))
+            },
         );
         println!(
             "  last-frame phases µs: translate {:.0} | resource-prepare {:.0} | encode+submit {:.0} | buffer reallocs {}",
