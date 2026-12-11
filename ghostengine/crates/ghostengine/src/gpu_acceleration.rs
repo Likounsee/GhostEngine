@@ -10,8 +10,9 @@ use std::time::Instant;
 use crate::{
     gpu::{GpuContext, GpuOffscreenTarget, GpuRequestOptions},
     native_window::{NativeWindowError, NativeWindowSurface},
-    Color, DisplayList, Framebuffer, GpuAdapterInfo, HostRunControl, HostWindowConfig,
-    NativeClipboard, Rect,
+    Color, DisplayList, Framebuffer, GpuAdapterInfo, Gradient, GradientStop, HostRunControl,
+    HostWindowConfig, NativeClipboard, Path, Rect, StrokeStyle, Texture, TextureFilter,
+    Transform2D, Vector,
 };
 
 /// Backend policy for a native GhostEngine application.
@@ -72,16 +73,34 @@ pub enum GpuAccelerationBackend {
     Gpu,
 }
 
+/// Version of the Auto benchmark. Bump it whenever the scenes or the decision
+/// rule change so applications discard decisions cached by an older engine.
+pub const ACCELERATION_PROBE_VERSION: u32 = 2;
+
+/// CPU and GPU timing of one representative 2D workload.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GpuAccelerationSceneReport {
+    pub name: &'static str,
+    /// Median CPU display-list replay time, in nanoseconds.
+    pub cpu_median_ns: u64,
+    /// Median GPU frame time (CPU translation + submission + GPU execution).
+    pub gpu_median_ns: u64,
+}
+
 /// Result of the automatic startup decision.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GpuAccelerationReport {
     pub backend: GpuAccelerationBackend,
     pub adapter: Option<GpuAdapterInfo>,
-    /// Median CPU display-list replay time, in nanoseconds.
+    /// Sum of the per-scene median CPU replay times, in nanoseconds.
     pub cpu_median_ns: Option<u64>,
-    /// Median estimated GPU frame time, in nanoseconds.
+    /// Sum of the per-scene median GPU frame times, in nanoseconds.
     /// Includes CPU translation/preparation/submission and GPU execution.
     pub gpu_median_ns: Option<u64>,
+    /// Per-scene timings; empty when no benchmark ran.
+    pub scenes: Vec<GpuAccelerationSceneReport>,
+    /// True when the decision came from an application-provided cache.
+    pub from_cache: bool,
     /// Human-readable reason for the selected backend.
     pub reason: String,
 }
@@ -93,8 +112,126 @@ impl GpuAccelerationReport {
             adapter: None,
             cpu_median_ns: None,
             gpu_median_ns: None,
+            scenes: Vec::new(),
+            from_cache: false,
             reason: reason.into(),
         }
+    }
+
+    fn cpu_with_adapter(adapter: GpuAdapterInfo, reason: impl Into<String>) -> Self {
+        Self {
+            adapter: Some(adapter),
+            ..Self::cpu(reason)
+        }
+    }
+}
+
+/// A benchmark decision an application may persist between runs.
+///
+/// GhostEngine never reads or writes files for this: the application owns
+/// storage (location, format, lifetime). Serialize with [`Self::serialize`],
+/// store it wherever appropriate and pass it back through
+/// [`run_with_acceleration_control_cached`]. The cache is honored only while
+/// the adapter identity, driver, backend and [`ACCELERATION_PROBE_VERSION`]
+/// all match; otherwise the benchmark runs again.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GpuAccelerationCache {
+    pub probe_version: u32,
+    pub adapter_name: String,
+    pub vendor: u32,
+    pub device: u32,
+    pub driver: String,
+    pub driver_info: String,
+    pub backend_name: String,
+    pub selected: GpuAccelerationBackend,
+    pub cpu_median_ns: u64,
+    pub gpu_median_ns: u64,
+}
+
+impl GpuAccelerationCache {
+    /// Builds a cache entry from a report that ran the benchmark on a real
+    /// adapter. Returns `None` for reports without a measured decision.
+    #[must_use]
+    pub fn from_report(report: &GpuAccelerationReport) -> Option<Self> {
+        let adapter = report.adapter.as_ref()?;
+        if report.scenes.is_empty() || report.from_cache {
+            return None;
+        }
+        Some(Self {
+            probe_version: ACCELERATION_PROBE_VERSION,
+            adapter_name: adapter.name.clone(),
+            vendor: adapter.vendor,
+            device: adapter.device,
+            driver: adapter.driver.clone(),
+            driver_info: adapter.driver_info.clone(),
+            backend_name: adapter.backend.clone(),
+            selected: report.backend,
+            cpu_median_ns: report.cpu_median_ns?,
+            gpu_median_ns: report.gpu_median_ns?,
+        })
+    }
+
+    /// True when this entry was measured on the same adapter, driver and
+    /// backend, with the same benchmark version.
+    #[must_use]
+    pub fn matches(&self, adapter: &GpuAdapterInfo) -> bool {
+        self.probe_version == ACCELERATION_PROBE_VERSION
+            && self.adapter_name == adapter.name
+            && self.vendor == adapter.vendor
+            && self.device == adapter.device
+            && self.driver == adapter.driver
+            && self.driver_info == adapter.driver_info
+            && self.backend_name == adapter.backend
+    }
+
+    /// Serializes to a small `key=value` text block (one pair per line).
+    #[must_use]
+    pub fn serialize(&self) -> String {
+        let clean = |value: &str| value.replace(['\n', '\r'], " ");
+        format!(
+            "probe_version={}\nadapter_name={}\nvendor={}\ndevice={}\ndriver={}\ndriver_info={}\nbackend={}\nselected={}\ncpu_ns={}\ngpu_ns={}\n",
+            self.probe_version,
+            clean(&self.adapter_name),
+            self.vendor,
+            self.device,
+            clean(&self.driver),
+            clean(&self.driver_info),
+            clean(&self.backend_name),
+            match self.selected {
+                GpuAccelerationBackend::Cpu => "cpu",
+                GpuAccelerationBackend::Gpu => "gpu",
+            },
+            self.cpu_median_ns,
+            self.gpu_median_ns,
+        )
+    }
+
+    /// Parses text produced by [`Self::serialize`]. Any malformed or
+    /// incomplete input returns `None`, which simply triggers a new benchmark.
+    #[must_use]
+    pub fn parse(text: &str) -> Option<Self> {
+        let mut fields = std::collections::HashMap::new();
+        for line in text.lines() {
+            let (key, value) = line.split_once('=')?;
+            fields.insert(key.trim(), value.to_owned());
+        }
+        let get = |key: &str| fields.get(key).cloned();
+        Some(Self {
+            probe_version: get("probe_version")?.parse().ok()?,
+            adapter_name: get("adapter_name")?,
+            vendor: get("vendor")?.parse().ok()?,
+            device: get("device")?.parse().ok()?,
+            driver: get("driver")?,
+            driver_info: get("driver_info")?,
+            backend_name: get("backend")?,
+            selected: match get("selected")?.as_str() {
+                "cpu" => GpuAccelerationBackend::Cpu,
+                "gpu" => GpuAccelerationBackend::Gpu,
+                _ => return None,
+            },
+            cpu_median_ns: get("cpu_ns")?.parse().ok()?,
+            gpu_median_ns: get("gpu_ns")?.parse().ok()?,
+        })
     }
 }
 
@@ -112,6 +249,27 @@ impl GpuAccelerationReport {
 pub fn run_with_acceleration_control<F>(
     config: HostWindowConfig,
     acceleration: GpuAccelerationConfig,
+    draw: F,
+) -> Result<GpuAccelerationReport, NativeWindowError>
+where
+    F: FnMut(&mut DisplayList, Vec<crate::HostEvent>, &mut NativeClipboard) -> HostRunControl,
+{
+    run_with_acceleration_control_cached(config, acceleration, None, draw)
+}
+
+/// Same as [`run_with_acceleration_control`], but `Auto` mode reuses an
+/// application-provided decision when `cache` matches the current adapter,
+/// driver, backend and benchmark version, skipping the startup benchmark.
+///
+/// The returned report carries `from_cache` and, when a benchmark ran,
+/// per-scene timings; build a new cache entry with
+/// [`GpuAccelerationCache::from_report`] and store it wherever the
+/// application keeps its settings. GhostEngine itself never touches the
+/// file system.
+pub fn run_with_acceleration_control_cached<F>(
+    config: HostWindowConfig,
+    acceleration: GpuAccelerationConfig,
+    cache: Option<&GpuAccelerationCache>,
     mut draw: F,
 ) -> Result<GpuAccelerationReport, NativeWindowError>
 where
@@ -121,12 +279,10 @@ where
         GpuAccelerationMode::Cpu => GpuAccelerationReport::cpu("CPU selected by configuration"),
         GpuAccelerationMode::Gpu => GpuAccelerationReport {
             backend: GpuAccelerationBackend::Gpu,
-            adapter: None,
-            cpu_median_ns: None,
-            gpu_median_ns: None,
             reason: "GPU forced by configuration".to_owned(),
+            ..GpuAccelerationReport::cpu("")
         },
-        GpuAccelerationMode::Auto => probe_gpu(acceleration.gpu),
+        GpuAccelerationMode::Auto => probe_gpu(acceleration.gpu, cache),
     };
 
     match report.backend {
@@ -193,12 +349,40 @@ where
 
 const PROBE_WIDTH: u32 = 640;
 const PROBE_HEIGHT: u32 = 360;
-const PROBE_RECTANGLES: usize = 4096;
-const PROBE_WARMUP_FRAMES: usize = 3;
-const PROBE_SAMPLE_FRAMES: usize = 9;
+const PROBE_WARMUP_FRAMES: usize = 2;
+const PROBE_SAMPLE_FRAMES: usize = 7;
 const GPU_REQUIRED_MARGIN_PERCENT: u128 = 10;
+/// No single scene may be more than this many times slower on GPU than CPU.
+const MAX_SCENE_SLOWDOWN: u128 = 2;
+/// Parity guard: mean of the per-pixel maximum channel difference (0..=255).
+const MAX_MEAN_CHANNEL_DIFF_X100: u64 = 300;
+/// Parity guard: share of pixels (in 1/10000) differing by more than 32/255.
+const MAX_LARGE_DIFF_PER_10000: u64 = 400;
 
-fn probe_gpu(options: GpuRequestOptions) -> GpuAccelerationReport {
+/// Runs the Auto decision: optional cache lookup, then a multi-workload
+/// CPU-vs-GPU benchmark with a pixel-parity guard.
+///
+/// This is also useful on its own (for example to pre-compute a cache entry
+/// in a settings screen). It never reads or writes files.
+#[must_use]
+pub fn probe_gpu_acceleration(options: GpuRequestOptions) -> GpuAccelerationReport {
+    probe_gpu(options, None)
+}
+
+/// Like [`probe_gpu_acceleration`], but reuses `cache` when it matches the
+/// current adapter, driver, backend and [`ACCELERATION_PROBE_VERSION`].
+#[must_use]
+pub fn probe_gpu_acceleration_cached(
+    options: GpuRequestOptions,
+    cache: Option<&GpuAccelerationCache>,
+) -> GpuAccelerationReport {
+    probe_gpu(options, cache)
+}
+
+fn probe_gpu(
+    options: GpuRequestOptions,
+    cache: Option<&GpuAccelerationCache>,
+) -> GpuAccelerationReport {
     let context = match pollster::block_on(GpuContext::request(options)) {
         Ok(context) => context,
         Err(error) => {
@@ -207,132 +391,397 @@ fn probe_gpu(options: GpuRequestOptions) -> GpuAccelerationReport {
     };
     let adapter = context.adapter_info().clone();
 
-    if adapter.device_type.eq_ignore_ascii_case("cpu") {
-        return GpuAccelerationReport {
-            adapter: Some(adapter),
-            ..GpuAccelerationReport::cpu("software adapter detected; keeping CPU renderer")
-        };
+    if adapter.device_type.eq_ignore_ascii_case("cpu") && !options.force_fallback_adapter {
+        return GpuAccelerationReport::cpu_with_adapter(
+            adapter,
+            "software adapter detected; keeping CPU renderer",
+        );
     }
 
-    let mut target = match GpuOffscreenTarget::new(&context, PROBE_WIDTH, PROBE_HEIGHT) {
+    if let Some(cache) = cache {
+        if cache.matches(&adapter) {
+            return GpuAccelerationReport {
+                backend: cache.selected,
+                adapter: Some(adapter),
+                cpu_median_ns: Some(cache.cpu_median_ns),
+                gpu_median_ns: Some(cache.gpu_median_ns),
+                scenes: Vec::new(),
+                from_cache: true,
+                reason: "decision reused from application cache (same adapter, driver and benchmark version)"
+                    .to_owned(),
+            };
+        }
+    }
+
+    benchmark_with_context(&context, adapter)
+}
+
+fn benchmark_with_context(context: &GpuContext, adapter: GpuAdapterInfo) -> GpuAccelerationReport {
+    let fail = |adapter: GpuAdapterInfo, reason: String| {
+        GpuAccelerationReport::cpu_with_adapter(adapter, reason)
+    };
+
+    let mut target = match GpuOffscreenTarget::new(context, PROBE_WIDTH, PROBE_HEIGHT) {
         Ok(target) => target,
         Err(error) => {
-            return GpuAccelerationReport {
-                adapter: Some(adapter),
-                ..GpuAccelerationReport::cpu(format!("GPU target initialization failed: {error}"))
-            };
+            return fail(
+                adapter,
+                format!("GPU target initialization failed: {error}"),
+            );
         }
     };
     let mut framebuffer = match Framebuffer::new(PROBE_WIDTH, PROBE_HEIGHT, Color::BLACK) {
         Ok(framebuffer) => framebuffer,
-        Err(error) => {
-            return GpuAccelerationReport {
-                adapter: Some(adapter),
-                ..GpuAccelerationReport::cpu(format!("CPU benchmark target failed: {error}"))
-            };
-        }
+        Err(error) => return fail(adapter, format!("CPU benchmark target failed: {error}")),
     };
-    let display_list = probe_display_list();
     let timestamp_timing = target.set_gpu_timing_enabled(true);
 
-    for _ in 0..PROBE_WARMUP_FRAMES {
-        display_list.replay(&mut framebuffer);
-        if target.render_display_list(&display_list).is_err() {
-            return GpuAccelerationReport {
-                adapter: Some(adapter),
-                ..GpuAccelerationReport::cpu("GPU benchmark render failed; keeping CPU renderer")
-            };
-        }
-        if timestamp_timing {
-            let _ = target.wait_gpu_execution_time_ns();
-        } else if target.read_pixels().is_err() {
-            return GpuAccelerationReport {
-                adapter: Some(adapter),
-                ..GpuAccelerationReport::cpu("GPU benchmark synchronization failed")
-            };
-        }
-    }
-
-    let mut cpu_samples = Vec::with_capacity(PROBE_SAMPLE_FRAMES);
-    let mut gpu_samples = Vec::with_capacity(PROBE_SAMPLE_FRAMES);
-
-    for _ in 0..PROBE_SAMPLE_FRAMES {
-        let cpu_started = Instant::now();
-        display_list.replay(&mut framebuffer);
-        cpu_samples.push(elapsed_ns(cpu_started));
-
-        let gpu_started = Instant::now();
-        if target.render_display_list(&display_list).is_err() {
-            return GpuAccelerationReport {
-                adapter: Some(adapter),
-                ..GpuAccelerationReport::cpu("GPU benchmark render failed; keeping CPU renderer")
-            };
+    let mut scenes = Vec::new();
+    let mut mismatch: Option<String> = None;
+    for (name, display_list) in probe_scenes() {
+        for _ in 0..PROBE_WARMUP_FRAMES {
+            display_list.replay(&mut framebuffer);
+            if target.render_display_list(&display_list).is_err() {
+                return fail(
+                    adapter,
+                    format!("GPU benchmark render failed in scene '{name}'"),
+                );
+            }
+            if !sync_gpu(&mut target, timestamp_timing) {
+                return fail(adapter, "GPU benchmark synchronization failed".to_owned());
+            }
         }
 
-        let gpu_total_ns = if timestamp_timing {
-            let stats = target.last_display_list_stats();
-            match target.wait_gpu_execution_time_ns() {
-                Some(gpu_execution_ns) => stats
-                    .cpu_translation_time_ns
-                    .saturating_add(stats.cpu_prepare_encode_submit_time_ns)
-                    .saturating_add(gpu_execution_ns),
-                None => {
-                    if target.read_pixels().is_err() {
-                        return GpuAccelerationReport {
-                            adapter: Some(adapter),
-                            ..GpuAccelerationReport::cpu("GPU benchmark synchronization failed")
-                        };
+        let mut cpu_samples = Vec::with_capacity(PROBE_SAMPLE_FRAMES);
+        let mut gpu_samples = Vec::with_capacity(PROBE_SAMPLE_FRAMES);
+        for _ in 0..PROBE_SAMPLE_FRAMES {
+            let cpu_started = Instant::now();
+            display_list.replay(&mut framebuffer);
+            cpu_samples.push(elapsed_ns(cpu_started));
+
+            let gpu_started = Instant::now();
+            if target.render_display_list(&display_list).is_err() {
+                return fail(
+                    adapter,
+                    format!("GPU benchmark render failed in scene '{name}'"),
+                );
+            }
+            let gpu_total_ns = if timestamp_timing {
+                let stats = target.last_display_list_stats();
+                match target.wait_gpu_execution_time_ns() {
+                    Some(execution_ns) => stats
+                        .cpu_translation_time_ns
+                        .saturating_add(stats.cpu_prepare_encode_submit_time_ns)
+                        .saturating_add(execution_ns),
+                    None => {
+                        if target.read_pixels().is_err() {
+                            return fail(
+                                adapter,
+                                "GPU benchmark synchronization failed".to_owned(),
+                            );
+                        }
+                        elapsed_ns(gpu_started)
                     }
-                    elapsed_ns(gpu_started)
+                }
+            } else {
+                // Without timestamp queries the estimate includes readback and
+                // is therefore conservative.
+                if target.read_pixels().is_err() {
+                    return fail(adapter, "GPU benchmark synchronization failed".to_owned());
+                }
+                elapsed_ns(gpu_started)
+            };
+            gpu_samples.push(gpu_total_ns);
+        }
+
+        // Parity guard on the last frame of every scene: a driver or backend
+        // that renders visibly different output must never be auto-selected.
+        match target.read_pixels() {
+            Ok(gpu_pixels) => {
+                if mismatch.is_none() {
+                    if let Some(detail) = parity_violation(framebuffer.pixels(), &gpu_pixels) {
+                        mismatch = Some(format!("scene '{name}': {detail}"));
+                    }
                 }
             }
-        } else {
-            if target.read_pixels().is_err() {
-                return GpuAccelerationReport {
-                    adapter: Some(adapter),
-                    ..GpuAccelerationReport::cpu("GPU benchmark synchronization failed")
-                };
-            }
-            // Readback is included only when timestamp queries are unavailable.
-            // This intentionally makes the fallback estimate conservative.
-            elapsed_ns(gpu_started)
-        };
-        gpu_samples.push(gpu_total_ns);
+            Err(_) => return fail(adapter, "GPU benchmark readback failed".to_owned()),
+        }
+
+        scenes.push(GpuAccelerationSceneReport {
+            name,
+            cpu_median_ns: median(cpu_samples).unwrap_or(u64::MAX),
+            gpu_median_ns: median(gpu_samples).unwrap_or(u64::MAX),
+        });
     }
 
-    let cpu_median_ns = median(cpu_samples).unwrap_or(u64::MAX);
-    let gpu_median_ns = median(gpu_samples).unwrap_or(u64::MAX);
-    let selected = gpu_is_fast_enough(cpu_median_ns, gpu_median_ns);
+    let cpu_total = scenes
+        .iter()
+        .fold(0u64, |a, s| a.saturating_add(s.cpu_median_ns));
+    let gpu_total = scenes
+        .iter()
+        .fold(0u64, |a, s| a.saturating_add(s.gpu_median_ns));
+    let slowest = scenes
+        .iter()
+        .find(|scene| {
+            u128::from(scene.gpu_median_ns) > u128::from(scene.cpu_median_ns) * MAX_SCENE_SLOWDOWN
+        })
+        .map(|scene| scene.name);
+
+    let (backend, reason) = if let Some(detail) = mismatch {
+        (
+            GpuAccelerationBackend::Cpu,
+            format!("GPU output differs from CPU reference ({detail}); keeping CPU renderer"),
+        )
+    } else if let Some(name) = slowest {
+        (
+            GpuAccelerationBackend::Cpu,
+            format!("GPU is more than {MAX_SCENE_SLOWDOWN}x slower than CPU on scene '{name}'; keeping CPU renderer"),
+        )
+    } else if gpu_is_fast_enough(cpu_total, gpu_total) {
+        (
+            GpuAccelerationBackend::Gpu,
+            "GPU is at least 10% faster than CPU across the benchmark scenes, with matching output"
+                .to_owned(),
+        )
+    } else {
+        (
+            GpuAccelerationBackend::Cpu,
+            "GPU did not beat CPU replay by the required 10% margin across the benchmark scenes"
+                .to_owned(),
+        )
+    };
 
     GpuAccelerationReport {
-        backend: if selected {
-            GpuAccelerationBackend::Gpu
-        } else {
-            GpuAccelerationBackend::Cpu
-        },
+        backend,
         adapter: Some(adapter),
-        cpu_median_ns: Some(cpu_median_ns),
-        gpu_median_ns: Some(gpu_median_ns),
-        reason: if selected {
-            "GPU benchmark is at least 10% faster than CPU replay".to_owned()
-        } else {
-            "GPU did not beat CPU replay by the required 10% margin".to_owned()
-        },
+        cpu_median_ns: Some(cpu_total),
+        gpu_median_ns: Some(gpu_total),
+        scenes,
+        from_cache: false,
+        reason,
     }
 }
 
-fn probe_display_list() -> DisplayList {
-    let mut rectangles = Vec::with_capacity(PROBE_RECTANGLES);
-    for index in 0..PROBE_RECTANGLES {
+fn sync_gpu(target: &mut GpuOffscreenTarget, timestamp_timing: bool) -> bool {
+    if timestamp_timing {
+        let _ = target.wait_gpu_execution_time_ns();
+        true
+    } else {
+        target.read_pixels().is_ok()
+    }
+}
+
+/// Compares CPU pixels with tightly packed GPU RGBA bytes. Probe scenes start
+/// with an opaque clear, so both sides are opaque and directly comparable.
+fn parity_violation(cpu: &[Color], gpu: &[u8]) -> Option<String> {
+    if gpu.len() != cpu.len() * 4 {
+        return Some("readback size mismatch".to_owned());
+    }
+    let mut diff_sum = 0u64;
+    let mut large = 0u64;
+    for (pixel, bytes) in cpu.iter().zip(gpu.chunks_exact(4)) {
+        let diff = (i32::from(pixel.r) - i32::from(bytes[0]))
+            .unsigned_abs()
+            .max((i32::from(pixel.g) - i32::from(bytes[1])).unsigned_abs())
+            .max((i32::from(pixel.b) - i32::from(bytes[2])).unsigned_abs());
+        diff_sum += u64::from(diff);
+        if diff > 32 {
+            large += 1;
+        }
+    }
+    let pixels = cpu.len().max(1) as u64;
+    let mean_x100 = diff_sum * 100 / pixels;
+    let large_per_10000 = large * 10_000 / pixels;
+    if mean_x100 > MAX_MEAN_CHANNEL_DIFF_X100 || large_per_10000 > MAX_LARGE_DIFF_PER_10000 {
+        Some(format!(
+            "mean channel difference {}.{:02}/255, {}.{:02}% of pixels differ by more than 32",
+            mean_x100 / 100,
+            mean_x100 % 100,
+            large_per_10000 / 100,
+            large_per_10000 % 100
+        ))
+    } else {
+        None
+    }
+}
+
+/// Deterministic pseudo-random sequence so every run benchmarks the same scenes.
+struct Lcg(u32);
+
+impl Lcg {
+    fn next(&mut self) -> u32 {
+        self.0 = self.0.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        self.0 >> 8
+    }
+
+    fn unit(&mut self) -> f32 {
+        (self.next() & 0xFFFF) as f32 / 65_535.0
+    }
+}
+
+fn probe_scenes() -> Vec<(&'static str, DisplayList)> {
+    vec![
+        ("rectangles", scene_rectangles()),
+        ("path-fills", scene_path_fills()),
+        ("strokes", scene_strokes()),
+        ("gradients", scene_gradients()),
+        ("textures", scene_textures()),
+    ]
+}
+
+fn scene_background() -> DisplayList {
+    let mut list = DisplayList::new();
+    list.clear_color(Color::rgb(18, 22, 30));
+    list
+}
+
+fn scene_rectangles() -> DisplayList {
+    let mut rectangles = Vec::with_capacity(4096);
+    for index in 0..4096 {
         let x = (index % 128) as u32 * 5;
         let y = (index / 128) as u32 * 5;
         rectangles.push(Rect::new(x, y, 4, 4));
     }
+    let mut list = scene_background();
+    list.fill_rects(&rectangles, Color::rgb(72, 142, 218));
+    list
+}
 
-    let mut display_list = DisplayList::new();
-    display_list.clear_color(Color::rgb(18, 22, 30));
-    display_list.fill_rects(&rectangles, Color::rgb(72, 142, 218));
-    display_list
+fn scene_path_fills() -> DisplayList {
+    let mut rng = Lcg(0x9E37_79B9);
+    let mut list = scene_background();
+    for _ in 0..300 {
+        let cx = 20.0 + rng.unit() * (PROBE_WIDTH as f32 - 40.0);
+        let cy = 20.0 + rng.unit() * (PROBE_HEIGHT as f32 - 40.0);
+        let radius = 6.0 + rng.unit() * 14.0;
+        let mut path = Path::new();
+        for corner in 0..6 {
+            let angle = corner as f32 * std::f32::consts::TAU / 6.0;
+            let point = Vector::new(cx + radius * angle.cos(), cy + radius * angle.sin());
+            if corner == 0 {
+                path.move_to(point);
+            } else {
+                path.line_to(point);
+            }
+        }
+        path.close();
+        let color = Color::rgba(
+            (60.0 + rng.unit() * 160.0) as u8,
+            (60.0 + rng.unit() * 160.0) as u8,
+            (60.0 + rng.unit() * 160.0) as u8,
+            255,
+        );
+        let _ = list.fill_path_aa(path, Transform2D::IDENTITY, color, 0.25);
+    }
+    list
+}
+
+fn scene_strokes() -> DisplayList {
+    let mut rng = Lcg(0x85EB_CA6B);
+    let mut list = scene_background();
+    for _ in 0..250 {
+        let x = 10.0 + rng.unit() * (PROBE_WIDTH as f32 - 80.0);
+        let y = 10.0 + rng.unit() * (PROBE_HEIGHT as f32 - 60.0);
+        let mut path = Path::new();
+        path.move_to(Vector::new(x, y));
+        path.cubic_to(
+            Vector::new(x + 20.0, y - 20.0 * rng.unit()),
+            Vector::new(x + 40.0, y + 30.0 * rng.unit()),
+            Vector::new(x + 60.0, y + 10.0),
+        );
+        let color = Color::rgb(
+            (90.0 + rng.unit() * 150.0) as u8,
+            (90.0 + rng.unit() * 150.0) as u8,
+            220,
+        );
+        let _ = list.stroke_path_aa(
+            path,
+            Transform2D::IDENTITY,
+            StrokeStyle::new(2.5),
+            color,
+            0.25,
+        );
+    }
+    list
+}
+
+fn scene_gradients() -> DisplayList {
+    let mut list = scene_background();
+    let stops = vec![
+        GradientStop {
+            position: 0.0,
+            color: Color::rgb(236, 72, 153),
+        },
+        GradientStop {
+            position: 0.5,
+            color: Color::rgb(99, 102, 241),
+        },
+        GradientStop {
+            position: 1.0,
+            color: Color::rgb(34, 211, 238),
+        },
+    ];
+    let Ok(gradient) = Gradient::new(stops) else {
+        return list;
+    };
+    for row in 0..4u32 {
+        for column in 0..4u32 {
+            let rect = Rect::new(8 + column * 156, 8 + row * 88, 148, 80);
+            if (row + column) % 2 == 0 {
+                list.fill_linear_gradient(
+                    rect,
+                    Vector::new(rect.x as f32, rect.y as f32),
+                    Vector::new((rect.x + rect.width) as f32, (rect.y + rect.height) as f32),
+                    gradient.clone(),
+                );
+            } else {
+                list.fill_radial_gradient(
+                    rect,
+                    Vector::new(
+                        (rect.x + rect.width / 2) as f32,
+                        (rect.y + rect.height / 2) as f32,
+                    ),
+                    70.0,
+                    gradient.clone(),
+                );
+            }
+        }
+    }
+    list
+}
+
+fn scene_textures() -> DisplayList {
+    let mut list = scene_background();
+    let size = 32u32;
+    let mut pixels = Vec::with_capacity((size * size) as usize);
+    for y in 0..size {
+        for x in 0..size {
+            pixels.push(Color::rgb(
+                (x * 255 / (size - 1)) as u8,
+                (y * 255 / (size - 1)) as u8,
+                160,
+            ));
+        }
+    }
+    let Ok(texture) = Texture::new(size, size, pixels) else {
+        return list;
+    };
+    let mut rng = Lcg(0xC2B2_AE35);
+    for _ in 0..60 {
+        let x = 30.0 + rng.unit() * (PROBE_WIDTH as f32 - 60.0);
+        let y = 30.0 + rng.unit() * (PROBE_HEIGHT as f32 - 60.0);
+        let angle = rng.unit() * std::f32::consts::TAU;
+        let transform = Transform2D::rotation(angle).then(Transform2D::translation(x, y));
+        if list.push_transform(transform) {
+            list.draw_texture(
+                texture.clone(),
+                Rect::new(0, 0, 40, 40),
+                TextureFilter::Bilinear,
+            );
+            list.pop_transform();
+        }
+    }
+    list
 }
 
 fn elapsed_ns(started: Instant) -> u64 {
@@ -385,5 +834,126 @@ mod tests {
         assert_eq!(median(vec![9, 1, 5, 3, 7]), Some(5));
         assert_eq!(median(vec![8, 2, 4, 6]), Some(6));
         assert_eq!(median(Vec::new()), None);
+    }
+
+    fn sample_adapter() -> crate::GpuAdapterInfo {
+        crate::GpuAdapterInfo {
+            name: "Test GPU".to_owned(),
+            vendor: 0x10de,
+            device: 0x2c02,
+            device_type: "DiscreteGpu".to_owned(),
+            driver: "NVIDIA".to_owned(),
+            driver_info: "621.47".to_owned(),
+            backend: "Vulkan".to_owned(),
+        }
+    }
+
+    fn sample_cache() -> super::GpuAccelerationCache {
+        let adapter = sample_adapter();
+        super::GpuAccelerationCache {
+            probe_version: super::ACCELERATION_PROBE_VERSION,
+            adapter_name: adapter.name,
+            vendor: adapter.vendor,
+            device: adapter.device,
+            driver: adapter.driver,
+            driver_info: adapter.driver_info,
+            backend_name: adapter.backend,
+            selected: GpuAccelerationBackend::Gpu,
+            cpu_median_ns: 5_000,
+            gpu_median_ns: 1_000,
+        }
+    }
+
+    #[test]
+    fn cache_round_trips_and_rejects_malformed_text() {
+        let cache = sample_cache();
+        let text = cache.serialize();
+        assert_eq!(super::GpuAccelerationCache::parse(&text), Some(cache));
+        assert_eq!(super::GpuAccelerationCache::parse("garbage"), None);
+        assert_eq!(
+            super::GpuAccelerationCache::parse(&text.replace("selected=gpu", "selected=maybe")),
+            None
+        );
+    }
+
+    #[test]
+    fn cache_is_invalidated_by_adapter_driver_or_probe_changes() {
+        let cache = sample_cache();
+        let adapter = sample_adapter();
+        assert!(cache.matches(&adapter));
+
+        let mut other = adapter.clone();
+        other.driver_info = "622.00".to_owned();
+        assert!(!cache.matches(&other));
+        let mut other = adapter.clone();
+        other.device = 1;
+        assert!(!cache.matches(&other));
+        let mut other = adapter;
+        other.backend = "Dx12".to_owned();
+        assert!(!cache.matches(&other));
+
+        let mut old = cache;
+        old.probe_version += 1;
+        assert!(!old.matches(&sample_adapter()));
+    }
+
+    #[test]
+    fn parity_guard_accepts_small_noise_and_rejects_visible_differences() {
+        let cpu = vec![crate::Color::rgb(100, 100, 100); 1000];
+        let mut gpu: Vec<u8> = cpu.iter().flat_map(|c| [c.r, c.g, c.b, 255]).collect();
+        assert!(super::parity_violation(&cpu, &gpu).is_none());
+        for chunk in gpu.chunks_exact_mut(4).take(10) {
+            chunk[0] = 105; // 1% of pixels off by 5
+        }
+        assert!(super::parity_violation(&cpu, &gpu).is_none());
+        for chunk in gpu.chunks_exact_mut(4).take(500) {
+            chunk[1] = 200; // half the image clearly different
+        }
+        assert!(super::parity_violation(&cpu, &gpu).is_some());
+        assert!(super::parity_violation(&cpu, &gpu[..8]).is_some());
+    }
+
+    #[test]
+    fn probe_scenes_are_deterministic_and_cover_each_workload() {
+        let first = super::probe_scenes();
+        let second = super::probe_scenes();
+        let names: Vec<_> = first.iter().map(|(name, _)| *name).collect();
+        assert_eq!(
+            names,
+            [
+                "rectangles",
+                "path-fills",
+                "strokes",
+                "gradients",
+                "textures"
+            ]
+        );
+        for ((_, a), (_, b)) in first.iter().zip(&second) {
+            assert_eq!(a.len(), b.len());
+            assert!(a.len() > 1, "scene must record drawing commands");
+        }
+    }
+
+    /// Runs the full benchmark on whatever adapter is available (a software
+    /// adapter on CI). It checks the benchmark mechanics and the CPU/GPU pixel
+    /// parity guard, not the speed decision, which depends on the hardware.
+    #[test]
+    fn benchmark_scenes_pass_the_parity_guard_on_the_available_adapter() {
+        let context = match pollster::block_on(crate::gpu::GpuContext::request(
+            crate::gpu::GpuRequestOptions::default(),
+        )) {
+            Ok(context) => context,
+            Err(_) => return,
+        };
+        let adapter = context.adapter_info().clone();
+        let report = super::benchmark_with_context(&context, adapter);
+        assert_eq!(report.scenes.len(), 5);
+        assert!(report.cpu_median_ns.is_some() && report.gpu_median_ns.is_some());
+        assert!(
+            !report.reason.contains("differs from CPU reference"),
+            "parity guard rejected the adapter: {}",
+            report.reason
+        );
+        assert!(super::GpuAccelerationCache::from_report(&report).is_some());
     }
 }

@@ -104,8 +104,10 @@ pub use gpu::{
 pub use gpu::{GpuPresentError, GpuPresentStatus, GpuSurfaceTarget};
 #[cfg(feature = "gpu-native-window")]
 pub use gpu_acceleration::{
-    run_with_acceleration_control, GpuAccelerationBackend, GpuAccelerationConfig,
-    GpuAccelerationMode, GpuAccelerationReport,
+    probe_gpu_acceleration, probe_gpu_acceleration_cached, run_with_acceleration_control,
+    run_with_acceleration_control_cached, GpuAccelerationBackend, GpuAccelerationCache,
+    GpuAccelerationConfig, GpuAccelerationMode, GpuAccelerationReport, GpuAccelerationSceneReport,
+    ACCELERATION_PROBE_VERSION,
 };
 pub use headless::{HeadlessHost, HeadlessHostError};
 pub use host::{
