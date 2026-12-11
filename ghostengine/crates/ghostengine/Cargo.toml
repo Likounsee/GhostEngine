@@ -80,3 +80,7 @@ required-features = ["gpu-wgpu"]
 [[example]]
 name = "gpu_compute_indirect_demo"
 required-features = ["gpu-wgpu"]
+
+[[example]]
+name = "gpu_frame_bench"
+required-features = ["gpu-wgpu"]

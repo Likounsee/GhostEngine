@@ -146,6 +146,11 @@ pub struct GpuContext {
     _queue: wgpu::Queue,
     adapter_info: GpuAdapterInfo,
     device_status: Arc<Mutex<GpuDeviceStatus>>,
+    /// True when the device was created with timestamp queries usable
+    /// between arbitrary commands of a command encoder.
+    timestamp_queries: bool,
+    /// Nanoseconds per timestamp tick, as reported by the queue.
+    timestamp_period_ns: f32,
 }
 
 impl GpuContext {
@@ -203,11 +208,20 @@ impl GpuContext {
         // Keep the conservative cross-backend limits, but don't unnecessarily
         // cap render-target dimensions or buffer alignments below adapter support.
         let required_limits = gpu_device_limits(&adapter.limits());
+        // GPU execution timing is optional: request it only when the adapter
+        // exposes both timestamp features, otherwise report it as unsupported.
+        let timestamp_features =
+            wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS;
+        let timestamp_queries = adapter.features().contains(timestamp_features);
         let (device, queue) = adapter
             .request_device(
                 &wgpu::DeviceDescriptor {
                     label: Some("GhostEngine GPU device"),
-                    required_features: wgpu::Features::empty(),
+                    required_features: if timestamp_queries {
+                        timestamp_features
+                    } else {
+                        wgpu::Features::empty()
+                    },
                     required_limits,
                     memory_hints: wgpu::MemoryHints::Performance,
                 },
@@ -237,6 +251,7 @@ impl GpuContext {
             }
         }));
 
+        let timestamp_period_ns = queue.get_timestamp_period();
         Ok(Self {
             id: NEXT_GPU_CONTEXT_ID.fetch_add(1, Ordering::Relaxed),
             _instance: instance,
@@ -245,6 +260,8 @@ impl GpuContext {
             _queue: queue,
             adapter_info,
             device_status,
+            timestamp_queries,
+            timestamp_period_ns,
         })
     }
 
@@ -280,6 +297,12 @@ impl GpuContext {
 
     fn device_loss_reason(&self) -> Option<String> {
         gpu_device_loss_reason(&self.device_status())
+    }
+
+    /// Returns whether this device can measure GPU execution time with timestamp queries.
+    #[must_use]
+    pub fn supports_gpu_timing(&self) -> bool {
+        self.timestamp_queries && self.timestamp_period_ns > 0.0
     }
 
     /// Returns stable, backend-independent information about the selected adapter.
@@ -710,6 +733,72 @@ pub struct GpuReadbackStats {
     pub buffer_capacity_bytes: u64,
     /// Number of times the staging buffer has been created or grown.
     pub buffer_reallocations: u64,
+}
+
+/// Timestamp-query resources used to measure GPU execution time of one frame.
+///
+/// A single readback buffer is retained; while its previous result is still
+/// being mapped the next frame is simply not timed, so rendering never blocks.
+struct GpuFrameTimer {
+    query_set: wgpu::QuerySet,
+    resolve: wgpu::Buffer,
+    readback: wgpu::Buffer,
+    pending: Option<std::sync::mpsc::Receiver<Result<(), wgpu::BufferAsyncError>>>,
+    submitted: bool,
+    last_ns: Option<u64>,
+}
+
+impl GpuFrameTimer {
+    const BYTES: u64 = 16;
+
+    fn new(device: &wgpu::Device) -> Self {
+        Self {
+            query_set: device.create_query_set(&wgpu::QuerySetDescriptor {
+                label: Some("GhostEngine frame timestamps"),
+                ty: wgpu::QueryType::Timestamp,
+                count: 2,
+            }),
+            resolve: device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("GhostEngine frame timestamp resolve"),
+                size: Self::BYTES,
+                usage: wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC,
+                mapped_at_creation: false,
+            }),
+            readback: device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("GhostEngine frame timestamp readback"),
+                size: Self::BYTES,
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                mapped_at_creation: false,
+            }),
+            pending: None,
+            submitted: false,
+            last_ns: None,
+        }
+    }
+
+    /// Completes an in-flight readback when the GPU has finished it.
+    fn collect(&mut self, period_ns: f32) {
+        let Some(receiver) = self.pending.as_ref() else {
+            return;
+        };
+        match receiver.try_recv() {
+            Ok(Ok(())) => {
+                {
+                    let mapped = self.readback.slice(..).get_mapped_range();
+                    let begin = u64::from_ne_bytes(mapped[0..8].try_into().expect("8 bytes"));
+                    let end = u64::from_ne_bytes(mapped[8..16].try_into().expect("8 bytes"));
+                    self.last_ns =
+                        Some((end.saturating_sub(begin) as f64 * f64::from(period_ns)) as u64);
+                }
+                self.readback.unmap();
+                self.pending = None;
+            }
+            Ok(Err(_)) | Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                self.pending = None;
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {}
+        }
+    }
 }
 
 #[derive(Default)]
@@ -1348,6 +1437,8 @@ pub struct GpuOffscreenTarget<'a> {
     context: GpuContext,
     _context_lifetime: PhantomData<&'a GpuContext>,
     target_id: u64,
+    gpu_timing_enabled: bool,
+    gpu_timer: Option<GpuFrameTimer>,
     texture_generation: u64,
     _texture: wgpu::Texture,
     view: wgpu::TextureView,
@@ -2570,6 +2661,8 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             context,
             _context_lifetime: PhantomData,
             target_id: NEXT_GPU_TARGET_ID.fetch_add(1, Ordering::Relaxed),
+            gpu_timing_enabled: false,
+            gpu_timer: None,
             texture_generation: 1,
             _texture: texture,
             view,
@@ -2655,12 +2748,107 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         })
     }
 
+    /// Returns this target's unique identifier within the process.
+    #[must_use]
+    pub fn id(&self) -> u64 {
+        self.target_id
+    }
+
+    /// Returns whether GPU execution timing is available on this device.
+    #[must_use]
+    pub fn gpu_timing_supported(&self) -> bool {
+        self.context.supports_gpu_timing()
+    }
+
+    /// Enables or disables per-frame GPU execution timing for
+    /// [`Self::render_display_list`]. Returns the effective state: `false`
+    /// when the device has no timestamp-query support (rendering is unaffected).
+    ///
+    /// Timing never blocks rendering. Results arrive one or more frames later;
+    /// read them with [`Self::last_gpu_execution_time_ns`].
+    pub fn set_gpu_timing_enabled(&mut self, enabled: bool) -> bool {
+        let effective = enabled && self.gpu_timing_supported();
+        self.gpu_timing_enabled = effective;
+        if !effective {
+            self.gpu_timer = None;
+        }
+        effective
+    }
+
+    /// Returns the most recent completed GPU execution time in nanoseconds,
+    /// spanning every pass of one display-list frame. Non-blocking; `None`
+    /// until a timed frame has completed or when timing is unsupported/disabled.
+    pub fn last_gpu_execution_time_ns(&mut self) -> Option<u64> {
+        let period = self.context.timestamp_period_ns;
+        let _ = self.context._device.poll(wgpu::Maintain::Poll);
+        let timer = self.gpu_timer.as_mut()?;
+        timer.collect(period);
+        timer.last_ns
+    }
+
+    /// Blocks until the in-flight timing readback completes, then returns it.
+    /// Intended for benchmarks and tests, not for the render loop.
+    pub fn wait_gpu_execution_time_ns(&mut self) -> Option<u64> {
+        let period = self.context.timestamp_period_ns;
+        let _ = self.context._device.poll(wgpu::Maintain::Wait);
+        let timer = self.gpu_timer.as_mut()?;
+        timer.collect(period);
+        timer.last_ns
+    }
+
+    fn begin_gpu_timing(&mut self, encoder: &mut wgpu::CommandEncoder) -> bool {
+        if !self.gpu_timing_enabled {
+            return false;
+        }
+        let period = self.context.timestamp_period_ns;
+        let _ = self.context._device.poll(wgpu::Maintain::Poll);
+        let device = &self.context._device;
+        let timer = self
+            .gpu_timer
+            .get_or_insert_with(|| GpuFrameTimer::new(device));
+        timer.collect(period);
+        if timer.pending.is_some() {
+            // Previous result still in flight: skip this frame instead of blocking.
+            return false;
+        }
+        encoder.write_timestamp(&timer.query_set, 0);
+        timer.submitted = true;
+        true
+    }
+
+    fn end_gpu_timing(&mut self, encoder: &mut wgpu::CommandEncoder) {
+        if let Some(timer) = self.gpu_timer.as_ref() {
+            encoder.write_timestamp(&timer.query_set, 1);
+            encoder.resolve_query_set(&timer.query_set, 0..2, &timer.resolve, 0);
+            encoder.copy_buffer_to_buffer(
+                &timer.resolve,
+                0,
+                &timer.readback,
+                0,
+                GpuFrameTimer::BYTES,
+            );
+        }
+    }
+
+    fn start_gpu_timing_readback(&mut self) {
+        if let Some(timer) = self.gpu_timer.as_mut() {
+            let (sender, receiver) = std::sync::mpsc::channel();
+            timer
+                .readback
+                .slice(..)
+                .map_async(wgpu::MapMode::Read, move |result| {
+                    let _ = sender.send(result);
+                });
+            timer.pending = Some(receiver);
+        }
+    }
+
     /// Returns statistics from the most recently completed display-list submission.
     ///
     /// The counters are useful for profiling upload volume, cache behavior and
     /// batching. CPU wall-clock fields separate display-list translation from
     /// resource preparation/encoding/submission; they do not measure GPU execution
-    /// or presentation latency.
+    /// or presentation latency (see [`Self::last_gpu_execution_time_ns`] for that).
     #[must_use]
     pub fn last_display_list_stats(&self) -> GpuFrameStats {
         self.last_display_list_stats
@@ -3399,6 +3587,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                 label: Some("GhostEngine ordered mixed-sample display-list encoder"),
             },
         );
+        let gpu_timed = self.begin_gpu_timing(&mut encoder);
         #[cfg(test)]
         let mut hard_edge_runs_before_msaa = 0_usize;
         let clear = wgpu::Color {
@@ -3662,7 +3851,13 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                 composite_pass.draw(0..3, 0..1);
             }
         }
+        if gpu_timed {
+            self.end_gpu_timing(&mut encoder);
+        }
         self.context._queue.submit(Some(encoder.finish()));
+        if gpu_timed {
+            self.start_gpu_timing_readback();
+        }
         let cpu_encode_submit_time_ns =
             u64::try_from(encode_submit_started.elapsed().as_nanos()).unwrap_or(u64::MAX);
         if let Some(budget) = self.display_list_cpu_workspace_budget_bytes {
@@ -12378,6 +12573,176 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         assert!(
             partially_covered_pixels >= 4,
             "four clipped diagonals should produce antialiased edge pixels"
+        );
+    }
+
+    #[test]
+    fn gpu_execution_timing_reports_nonblocking_results_when_supported() {
+        let Some(context) = test_context() else {
+            return;
+        };
+        let mut target =
+            super::GpuOffscreenTarget::new(&context, 64, 64).expect("create GPU timing target");
+        let mut list = crate::DisplayList::new();
+        list.clear_color(crate::Color::rgb(10, 20, 30));
+        list.fill_rect(
+            crate::Rect::new(4, 4, 40, 40),
+            crate::Color::rgb(200, 90, 20),
+        );
+
+        // Timing is off by default and never produces a value.
+        target
+            .render_display_list(&list)
+            .expect("render untimed frame");
+        assert_eq!(target.last_gpu_execution_time_ns(), None);
+
+        if !target.gpu_timing_supported() {
+            assert!(
+                !target.set_gpu_timing_enabled(true),
+                "unsupported devices must report timing as disabled"
+            );
+            target
+                .render_display_list(&list)
+                .expect("render without timing");
+            assert_eq!(target.wait_gpu_execution_time_ns(), None);
+            return;
+        }
+
+        assert!(target.set_gpu_timing_enabled(true));
+        target
+            .render_display_list(&list)
+            .expect("render timed frame");
+        let first = target
+            .wait_gpu_execution_time_ns()
+            .expect("timed frame must yield a GPU execution time");
+        assert!(first > 0, "GPU execution time must be positive");
+        assert!(
+            first < 10_000_000_000,
+            "GPU execution time is implausibly large"
+        );
+
+        // Several back-to-back frames never block and keep producing results.
+        for _ in 0..8 {
+            target
+                .render_display_list(&list)
+                .expect("render repeated timed frame");
+        }
+        assert!(target.wait_gpu_execution_time_ns().is_some());
+
+        // Rendering output is unaffected by timing.
+        let timed = target.read_pixels().expect("read timed pixels");
+        assert!(!target.set_gpu_timing_enabled(false));
+        target
+            .render_display_list(&list)
+            .expect("render after disabling timing");
+        assert_eq!(timed, target.read_pixels().expect("read untimed pixels"));
+        assert_eq!(target.last_gpu_execution_time_ns(), None);
+    }
+
+    #[test]
+    fn target_ids_are_unique_per_target() {
+        let Some(context) = test_context() else {
+            return;
+        };
+        let first = super::GpuOffscreenTarget::new(&context, 8, 8).expect("first target");
+        let second = super::GpuOffscreenTarget::new(&context, 8, 8).expect("second target");
+        assert_ne!(first.id(), second.id());
+    }
+
+    #[test]
+    fn opaque_shapes_nested_clips_and_translucent_outlines_match_cpu_pixels() {
+        let Some(context) = test_context() else {
+            return;
+        };
+        let width = 64;
+        let height = 48;
+        let clear = crate::Color::rgb(18, 22, 34);
+        let mut list = crate::DisplayList::new();
+        list.clear_color(clear);
+        list.fill_rect(
+            crate::Rect::new(2, 2, 40, 30),
+            crate::Color::rgb(230, 60, 40),
+        );
+        list.push_clip(crate::Rect::new(10, 6, 44, 34));
+        list.fill_rect(
+            crate::Rect::new(6, 10, 40, 30),
+            crate::Color::rgb(40, 200, 90),
+        );
+        list.push_clip(crate::Rect::new(20, 14, 30, 20));
+        list.fill_rect(
+            crate::Rect::new(14, 8, 44, 32),
+            crate::Color::rgb(50, 90, 240),
+        );
+        list.fill_triangle(
+            crate::Point::new(16, 36),
+            crate::Point::new(59, 15),
+            crate::Point::new(52, 44),
+            crate::Color::rgb(250, 220, 40),
+        )
+        .expect("record triangle");
+        assert!(list.pop_clip());
+        list.fill_rect(
+            crate::Rect::new(30, 30, 30, 14),
+            crate::Color::rgb(255, 255, 255),
+        );
+        assert!(list.pop_clip());
+        // Translucent outlines: corners, thin (1 and 2 pixel) and clipped
+        // rectangles must blend every pixel exactly once.
+        list.stroke_rect(
+            crate::Rect::new(1, 1, 62, 46),
+            crate::Color::rgba(255, 255, 255, 200),
+        );
+        list.stroke_rect(
+            crate::Rect::new(8, 8, 20, 12),
+            crate::Color::rgba(0, 0, 0, 160),
+        );
+        list.stroke_rect(
+            crate::Rect::new(33, 3, 1, 9),
+            crate::Color::rgba(255, 0, 255, 160),
+        );
+        list.stroke_rect(
+            crate::Rect::new(36, 3, 9, 1),
+            crate::Color::rgba(255, 0, 255, 160),
+        );
+        list.stroke_rect(
+            crate::Rect::new(36, 5, 9, 2),
+            crate::Color::rgba(0, 255, 255, 160),
+        );
+        list.stroke_rect(
+            crate::Rect::new(47, 3, 3, 3),
+            crate::Color::rgba(255, 255, 0, 160),
+        );
+        list.push_clip(crate::Rect::new(52, 30, 8, 8));
+        list.stroke_rect(
+            crate::Rect::new(48, 26, 12, 12),
+            crate::Color::rgba(255, 128, 0, 160),
+        );
+        assert!(list.pop_clip());
+
+        let mut gpu_target = super::GpuOffscreenTarget::new_with_antialiasing(
+            &context,
+            width,
+            height,
+            super::GpuAntialiasingMode::CpuCoverage,
+        )
+        .expect("create overlap parity target");
+        gpu_target
+            .render_display_list(&list)
+            .expect("render overlap parity scene");
+        let gpu_pixels = gpu_target.read_pixels().expect("read overlap GPU pixels");
+
+        let mut cpu_target =
+            crate::Framebuffer::new(width, height, clear).expect("create overlap CPU reference");
+        crate::DisplayListRenderer::new().replay(&list, &mut cpu_target);
+        let cpu_pixels: Vec<u8> = cpu_target
+            .pixels()
+            .iter()
+            .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
+            .collect();
+        super::tests::assert_premultiplied_rgba_matches_cpu(
+            &gpu_pixels,
+            &cpu_pixels,
+            "opaque shapes, nested clips and translucent outlines",
         );
     }
 }

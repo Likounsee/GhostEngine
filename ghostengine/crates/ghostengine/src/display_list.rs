@@ -2420,6 +2420,66 @@ impl DisplayList {
                         if points.len() < 2 {
                             continue;
                         }
+                        // Axis-aligned outlines are emitted as non-overlapping
+                        // runs: adjacent edges share corner pixels, and drawing
+                        // both would blend translucent corners twice.
+                        if subpath.closed && points.len() == 4 {
+                            let pixel = |point: crate::Vector| {
+                                Point::new(point.x.floor() as i32, point.y.floor() as i32)
+                            };
+                            let p = [
+                                pixel(points[0]),
+                                pixel(points[1]),
+                                pixel(points[2]),
+                                pixel(points[3]),
+                            ];
+                            let horizontal_first = p[0].y == p[1].y
+                                && p[1].x == p[2].x
+                                && p[2].y == p[3].y
+                                && p[3].x == p[0].x;
+                            let vertical_first = p[0].x == p[1].x
+                                && p[1].y == p[2].y
+                                && p[2].x == p[3].x
+                                && p[3].y == p[0].y;
+                            if horizontal_first || vertical_first {
+                                let left = p.iter().map(|point| point.x).min().unwrap_or(0);
+                                let right = p.iter().map(|point| point.x).max().unwrap_or(0);
+                                let top = p.iter().map(|point| point.y).min().unwrap_or(0);
+                                let bottom = p.iter().map(|point| point.y).max().unwrap_or(0);
+                                let mut edges = [(Point::new(left, top), Point::new(right, top)); 4];
+                                let mut count = 1;
+                                if bottom > top {
+                                    edges[count] =
+                                        (Point::new(left, bottom), Point::new(right, bottom));
+                                    count += 1;
+                                }
+                                if bottom - top >= 2 {
+                                    edges[count] =
+                                        (Point::new(left, top + 1), Point::new(left, bottom - 1));
+                                    count += 1;
+                                    if right > left {
+                                        edges[count] = (
+                                            Point::new(right, top + 1),
+                                            Point::new(right, bottom - 1),
+                                        );
+                                        count += 1;
+                                    }
+                                }
+                                for (start, end) in &edges[..count] {
+                                    gpu_append_line_pixels(
+                                        *start,
+                                        *end,
+                                        *color,
+                                        false,
+                                        effective_clip,
+                                        width,
+                                        height,
+                                        rectangles,
+                                    )?;
+                                }
+                                continue;
+                            }
+                        }
                         for index in 0..points.len().saturating_sub(1) {
                             let start = points[index];
                             let end = points[index + 1];
