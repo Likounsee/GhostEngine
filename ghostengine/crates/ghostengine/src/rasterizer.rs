@@ -481,10 +481,37 @@ pub fn draw_line_aa_clipped(
 ///
 /// Use this for repeated UI or sprite primitives that share a color and clip.
 /// Rectangle coverage is preserved exactly, including overlapping shapes.
+///
+/// Semantics: opaque colors replace the destination; translucent colors are
+/// composited source-over, so overlapping rectangles accumulate. This matches
+/// the GPU renderer and the DisplayList path-based `fill_rect`. A fully
+/// transparent color draws nothing. Use [`fill_rect`] for a raw overwrite.
 pub fn fill_rects_clipped(target: &mut Framebuffer, rectangles: &[Rect], color: Color, clip: Rect) {
     let Some(clip) = clip.intersection(Rect::new(0, 0, target.width(), target.height())) else {
         return;
     };
+    if color.a == 0 {
+        return;
+    }
+    if color.a != u8::MAX {
+        let framebuffer_width = target.width() as usize;
+        let pixels = target.pixels_mut();
+        for rectangle in rectangles {
+            let Some(rectangle) = rectangle.intersection(clip) else {
+                continue;
+            };
+            let left = rectangle.x as usize;
+            let right = left + rectangle.width as usize;
+            for y in rectangle.y as usize..(rectangle.y + rectangle.height) as usize {
+                for pixel in
+                    &mut pixels[y * framebuffer_width + left..y * framebuffer_width + right]
+                {
+                    *pixel = color.blend_over(*pixel);
+                }
+            }
+        }
+        return;
+    }
 
     let framebuffer_width = target.width() as usize;
     let framebuffer_full_width = target.width();
@@ -10352,6 +10379,34 @@ mod clipped_rectangle_batch_tests {
         );
 
         assert_eq!(actual, expected);
+    }
+
+    #[test]
+    fn translucent_batch_composites_source_over_and_accumulates_overlap() {
+        let color = Color::rgba(200, 100, 0, 128);
+        let background = Color::rgb(10, 20, 30);
+        let mut actual = Framebuffer::new(6, 4, background).unwrap();
+        fill_rects_clipped(
+            &mut actual,
+            &[Rect::new(1, 1, 3, 2), Rect::new(2, 1, 3, 2)],
+            color,
+            Rect::new(0, 0, 6, 4),
+        );
+        let once = color.blend_over(background);
+        let twice = color.blend_over(once);
+        assert_eq!(actual.get_pixel(1, 1), Some(once));
+        assert_eq!(actual.get_pixel(2, 1), Some(twice));
+        assert_eq!(actual.get_pixel(4, 2), Some(once));
+        assert_eq!(actual.get_pixel(0, 0), Some(background));
+
+        let before = actual.clone();
+        fill_rects_clipped(
+            &mut actual,
+            &[Rect::new(0, 0, 6, 4)],
+            Color::rgba(255, 0, 0, 0),
+            Rect::new(0, 0, 6, 4),
+        );
+        assert_eq!(actual, before);
     }
 
     #[test]

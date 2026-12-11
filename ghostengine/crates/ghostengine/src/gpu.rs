@@ -5733,6 +5733,56 @@ mod tests {
     }
 
     #[test]
+    fn translucent_fill_rects_display_list_matches_cpu_replay() {
+        let context = match pollster::block_on(GpuContext::request(GpuRequestOptions::default())) {
+            Ok(context) => context,
+            Err(GpuInitError::AdapterUnavailable(_)) => {
+                let fallback = GpuRequestOptions {
+                    force_fallback_adapter: true,
+                    ..GpuRequestOptions::default()
+                };
+                match pollster::block_on(GpuContext::request(fallback)) {
+                    Ok(context) => context,
+                    Err(GpuInitError::AdapterUnavailable(_)) => return,
+                    Err(error) => panic!("fallback GPU adapter could not initialize: {error}"),
+                }
+            }
+            Err(error) => panic!("GPU adapter could not initialize: {error}"),
+        };
+        let (width, height) = (16, 10);
+        let mut list = crate::DisplayList::new();
+        list.clear_color(crate::Color::rgb(20, 30, 50));
+        list.fill_rects(
+            &[crate::Rect::new(1, 1, 9, 6), crate::Rect::new(5, 3, 9, 6)],
+            crate::Color::rgba(220, 60, 40, 128),
+        );
+        list.fill_rects(
+            &[crate::Rect::new(0, 0, 16, 2)],
+            crate::Color::rgba(40, 200, 90, 64),
+        );
+
+        let mut cpu = crate::Framebuffer::new(width, height, crate::Color::BLACK).unwrap();
+        list.replay(&mut cpu);
+        let cpu_pixels: Vec<u8> = cpu
+            .pixels()
+            .iter()
+            .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
+            .collect();
+
+        let mut target =
+            super::GpuOffscreenTarget::new(&context, width, height).expect("create parity target");
+        target
+            .render_display_list(&list)
+            .expect("render translucent fill_rects on GPU");
+        let gpu_pixels = target.read_pixels().expect("read GPU pixels");
+        assert_premultiplied_rgba_matches_cpu(
+            &gpu_pixels,
+            &cpu_pixels,
+            "translucent fill_rects display list",
+        );
+    }
+
+    #[test]
     fn multisample_rectangles_match_cpu_framebuffer() {
         let context = match pollster::block_on(GpuContext::request(GpuRequestOptions::default())) {
             Ok(context) => context,
