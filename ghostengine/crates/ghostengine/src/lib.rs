@@ -11,10 +11,10 @@ pub mod composition;
 pub mod display_list;
 pub mod effects;
 pub mod focus;
-#[cfg(feature = "gpu-native-window")]
-pub mod gpu_acceleration;
 pub mod framebuffer;
 pub mod geometry;
+#[cfg(feature = "gpu-native-window")]
+pub mod gpu_acceleration;
 pub mod headless;
 pub mod host;
 #[cfg(feature = "image-decoding")]

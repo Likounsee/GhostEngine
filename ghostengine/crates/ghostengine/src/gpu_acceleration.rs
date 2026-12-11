@@ -155,9 +155,8 @@ where
                 // replaying it on CPU could duplicate application side effects.
                 if acceleration.mode == GpuAccelerationMode::Auto && !first_frame_started {
                     report.backend = GpuAccelerationBackend::Cpu;
-                    report.reason = format!(
-                        "GPU startup failed before the first frame; CPU fallback: {error}"
-                    );
+                    report.reason =
+                        format!("GPU startup failed before the first frame; CPU fallback: {error}");
                     run_cpu(config, &mut draw)?;
                 } else {
                     return Err(error);
@@ -341,8 +340,7 @@ fn elapsed_ns(started: Instant) -> u64 {
 }
 
 fn gpu_is_fast_enough(cpu_ns: u64, gpu_ns: u64) -> bool {
-    (gpu_ns as u128) * 100
-        <= (cpu_ns as u128) * (100 - GPU_REQUIRED_MARGIN_PERCENT)
+    (gpu_ns as u128) * 100 <= (cpu_ns as u128) * (100 - GPU_REQUIRED_MARGIN_PERCENT)
 }
 
 fn median(mut samples: Vec<u64>) -> Option<u64> {
