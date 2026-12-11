@@ -2244,19 +2244,22 @@ impl DisplayList {
                     let Some(effective_clip) = clip.intersection(target_bounds) else {
                         continue;
                     };
+                    // Reserve the whole batch once (an upper bound: clipped-out
+                    // rectangles simply leave spare capacity) instead of
+                    // reserving per rectangle, and convert the color once.
+                    rectangles.try_reserve(batch.len()).map_err(|_| {
+                        crate::gpu::GpuRenderError::AllocationFailed {
+                            requested_bytes: rectangles
+                                .len()
+                                .saturating_add(batch.len())
+                                .saturating_mul(core::mem::size_of::<
+                                    crate::gpu::GpuRectInstance,
+                                >()),
+                        }
+                    })?;
+                    let gpu_color = crate::gpu::GpuColor::from(*color);
                     for rect in batch {
                         if let Some(clipped) = rect.intersection(effective_clip) {
-                            rectangles.try_reserve(1).map_err(|_| {
-                                crate::gpu::GpuRenderError::AllocationFailed {
-                                    requested_bytes: rectangles
-                                        .len()
-                                        .saturating_add(1)
-                                        .saturating_mul(core::mem::size_of::<
-                                            crate::gpu::GpuRectInstance,
-                                        >(
-                                        )),
-                                }
-                            })?;
                             rectangles.push(crate::gpu::GpuRectInstance::new(
                                 crate::gpu::GpuRect::new(
                                     clipped.x as f32,
@@ -2264,7 +2267,7 @@ impl DisplayList {
                                     clipped.width as f32,
                                     clipped.height as f32,
                                 ),
-                                crate::gpu::GpuColor::from(*color),
+                                gpu_color,
                             ));
                         }
                     }

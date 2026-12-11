@@ -42,6 +42,26 @@ The general-purpose WGSL compute API is a supporting capability and is deliberat
 
 The WGPU off-screen target exposes `last_display_list_stats()` and `GpuFrameStats`. After a successful display-list submission, callers can inspect primitive counts, encoded draw-call count, geometry-buffer upload bytes, gradient-lookup upload bytes, texture pixel bytes uploaded on cache misses, texture-cache hits/misses/evictions and GPU buffer growth events. It also reports the logical CPU bytes retained by the text fallback and shaped-atlas scratch after submission (a retained-memory snapshot, not per-frame allocation volume). Texture-cache upload bytes are tracked separately from vertex-buffer uploads. Four CPU wall-clock counters now expose display-list translation, the combined post-translation phase, resource preparation/staging/uploads before command encoding, and command encoding plus queue submission. The frame stats now also report the number of ordered batches encoded as `HardEdge`, `CpuCoverage` and `GpuMultisample`. These counters expose ordered mixed-coverage execution: hard-edge and CPU-coverage runs remain single-sample, while eligible GPU-MSAA runs render to a transparent multisample overlay, resolve, and composite in display-list order. They do not measure asynchronous GPU execution, swapchain presentation or end-to-end frame latency. The two sub-phase measurements are bounded by the combined post-translation measurement; resource preparation includes validation, CPU staging and resource upload calls rather than claiming to isolate transfer-engine time. They do not measure asynchronous GPU execution, swapchain presentation or end-to-end frame latency; timestamp-query timing and finer-grained upload/encoding separation remain future work.
 
+## DisplayList command inventory (source inspection, not a measurement)
+
+Which work the CPU still does for each `Command` when the GPU renderer is active. Derived from the translation match in `display_list.rs`; it states where work runs, not how fast it is.
+
+| Command | GPU execution | Remaining CPU work |
+|---|---|---|
+| `Clear` | GPU clear | none |
+| `FillRects` | instanced GPU rectangles | per-rectangle clip and float conversion (one batch reservation) |
+| `FillPath`, axis-aligned quad (`fill_rect`) | instanced GPU rectangle | contour recorded as a flattened path; quad detection per command |
+| `FillPath`, non-antialiased | GPU triangles | CPU tessellation, plus clipping of the mesh when the clip is not the whole target |
+| `FillPath`, antialiased | native MSAA triangles when the target supports it | otherwise CPU coverage emitted as many small GPU rectangles |
+| `StrokeRect` | instanced GPU rectangle runs | run decomposition |
+| `StrokePath` | native stroke mesh in MSAA mode for supported topologies | CPU coverage rectangles for single-sample mode and unsupported topologies (the 640x360 probe's stroke scene is the costliest CPU scene) |
+| `Line` | instanced GPU rectangles | CPU line rasterization into rectangle runs |
+| `DrawText`, `DrawShapedText` | one ordered GPU texture draw per text run for shaped identity-transform text | shaping, bidi and glyph rasterization (cached); transformed or unshaped text uses a full CPU layer then an upload |
+| `DrawTexture`, `DrawTextureRegion`, `DrawNineSliceTexture` | GPU textured meshes with UV interpolation | upload on texture-cache miss; clipping polygons for affine transforms |
+| `LinearGradient`, `RadialGradient`, `ConicGradient` | GPU shader with lookup table | lookup-table build on cache miss; hard-stop or unsupported cases use a CPU fallback |
+
+The `fill_rect` translation is already about 16 ns per rectangle on the reference RTX 5080 run (162 us for 10,000 rectangles). The larger remaining costs sit in CPU-coverage antialiasing (strokes, antialiased fills in single-sample mode) and CPU text preparation, not in rectangle translation.
+
 ## Auto selection benchmark
 
 `Auto` replaced the single 4,096-rectangle probe with five deterministic scenes (rectangles, AA path fills, AA strokes, gradients, rotated textures). Each scene is replayed on CPU and rendered on GPU; GPU cost is CPU translation + submission + timestamp-query execution time (readback-inclusive estimate when timestamps are unavailable). GPU is selected only if the summed cost is at least 10% lower, no scene is both more than 2x and more than 1 ms slower (the absolute floor was added after the first RTX 5080 run, where a 50 us loss on a cheap rectangle scene vetoed a GPU that won the other four scenes by 7x to 16x), and the last frame of every scene matches the CPU reference (mean per-pixel channel difference below 3/255, under 4% of pixels differing by more than 32). Decisions are cacheable by the application through `GpuAccelerationCache` (keyed on adapter, vendor/device IDs, driver, backend and probe version). Status: the mechanics, cache round-trip and parity guard are covered by unit tests, and the benchmark test passed on llvmpipe; the speed decision has not been exercised on a physical GPU, and text is not part of the benchmark.
