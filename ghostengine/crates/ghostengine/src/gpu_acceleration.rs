@@ -352,8 +352,12 @@ const PROBE_HEIGHT: u32 = 360;
 const PROBE_WARMUP_FRAMES: usize = 2;
 const PROBE_SAMPLE_FRAMES: usize = 7;
 const GPU_REQUIRED_MARGIN_PERCENT: u128 = 10;
-/// No single scene may be more than this many times slower on GPU than CPU.
+/// A scene counts as pathological on GPU only when it is more than this many
+/// times slower than CPU *and* loses at least `MIN_SCENE_LOSS_NS` per frame.
+/// The absolute floor keeps cheap scenes (a few tens of microseconds, far below
+/// a frame budget) from vetoing a GPU that is much faster overall.
 const MAX_SCENE_SLOWDOWN: u128 = 2;
+const MIN_SCENE_LOSS_NS: u64 = 1_000_000;
 /// Parity guard: mean of the per-pixel maximum channel difference (0..=255).
 const MAX_MEAN_CHANNEL_DIFF_X100: u64 = 300;
 /// Parity guard: share of pixels (in 1/10000) differing by more than 32/255.
@@ -522,9 +526,7 @@ fn benchmark_with_context(context: &GpuContext, adapter: GpuAdapterInfo) -> GpuA
         .fold(0u64, |a, s| a.saturating_add(s.gpu_median_ns));
     let slowest = scenes
         .iter()
-        .find(|scene| {
-            u128::from(scene.gpu_median_ns) > u128::from(scene.cpu_median_ns) * MAX_SCENE_SLOWDOWN
-        })
+        .find(|scene| scene_is_pathological(scene.cpu_median_ns, scene.gpu_median_ns))
         .map(|scene| scene.name);
 
     let (backend, reason) = if let Some(detail) = mismatch {
@@ -535,7 +537,7 @@ fn benchmark_with_context(context: &GpuContext, adapter: GpuAdapterInfo) -> GpuA
     } else if let Some(name) = slowest {
         (
             GpuAccelerationBackend::Cpu,
-            format!("GPU is more than {MAX_SCENE_SLOWDOWN}x slower than CPU on scene '{name}'; keeping CPU renderer"),
+            format!("GPU is more than {MAX_SCENE_SLOWDOWN}x and 1 ms slower than CPU on scene '{name}'; keeping CPU renderer"),
         )
     } else if gpu_is_fast_enough(cpu_total, gpu_total) {
         (
@@ -788,6 +790,11 @@ fn elapsed_ns(started: Instant) -> u64 {
     started.elapsed().as_nanos().min(u128::from(u64::MAX)) as u64
 }
 
+fn scene_is_pathological(cpu_ns: u64, gpu_ns: u64) -> bool {
+    u128::from(gpu_ns) > u128::from(cpu_ns) * MAX_SCENE_SLOWDOWN
+        && gpu_ns.saturating_sub(cpu_ns) >= MIN_SCENE_LOSS_NS
+}
+
 fn gpu_is_fast_enough(cpu_ns: u64, gpu_ns: u64) -> bool {
     (gpu_ns as u128) * 100 <= (cpu_ns as u128) * (100 - GPU_REQUIRED_MARGIN_PERCENT)
 }
@@ -827,6 +834,15 @@ mod tests {
         assert!(gpu_is_fast_enough(100, 90));
         assert!(!gpu_is_fast_enough(100, 91));
         assert!(!gpu_is_fast_enough(100, 100));
+    }
+
+    #[test]
+    fn scene_veto_needs_both_a_large_ratio_and_a_real_absolute_loss() {
+        // Measured on an RTX 5080: 29.6 us CPU vs 80.4 us GPU must not veto.
+        assert!(!super::scene_is_pathological(29_600, 80_400));
+        assert!(super::scene_is_pathological(1_000_000, 2_500_000));
+        assert!(!super::scene_is_pathological(1_000_000, 1_900_000));
+        assert!(!super::scene_is_pathological(5_000_000, 6_000_000));
     }
 
     #[test]
