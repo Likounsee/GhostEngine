@@ -2853,38 +2853,48 @@ impl DisplayList {
 
             }
 
-            gpu_record_display_list_batch(
-                batches,
-                crate::gpu::GpuDisplayListBatch::Rectangles {
-                    start: rectangle_start,
-                    count: rectangles.len().saturating_sub(rectangle_start),
-                    coverage,
-                },
-            )?;
-            gpu_record_display_list_batch(
-                batches,
-                crate::gpu::GpuDisplayListBatch::Triangles {
-                    start: triangle_start,
-                    count: triangles.len().saturating_sub(triangle_start),
-                    coverage,
-                },
-            )?;
-            gpu_record_display_list_batch(
-                batches,
-                crate::gpu::GpuDisplayListBatch::Textures {
-                    start: texture_start,
-                    count: textures.len().saturating_sub(texture_start),
-                    coverage,
-                },
-            )?;
-            gpu_record_display_list_batch(
-                batches,
-                crate::gpu::GpuDisplayListBatch::Gradients {
-                    start: gradient_start,
-                    count: gradients.len().saturating_sub(gradient_start),
-                    coverage,
-                },
-            )?;
+            // Most commands emit a single primitive kind; skip the empty
+            // streams instead of building and discarding three batches.
+            if rectangles.len() > rectangle_start {
+                gpu_record_display_list_batch(
+                    batches,
+                    crate::gpu::GpuDisplayListBatch::Rectangles {
+                        start: rectangle_start,
+                        count: rectangles.len() - rectangle_start,
+                        coverage,
+                    },
+                )?;
+            }
+            if triangles.len() > triangle_start {
+                gpu_record_display_list_batch(
+                    batches,
+                    crate::gpu::GpuDisplayListBatch::Triangles {
+                        start: triangle_start,
+                        count: triangles.len() - triangle_start,
+                        coverage,
+                    },
+                )?;
+            }
+            if textures.len() > texture_start {
+                gpu_record_display_list_batch(
+                    batches,
+                    crate::gpu::GpuDisplayListBatch::Textures {
+                        start: texture_start,
+                        count: textures.len() - texture_start,
+                        coverage,
+                    },
+                )?;
+            }
+            if gradients.len() > gradient_start {
+                gpu_record_display_list_batch(
+                    batches,
+                    crate::gpu::GpuDisplayListBatch::Gradients {
+                        start: gradient_start,
+                        count: gradients.len() - gradient_start,
+                        coverage,
+                    },
+                )?;
+            }
         }
 
         Ok(crate::gpu::GpuColor::from(clear_color))
@@ -7078,6 +7088,35 @@ fn gpu_axis_aligned_quad(geometry: &FlattenedPath) -> Option<crate::gpu::GpuRect
     let subpath = &geometry.subpaths[0];
     if !subpath.closed || subpath.points.len() != 4 {
         return None;
+    }
+
+    // Fast path for the contour shape recorded by `fill_rect`: consecutive
+    // points alternate between sharing a y and an x (or the mirrored order),
+    // so the opposite corners alone define the rectangle. This accepts exactly
+    // the four-distinct-adjacent-corner contours the general path accepts.
+    let p = &subpath.points;
+    let horizontal_first =
+        p[0].y == p[1].y && p[1].x == p[2].x && p[2].y == p[3].y && p[3].x == p[0].x;
+    let vertical_first =
+        p[0].x == p[1].x && p[1].y == p[2].y && p[2].x == p[3].x && p[3].y == p[0].y;
+    if horizontal_first || vertical_first {
+        let (x0, y0, x1, y1) = (p[0].x, p[0].y, p[2].x, p[2].y);
+        if x0.is_finite()
+            && y0.is_finite()
+            && x1.is_finite()
+            && y1.is_finite()
+            && x0 != x1
+            && y0 != y1
+        {
+            let (min_x, max_x) = if x0 < x1 { (x0, x1) } else { (x1, x0) };
+            let (min_y, max_y) = if y0 < y1 { (y0, y1) } else { (y1, y0) };
+            return Some(crate::gpu::GpuRect::new(
+                min_x,
+                min_y,
+                max_x - min_x,
+                max_y - min_y,
+            ));
+        }
     }
 
     let mut min_x = f32::INFINITY;
@@ -12895,6 +12934,50 @@ mod tests {
         assert_eq!(
             texture.pixels(),
             &[Color::RED, Color::BLUE, Color::GREEN, Color::TRANSPARENT]
+        );
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
+    fn axis_aligned_quad_detection_accepts_rectangles_and_rejects_other_contours() {
+        fn contour(points: [(f32, f32); 4]) -> crate::path::FlattenedPath {
+            let mut path = Path::new();
+            path.move_to(crate::Vector::new(points[0].0, points[0].1))
+                .line_to(crate::Vector::new(points[1].0, points[1].1))
+                .line_to(crate::Vector::new(points[2].0, points[2].1))
+                .line_to(crate::Vector::new(points[3].0, points[3].1))
+                .close();
+            path.flatten(0.25).expect("flatten test contour")
+        }
+        let expected = Some((2.0, 3.0, 8.0, 5.0));
+        let rect = |path: &crate::path::FlattenedPath| {
+            super::gpu_axis_aligned_quad(path).map(|r| (r.x, r.y, r.width, r.height))
+        };
+        // Horizontal-first, vertical-first, and reversed winding all match.
+        assert_eq!(
+            rect(&contour([(2.0, 3.0), (10.0, 3.0), (10.0, 8.0), (2.0, 8.0)])),
+            expected
+        );
+        assert_eq!(
+            rect(&contour([(2.0, 3.0), (2.0, 8.0), (10.0, 8.0), (10.0, 3.0)])),
+            expected
+        );
+        assert_eq!(
+            rect(&contour([(10.0, 8.0), (2.0, 8.0), (2.0, 3.0), (10.0, 3.0)])),
+            expected
+        );
+        // Zero area, bow-tie (diagonal neighbours) and skewed contours are rejected.
+        assert_eq!(
+            rect(&contour([(2.0, 3.0), (10.0, 3.0), (10.0, 3.0), (2.0, 3.0)])),
+            None
+        );
+        assert_eq!(
+            rect(&contour([(2.0, 3.0), (10.0, 8.0), (10.0, 3.0), (2.0, 8.0)])),
+            None
+        );
+        assert_eq!(
+            rect(&contour([(2.0, 3.0), (10.0, 4.0), (10.0, 8.0), (2.0, 8.0)])),
+            None
         );
     }
 }
