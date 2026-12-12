@@ -16,7 +16,10 @@ pub use crate::{
 
 pub use crate::rasterizer::{fill_rect, fill_rect_clipped};
 
-pub use crate::{draw_text, draw_texture, HeadlessHost, HeadlessHostError};
+pub use crate::{
+    compare_framebuffers, draw_text, draw_texture, FramebufferComparison, HeadlessHost,
+    HeadlessHostError, RenderBackend, Renderer, RendererConfig, RendererError,
+};
 
 #[cfg(feature = "native-input")]
 pub use crate::{NativeClipboard, NativeClipboardError};
@@ -38,8 +41,11 @@ pub use crate::gpu::{
 #[cfg(all(feature = "gpu-wgpu", feature = "native-window"))]
 pub use crate::gpu::{GpuPresentError, GpuPresentStatus, GpuSurfaceTarget};
 
-#[cfg(feature = "gpu-native-window")]
+#[cfg(feature = "gpu-wgpu")]
 pub use crate::{
-    run_with_acceleration_control, GpuAccelerationBackend, GpuAccelerationConfig,
-    GpuAccelerationMode, GpuAccelerationReport,
+    GpuAccelerationBackend, GpuAccelerationCache, GpuAccelerationConfig, GpuAccelerationMode,
+    GpuAccelerationReport, GpuAccelerationSceneReport,
 };
+
+#[cfg(feature = "gpu-native-window")]
+pub use crate::{run_with_acceleration_control, run_with_acceleration_control_cached};

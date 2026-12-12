@@ -13,7 +13,7 @@ pub mod effects;
 pub mod focus;
 pub mod framebuffer;
 pub mod geometry;
-#[cfg(feature = "gpu-native-window")]
+#[cfg(feature = "gpu-wgpu")]
 pub mod gpu_acceleration;
 pub mod headless;
 pub mod host;
@@ -30,6 +30,7 @@ pub mod prelude;
 pub mod profiler;
 pub mod rasterizer;
 pub mod render_options;
+pub mod renderer;
 pub mod shaping;
 mod simd;
 pub mod stroke;
@@ -102,13 +103,14 @@ pub use gpu::{
 };
 #[cfg(feature = "gpu-native-window")]
 pub use gpu::{GpuPresentError, GpuPresentStatus, GpuSurfaceTarget};
-#[cfg(feature = "gpu-native-window")]
+#[cfg(feature = "gpu-wgpu")]
 pub use gpu_acceleration::{
-    probe_gpu_acceleration, probe_gpu_acceleration_cached, run_with_acceleration_control,
-    run_with_acceleration_control_cached, GpuAccelerationBackend, GpuAccelerationCache,
-    GpuAccelerationConfig, GpuAccelerationMode, GpuAccelerationReport, GpuAccelerationSceneReport,
-    ACCELERATION_PROBE_VERSION,
+    probe_gpu_acceleration, probe_gpu_acceleration_cached, GpuAccelerationBackend,
+    GpuAccelerationCache, GpuAccelerationConfig, GpuAccelerationMode, GpuAccelerationReport,
+    GpuAccelerationSceneReport, ACCELERATION_PROBE_VERSION,
 };
+#[cfg(feature = "gpu-native-window")]
+pub use gpu_acceleration::{run_with_acceleration_control, run_with_acceleration_control_cached};
 pub use headless::{HeadlessHost, HeadlessHostError};
 pub use host::{
     current_host_platform, HostBackend, HostCapabilities, HostError, HostEvent, HostPlatform,
@@ -178,6 +180,10 @@ pub use rasterizer::{
     RasterizerScratch,
 };
 pub use render_options::RenderOptions;
+pub use renderer::{
+    compare_framebuffers, FramebufferComparison, RenderBackend, Renderer, RendererConfig,
+    RendererError,
+};
 pub use shaping::{
     resolve_bidi_runs, BidiRun, OpenTypeShaper, ShapedGlyph, ShapedText, ShapingError,
     TextDirection,

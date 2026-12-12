@@ -176,3 +176,28 @@ println!("Selected {:?}: {}", report.backend, report.reason);
 - If Auto's surface-compatible GPU startup fails before the first application frame, GhostEngine reopens the CPU host. After the callback has run, it does not replay the callback on CPU because doing so could duplicate application side effects.
 
 The startup benchmark is a generic heuristic, not a guarantee for every application's workload. Applications with a known workload can persist the returned decision and expose a manual CPU/GPU override. GPU device-loss recovery remains handled by the GPU host. The regular CPU host remains available without the `gpu-native-window` feature.
+
+## Off-screen rendering with a chosen backend
+
+`Renderer` runs a `DisplayList` on the CPU or the GPU and returns a `Framebuffer`, with no window. It is the easiest way to pick a backend, switch at run time or compare both on the same scene. It works without the `gpu-wgpu` feature (CPU only).
+
+```rust
+use ghostengine::prelude::*;
+
+let mut renderer = Renderer::new(640, 360, RendererConfig::new(RenderBackend::Auto))?;
+println!("{:?}: {}", renderer.active_backend(), renderer.reason());
+
+let mut list = DisplayList::new();
+list.clear_color(Color::rgb(18, 22, 30)); // record a clear first
+list.fill_rect(Rect::new(40, 40, 300, 180), Color::rgba(220, 70, 60, 140));
+renderer.render(&list)?;
+let image: &Framebuffer = renderer.framebuffer()?; // GPU: synchronous readback
+
+renderer.switch_backend(RenderBackend::Cpu)?;
+```
+
+- `RenderBackend::Cpu` never initializes the GPU. `Gpu` returns an error if no adapter or target is available, unless `RendererConfig::with_cpu_fallback(true)`. `Auto` runs the multi-workload benchmark and falls back to the CPU by default.
+- With fallback enabled, a GPU failure during `render` (including device loss) re-renders the same list on the CPU and stays there; `reason()` says why.
+- `framebuffer()` on the GPU backend reads the target back and converts premultiplied RGBA to straight alpha. It is a diagnostic/export path, not a presentation path.
+- `compare_framebuffers(a, b, threshold)` returns differing pixel counts, the largest channel difference and the mean difference, for CPU-vs-GPU checks. `cargo run --release --example renderer_backend_demo` renders one scene on both backends and prints the comparison.
+- Persisting the `Auto` decision stays the application's job: pass `RendererConfig::with_cache(..)` and store `GpuAccelerationCache::from_report(renderer.acceleration_report()?)`.

@@ -9,10 +9,13 @@ use std::time::Instant;
 
 use crate::{
     gpu::{GpuContext, GpuOffscreenTarget, GpuRequestOptions},
+    Color, DisplayList, Framebuffer, GpuAdapterInfo, Gradient, GradientStop, Path, Rect,
+    StrokeStyle, Texture, TextureFilter, Transform2D, Vector,
+};
+#[cfg(feature = "gpu-native-window")]
+use crate::{
     native_window::{NativeWindowError, NativeWindowSurface},
-    Color, DisplayList, Framebuffer, GpuAdapterInfo, Gradient, GradientStop, HostRunControl,
-    HostWindowConfig, NativeClipboard, Path, Rect, StrokeStyle, Texture, TextureFilter,
-    Transform2D, Vector,
+    HostRunControl, HostWindowConfig, NativeClipboard,
 };
 
 /// Backend policy for a native GhostEngine application.
@@ -246,6 +249,7 @@ impl GpuAccelerationCache {
 /// The callback is invoked once per requested frame. It should record the
 /// complete frame, including its background clear when required. GPU readback
 /// is never performed for presentation.
+#[cfg(feature = "gpu-native-window")]
 pub fn run_with_acceleration_control<F>(
     config: HostWindowConfig,
     acceleration: GpuAccelerationConfig,
@@ -266,6 +270,7 @@ where
 /// [`GpuAccelerationCache::from_report`] and store it wherever the
 /// application keeps its settings. GhostEngine itself never touches the
 /// file system.
+#[cfg(feature = "gpu-native-window")]
 pub fn run_with_acceleration_control_cached<F>(
     config: HostWindowConfig,
     acceleration: GpuAccelerationConfig,
@@ -324,6 +329,7 @@ where
     Ok(report)
 }
 
+#[cfg(feature = "gpu-native-window")]
 fn clone_window_config(config: &HostWindowConfig) -> HostWindowConfig {
     HostWindowConfig {
         title: config.title.clone(),
@@ -333,6 +339,7 @@ fn clone_window_config(config: &HostWindowConfig) -> HostWindowConfig {
     }
 }
 
+#[cfg(feature = "gpu-native-window")]
 fn run_cpu<F>(config: HostWindowConfig, draw: &mut F) -> Result<(), NativeWindowError>
 where
     F: FnMut(&mut DisplayList, Vec<crate::HostEvent>, &mut NativeClipboard) -> HostRunControl,
@@ -387,12 +394,22 @@ fn probe_gpu(
     options: GpuRequestOptions,
     cache: Option<&GpuAccelerationCache>,
 ) -> GpuAccelerationReport {
-    let context = match pollster::block_on(GpuContext::request(options)) {
+    let context = match crate::gpu::block_on(GpuContext::request(options)) {
         Ok(context) => context,
         Err(error) => {
             return GpuAccelerationReport::cpu(format!("GPU unavailable: {error}"));
         }
     };
+    decide_with_context(&context, options, cache)
+}
+
+/// Runs the Auto decision on an already created context so callers that go
+/// on to render (such as `Renderer`) reuse the same device.
+pub(crate) fn decide_with_context(
+    context: &GpuContext,
+    options: GpuRequestOptions,
+    cache: Option<&GpuAccelerationCache>,
+) -> GpuAccelerationReport {
     let adapter = context.adapter_info().clone();
 
     if adapter.device_type.eq_ignore_ascii_case("cpu") && !options.force_fallback_adapter {
@@ -417,7 +434,7 @@ fn probe_gpu(
         }
     }
 
-    benchmark_with_context(&context, adapter)
+    benchmark_with_context(context, adapter)
 }
 
 fn benchmark_with_context(context: &GpuContext, adapter: GpuAdapterInfo) -> GpuAccelerationReport {
@@ -955,7 +972,7 @@ mod tests {
     /// parity guard, not the speed decision, which depends on the hardware.
     #[test]
     fn benchmark_scenes_pass_the_parity_guard_on_the_available_adapter() {
-        let context = match pollster::block_on(crate::gpu::GpuContext::request(
+        let context = match crate::gpu::block_on(crate::gpu::GpuContext::request(
             crate::gpu::GpuRequestOptions::default(),
         )) {
             Ok(context) => context,
