@@ -39,6 +39,27 @@ We will implement our own:
 
 The operating system still has to display the final image. In V1, applications call the single `DesktopHost` facade; it delegates window creation, event handling and CPU-framebuffer presentation to Winit and Softbuffer. Those libraries select the native Windows, Linux (X11/Wayland) or macOS implementation for the compilation target. This is presentation plumbing, not a rendering engine: the image itself is produced by GhostEngine.
 
+Choosing CPU or GPU rendering (CPU is the default; `Auto` benchmarks once and falls back to CPU):
+
+```rust
+use ghostengine::prelude::*;
+
+// Off-screen: same DisplayList, any backend.
+let mut renderer = Renderer::new(1280, 720, RendererConfig::new(RenderBackend::Auto))?;
+renderer.render(&list)?;
+let frame = renderer.framebuffer()?; // &Framebuffer, regardless of backend
+println!("{:?}: {}", renderer.active_backend(), renderer.reason());
+
+// Native window (feature `gpu-native-window`): Cpu, Gpu or Auto.
+run_with_acceleration_control(
+    HostWindowConfig::new("App", 1280, 720),
+    GpuAccelerationConfig::new(GpuAccelerationMode::Auto),
+    |list, events, _clipboard| { /* record the frame into `list` */ HostRunControl::Wait },
+)?;
+```
+
+Runnable demos: `renderer_backend_demo`, `acceleration_window_demo` and `planet_showcase` (each takes `cpu`, `gpu` or `auto`). Release status: [docs/GPU_RELEASE_CHECKLIST.md](docs/GPU_RELEASE_CHECKLIST.md).
+
 GPU acceleration is an active, optional 2D development track. `Renderer` selects the CPU or GPU backend (or `Auto`, a multi-workload benchmark with a CPU-vs-GPU parity guard and an application-owned decision cache) for off-screen rendering, and `run_with_acceleration_control` does the same for native windows. Hardware validation so far covers one adapter (NVIDIA GeForce RTX 5080, Vulkan); see the validation record in [the GPU acceleration status](docs/GPU_ACCELERATION.md). The current backend supports off-screen rendering, ordered display-list batches, rectangles, triangles, sampled textures, GPU gradient evaluation, path tessellation and selected native stroke meshes, with CPU-generated fallbacks for unsupported cases. It is not yet a complete or production-validated GPU renderer. The CPU path remains supported; enabling `gpu-wgpu` is optional. See [the GPU acceleration status](docs/GPU_ACCELERATION.md) for implemented coverage, limitations and validation gates.
 
 ### General-purpose GPU compute

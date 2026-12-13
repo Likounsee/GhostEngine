@@ -146,12 +146,14 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     // Resolve Auto before opening the window so the counter can say what is
     // really running, and print why.
+    let mut decision_reason: Option<String> = None;
     let (mode, label) = match requested {
         GpuAccelerationMode::Cpu => (GpuAccelerationMode::Cpu, "CPU".to_owned()),
         GpuAccelerationMode::Gpu => (GpuAccelerationMode::Gpu, "GPU".to_owned()),
         GpuAccelerationMode::Auto => {
             let report = ghostengine::probe_gpu_acceleration(GpuRequestOptions::default());
             println!("auto: {:?} ({})", report.backend, report.reason);
+            decision_reason = Some(report.reason.clone());
             if let Some(adapter) = &report.adapter {
                 println!("adapter: {} ({})", adapter.name, adapter.backend);
             }
@@ -383,6 +385,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     if let Some(adapter) = &report.adapter {
         println!("adapter: {} ({})", adapter.name, adapter.backend);
     }
-    println!("reason: {}", report.reason);
+    println!(
+        "reason: {}",
+        decision_reason.as_deref().unwrap_or(&report.reason)
+    );
     Ok(())
 }
