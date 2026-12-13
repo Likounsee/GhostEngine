@@ -717,6 +717,8 @@ pub struct GpuFrameStats {
     pub texture_quads: u64,
     /// Number of native gradient instances translated for the frame.
     pub gradient_instances: u64,
+    /// Number of analytic round-capped stroke capsules translated as native GPU instances.
+    pub native_capsule_instances: u64,
     /// Number of ordered batches that preserve pixel-center hard edges.
     pub hard_edge_batches: u64,
     /// Number of ordered batches whose fractional coverage was generated on the CPU.
@@ -4098,6 +4100,10 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             triangles: triangles.len() as u64,
             texture_quads: textures.len() as u64,
             gradient_instances: gradients.len() as u64,
+            native_capsule_instances: gradients
+                .iter()
+                .filter(|draw| draw.kind == GpuGradientKind::Capsule)
+                .count() as u64,
             hard_edge_batches,
             cpu_coverage_batches,
             gpu_multisample_batches,
@@ -7933,6 +7939,7 @@ mod tests {
         assert_eq!(stats.triangles, 0);
         assert_eq!(stats.texture_quads, 0);
         assert_eq!(stats.gradient_instances, 0);
+        assert_eq!(stats.native_capsule_instances, 0);
         assert_eq!(stats.draw_calls, 0);
         assert_eq!(stats.vertex_upload_bytes, 0);
         assert_eq!(stats.gradient_lookup_upload_bytes, 0);
@@ -11049,6 +11056,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             .expect("render analytic capsule on the GPU");
         let stats = target.last_display_list_stats();
         assert_eq!(stats.gradient_instances, 1);
+        assert_eq!(stats.native_capsule_instances, 1);
         assert!(stats.gpu_multisample_batches > 0);
         let gpu_pixels = target.read_pixels().expect("read analytic capsule pixels");
 
