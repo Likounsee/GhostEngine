@@ -201,3 +201,5 @@ renderer.switch_backend(RenderBackend::Cpu)?;
 - `framebuffer()` on the GPU backend reads the target back and converts premultiplied RGBA to straight alpha. It is a diagnostic/export path, not a presentation path.
 - `compare_framebuffers(a, b, threshold)` returns differing pixel counts, the largest channel difference and the mean difference, for CPU-vs-GPU checks. `cargo run --release --example renderer_backend_demo` renders one scene on both backends and prints the comparison.
 - Persisting the `Auto` decision stays the application's job: pass `RendererConfig::with_cache(..)` and store `GpuAccelerationCache::from_report(renderer.acceleration_report()?)`.
+
+To try the three modes in a native window with one drawing callback, run `cargo run --release --features gpu-native-window --example acceleration_window_demo -- cpu|gpu|auto`; on close it prints the backend used, the adapter and the reason.
