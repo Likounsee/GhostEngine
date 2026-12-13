@@ -6,8 +6,9 @@
 - Copyright: Copyright 2022 The Noto Project Authors (https://github.com/notofonts/hebrew)
 - License: SIL Open Font License 1.1; see [OFL-NotoSansHebrew.txt](OFL-NotoSansHebrew.txt)
 
-This unmodified font is included only as a test fixture for actual OpenType shaping
-and CPU glyph rasterization. The font is not a runtime dependency.
+This unmodified font is embedded by the GPU Auto-probe as its deterministic
+shaped/bidirectional text workload and is also used by text tests. It is included
+under the SIL Open Font License 1.1; see [OFL-NotoSansHebrew.txt](OFL-NotoSansHebrew.txt).
 
 ## Noto Sans Arabic
 

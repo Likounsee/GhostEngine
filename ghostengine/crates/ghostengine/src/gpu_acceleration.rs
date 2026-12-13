@@ -9,8 +9,8 @@ use std::{sync::Arc, time::Instant};
 
 use crate::{
     gpu::{GpuContext, GpuOffscreenTarget, GpuRequestOptions},
-    Color, DisplayList, FontFace, Framebuffer, GpuAdapterInfo, Gradient, GradientStop, Path,
-    Point, Rect, StrokeStyle, Texture, TextureFilter, Transform2D, Vector,
+    Color, DisplayList, FontFace, Framebuffer, GpuAdapterInfo, Gradient, GradientStop, Path, Point,
+    Rect, StrokeStyle, Texture, TextureFilter, Transform2D, Vector,
 };
 #[cfg(feature = "gpu-native-window")]
 use crate::{

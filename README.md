@@ -163,7 +163,7 @@ The final crate boundaries will be chosen as implementation solidifies. The init
 
 1. **Finish GhostEngine 2D V1:** complete and harden rendering, paths, strokes, gradients, images, text, UI, composition, input, presentation and platform integration.
 2. **Validate 2D V1:** confirm Windows/Linux/macOS host behavior, cross-platform CI, examples, API documentation and reproducible CPU performance baselines.
-3. **Hardware acceleration:** continue the active optional 2D GPU backend, close feature-coverage and correctness gaps, validate on real devices and measure end-to-end performance. Keep CPU rendering as a supported fallback and correctness reference.
+3. **Hardware acceleration:** complete the core 2D GPU backend, close feature-coverage and correctness gaps, validate on real devices and measure end-to-end performance. Keep CPU rendering as a supported fallback and correctness reference.
 4. **3D rendering:** only after the GPU foundation works on real devices; reuse its resource and command architecture.
 5. **Application integration:** Archia Browser, PeaceEmu, Office suite and ArchiaOS as their platform foundations become ready.
 

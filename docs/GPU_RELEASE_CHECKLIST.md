@@ -17,7 +17,7 @@ Scope: letting an application pick CPU, GPU or Auto for 2D rendering (`Renderer`
 
 - [ ] Green GitHub Actions run (`ghostengine.yml`, `gpu.yml`) on the exact release commit for Windows, Linux and macOS. Not checked from this environment; read the run on GitHub.
 - [x] Keep `gpu-wgpu` in Cargo's `default` feature set: GPU acceleration is a core capability for consuming applications. CPU-only builds remain available through `--no-default-features`.
-- [ ] Choose a version number and write release notes (the existing 2D V1.2 notes do not cover GPU).
+- [x] Proposed release version: `0.2.0`; draft GPU release notes are in [GPU_RELEASE_NOTES_0.2.0.md](GPU_RELEASE_NOTES_0.2.0.md). Do not tag until the exact-commit CI, packaging and platform validation gates below are green.
 - [ ] Run `cargo package -p ghostengine --locked` and the external-consumer smoke test with the new modules.
 - [ ] Refresh the dependency license audit if the lockfile changed.
 
@@ -26,7 +26,7 @@ Scope: letting an application pick CPU, GPU or Auto for 2D rendering (`Renderer`
 - Hardware validation covers one adapter. Other GPUs, D3D12, Metal and integrated GPUs are unverified; field reports and logs are the intended way to find problems there.
 - MSAA 2x on D3D12 and Metal stays disabled until validated.
 - Stroke geometry is still generated on the CPU and dominates stroke-heavy frames (about 0.5 ms of CPU for 17 us of GPU in the probe scene).
-- Only rectangular clips are GPU-native; text is not part of the Auto benchmark.
+- Only rectangular clips are GPU-native; the Auto benchmark now includes shaped/bidirectional text with a versioned SIL-OFL font fixture.
 - Nearest-neighbour texture sampling exactly on a texel boundary is implementation-defined and can differ by one texel between drivers.
 
 See [GPU_ACCELERATION.md](GPU_ACCELERATION.md) for the status table and command inventory.
