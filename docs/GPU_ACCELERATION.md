@@ -44,7 +44,7 @@ The WGPU off-screen target exposes `last_display_list_stats()` and `GpuFrameStat
 
 ## Status and validation record
 
-Last updated with the Auto benchmark, `Renderer` and the command inventory above. Percentages are **estimates by the maintainers' assistant from code inspection, not measurements**; they are deliberately conservative, and a feature that has not been validated on physical hardware is not counted as finished.
+Last updated with the Auto benchmark, `Renderer`, command inventory and exact-commit CI record below. Percentages are **estimates by the maintainers' assistant from code inspection, not measurements**; they are deliberately conservative, and a feature that has not been validated on physical hardware is not counted as finished.
 
 | Category | Estimate | Basis |
 |---|---|---|
@@ -61,7 +61,11 @@ Measured on that adapter (maintainer runs; synthetic scenes, 640x360 probe and 1
 - Auto probe, median per scene, CPU replay vs GPU frame (translate + submit + GPU execution): rectangles 30 vs 73 us, path fills 1,613 vs 104 us, strokes 5,282 vs 767 us (translate 608, submit 143, GPU 16), gradients 1,097 vs 52 us, textures 1,494 vs 46 us. Each GPU frame carries a fixed 35-60 us submission cost, which is why very cheap CPU scenes (rectangles) do not benefit.
 - `Renderer` CPU/GPU comparison on a translucent-rectangle scene: 0 differing pixels out of 230,400.
 
-Known open items: non-rectangular clips (only rectangular clips are native); antialiased strokes and path coverage still generate geometry on the CPU (a GPU-side capsule/stroke expansion primitive is the next candidate); MSAA 2x on D3D12 and Metal remains disabled pending validation on those backends. The Auto probe now includes shaped/bidirectional text using the versioned Noto Sans Hebrew SIL-OFL fixture.
+Known open items: non-rectangular clips (only rectangular clips are native); straight round-capped stroke segments still generate a CPU triangle fan before GPU submission (the analytic GPU capsule primitive remains open in issue #10); antialiased stroke and path coverage still use CPU-generated geometry in fallback cases; MSAA 2x on D3D12 and Metal remains disabled pending physical validation on those backends. The Auto probe now includes shaped/bidirectional text using the versioned Noto Sans Hebrew SIL-OFL fixture.
+
+## Exact-commit CI record
+
+Commit `0d917152d6246ccf90b866d1a3c8a73f8f9958af` passed both GitHub Actions workflows: [GhostEngine CI run 49160554638](https://github.com/Likounsee/GhostEngine/actions/runs/49160554638) and [GPU backend validation run 49160554596](https://github.com/Likounsee/GhostEngine/actions/runs/49160554596). The general CI completed successfully on Windows, Linux and macOS, including all-feature tests, packaging and external-consumer smoke tests; Linux also completed Debian 12, Fedora and Arch container builds. The GPU workflow completed successfully on all three hosted OS runners, including GPU-feature tests and native-host validation. The license audit and third-party notice generation passed on Linux; corresponding steps were intentionally skipped on Windows/macOS by workflow conditions. These results validate CI configurations and available hosted adapters only; they do not establish physical D3D12 or Metal behavior. The CPU raster benchmark workflow is manual and was not run.
 
 ## Backend-selectable off-screen renderer
 

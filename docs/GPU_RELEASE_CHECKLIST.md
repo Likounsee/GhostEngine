@@ -2,7 +2,7 @@
 
 Scope: letting an application pick CPU, GPU or Auto for 2D rendering (`Renderer`, `run_with_acceleration_control`). This is separate from the 2D V1.2 checklist in [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md), which excludes GPU work. Items are checked only when evidence exists; unvalidated hardware is not claimed.
 
-## Done (code and local evidence)
+## Done (code and recorded CI / maintainer evidence)
 
 - [x] Modes `Cpu`, `Gpu`, `Auto`; `Auto` is the default for `RendererConfig` and `GpuAccelerationConfig`, with CPU fallback on missing/slow GPU or failed parity checks.
 - [x] Off-screen `Renderer` and native-window `run_with_acceleration_control(_cached)` use the same `DisplayList` code for every backend.
@@ -15,18 +15,19 @@ Scope: letting an application pick CPU, GPU or Auto for 2D rendering (`Renderer`
 
 ## Before tagging a release
 
-- [ ] Green GitHub Actions run (`ghostengine.yml`, `gpu.yml`) on the exact release commit for Windows, Linux and macOS. Not checked from this environment; read the run on GitHub.
+- [x] Green GitHub Actions runs on exact commit `0d917152d6246ccf90b866d1a3c8a73f8f9958af`: `GhostEngine CI` run [49160554638](https://github.com/Likounsee/GhostEngine/actions/runs/49160554638) and `GPU backend validation` run [49160554596](https://github.com/Likounsee/GhostEngine/actions/runs/49160554596). All jobs completed successfully: Rust 1.87, all-feature tests and packaging on Windows/Linux/macOS, Linux distro builds (Debian 12/Fedora/Arch), and GPU-enabled tests/native-host validation on Windows/Linux/macOS hosted runners. This is hosted CI evidence, not physical-device validation.
 - [x] Keep `gpu-wgpu` in Cargo's `default` feature set: GPU acceleration is a core capability for consuming applications. CPU-only builds remain available through `--no-default-features`.
 - [x] Proposed release version: `0.2.0`; draft GPU release notes are in [GPU_RELEASE_NOTES_0.2.0.md](GPU_RELEASE_NOTES_0.2.0.md). Do not tag until the exact-commit CI, packaging and platform validation gates below are green.
-- [ ] Run `cargo package -p ghostengine --locked` and the external-consumer smoke test with the new modules.
-- [ ] Refresh the dependency license audit if the lockfile changed.
+- [x] Run `cargo package -p ghostengine --locked` and the external-consumer smoke test: both passed in the exact-commit CI matrix on Windows, Linux and macOS.
+- [x] Dependency license audit and third-party notice generation passed on the Linux CI job; Cargo.lock did not change in commit `0d91715`, so no audit refresh was needed for that commit.
 
-## Not required to release, tracked as known limits
+## Still open — release and feature limits
 
 - Hardware validation covers one adapter. Other GPUs, D3D12, Metal and integrated GPUs are unverified; field reports and logs are the intended way to find problems there.
 - MSAA 2x on D3D12 and Metal stays disabled until validated.
-- Stroke geometry is still generated on the CPU and dominates stroke-heavy frames (about 0.5 ms of CPU for 17 us of GPU in the probe scene).
-- Only rectangular clips are GPU-native; the Auto benchmark now includes shaped/bidirectional text with a versioned SIL-OFL font fixture.
+- Straight round-capped stroke segments still expand into CPU-generated triangle fans before GPU submission; the analytic GPU capsule primitive in issue [#10](https://github.com/Likounsee/GhostEngine/issues/10) is not implemented. The recorded probe showed about 0.5 ms CPU translation versus about 17 µs GPU execution for the stroke workload.
+- Only rectangular display-list clips are GPU-native; non-rectangular clip-stack/mask support remains open in [#11](https://github.com/Likounsee/GhostEngine/issues/11). The Auto benchmark includes shaped/bidirectional text with a versioned SIL-OFL font fixture.
+- The CPU raster benchmark workflow is manual and was not dispatched in this run; no new CPU benchmark result is claimed.
 - Nearest-neighbour texture sampling exactly on a texel boundary is implementation-defined and can differ by one texel between drivers.
 
 See [GPU_ACCELERATION.md](GPU_ACCELERATION.md) for the status table and command inventory.
