@@ -88,6 +88,14 @@ pub struct GpuAccelerationSceneReport {
     pub cpu_median_ns: u64,
     /// Median GPU frame time (CPU translation + submission + GPU execution).
     pub gpu_median_ns: u64,
+    /// Median CPU time spent translating the display list for the GPU.
+    /// Zero when timestamp queries are unavailable.
+    pub gpu_translation_median_ns: u64,
+    /// Median CPU time spent preparing resources, encoding and submitting.
+    /// Zero when timestamp queries are unavailable.
+    pub gpu_submit_median_ns: u64,
+    /// Median GPU execution time from timestamp queries, when supported.
+    pub gpu_execution_median_ns: Option<u64>,
 }
 
 /// Result of the automatic startup decision.
@@ -475,6 +483,9 @@ fn benchmark_with_context(context: &GpuContext, adapter: GpuAdapterInfo) -> GpuA
 
         let mut cpu_samples = Vec::with_capacity(PROBE_SAMPLE_FRAMES);
         let mut gpu_samples = Vec::with_capacity(PROBE_SAMPLE_FRAMES);
+        let mut translation_samples = Vec::with_capacity(PROBE_SAMPLE_FRAMES);
+        let mut submit_samples = Vec::with_capacity(PROBE_SAMPLE_FRAMES);
+        let mut execution_samples = Vec::with_capacity(PROBE_SAMPLE_FRAMES);
         for _ in 0..PROBE_SAMPLE_FRAMES {
             let cpu_started = Instant::now();
             display_list.replay(&mut framebuffer);
@@ -490,10 +501,15 @@ fn benchmark_with_context(context: &GpuContext, adapter: GpuAdapterInfo) -> GpuA
             let gpu_total_ns = if timestamp_timing {
                 let stats = target.last_display_list_stats();
                 match target.wait_gpu_execution_time_ns() {
-                    Some(execution_ns) => stats
-                        .cpu_translation_time_ns
-                        .saturating_add(stats.cpu_prepare_encode_submit_time_ns)
-                        .saturating_add(execution_ns),
+                    Some(execution_ns) => {
+                        translation_samples.push(stats.cpu_translation_time_ns);
+                        submit_samples.push(stats.cpu_prepare_encode_submit_time_ns);
+                        execution_samples.push(execution_ns);
+                        stats
+                            .cpu_translation_time_ns
+                            .saturating_add(stats.cpu_prepare_encode_submit_time_ns)
+                            .saturating_add(execution_ns)
+                    }
                     None => {
                         if target.read_pixels().is_err() {
                             return fail(
@@ -532,6 +548,9 @@ fn benchmark_with_context(context: &GpuContext, adapter: GpuAdapterInfo) -> GpuA
             name,
             cpu_median_ns: median(cpu_samples).unwrap_or(u64::MAX),
             gpu_median_ns: median(gpu_samples).unwrap_or(u64::MAX),
+            gpu_translation_median_ns: median(translation_samples).unwrap_or(0),
+            gpu_submit_median_ns: median(submit_samples).unwrap_or(0),
+            gpu_execution_median_ns: median(execution_samples),
         });
     }
 

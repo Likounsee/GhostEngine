@@ -45,11 +45,17 @@ fn main() {
         );
         for scene in &report.scenes {
             println!(
-                "{:<12} {:>12.1} {:>12.1} {:>8.2}",
+                "{:<12} {:>10.1} {:>10.1} {:>8.2} | {:>10.1} {:>10.1} {:>10}",
                 scene.name,
                 scene.cpu_median_ns as f64 / 1000.0,
                 scene.gpu_median_ns as f64 / 1000.0,
-                scene.gpu_median_ns as f64 / scene.cpu_median_ns.max(1) as f64
+                scene.gpu_median_ns as f64 / scene.cpu_median_ns.max(1) as f64,
+                scene.gpu_translation_median_ns as f64 / 1000.0,
+                scene.gpu_submit_median_ns as f64 / 1000.0,
+                scene.gpu_execution_median_ns.map_or_else(
+                    || "n/a".to_owned(),
+                    |ns| format!("{:.1}", ns as f64 / 1000.0)
+                ),
             );
         }
     }
