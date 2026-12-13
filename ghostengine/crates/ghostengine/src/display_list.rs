@@ -2835,8 +2835,7 @@ impl DisplayList {
                     // coverage path for every stroke in single-sample mode.
                     let native_capsule = gpu_multisampling
                         && gpu_append_native_capsule_draw(
-                            geometry, *style, *color, *antialias, effective_clip, width, height,
-                            gradients,
+                            geometry, *style, *color, effective_clip, width, height, gradients,
                         )?;
                     let native_multisample = native_capsule
                         || (gpu_multisampling
@@ -3421,7 +3420,6 @@ fn gpu_append_native_capsule_draw(
     geometry: &FlattenedPath,
     style: StrokeStyle,
     color: Color,
-    antialias: bool,
     clip: Rect,
     width: u32,
     height: u32,
@@ -3430,8 +3428,7 @@ fn gpu_append_native_capsule_draw(
     // Start with the common straight round-capped stroke. Complex polylines
     // retain the established triangle/CPU-coverage paths until their joins
     // can be represented exactly by the analytic primitive.
-    if antialias
-        || style.cap != StrokeCap::Round
+    if style.cap != StrokeCap::Round
         || !style.width.is_finite()
         || style.width <= 0.0
         || color.a == 0
@@ -9488,7 +9485,6 @@ mod tests {
             &geometry,
             StrokeStyle::new(4.0).with_cap(super::StrokeCap::Round),
             color,
-            false,
             Rect::new(0, 0, 20, 16),
             20,
             16,
@@ -9511,6 +9507,59 @@ mod tests {
 
     #[cfg(feature = "gpu-wgpu")]
     #[test]
+    fn gpu_analytic_capsule_supports_diagonal_and_vertical_strokes() {
+        let cases = [
+            (crate::Vector::new(14.0, 12.0), crate::Vector::new(2.0, 4.0), [0.0, 2.0, 16.0, 12.0]),
+            (crate::Vector::new(8.0, 2.0), crate::Vector::new(8.0, 12.0), [6.0, 0.0, 4.0, 14.0]),
+        ];
+        for (start, end, expected_bounds) in cases {
+            let mut path = Path::new();
+            path.move_to(start).line_to(end);
+            let geometry = path.flatten(0.25).unwrap();
+            let mut capsules = Vec::new();
+            let handled = super::gpu_append_native_capsule_draw(
+                &geometry,
+                StrokeStyle::new(4.0).with_cap(super::StrokeCap::Round),
+                Color::rgba(30, 80, 160, 192),
+                Rect::new(0, 0, 24, 20),
+                24,
+                20,
+                &mut capsules,
+            ).unwrap();
+
+            assert!(handled);
+            assert_eq!(capsules.len(), 1);
+            assert_eq!(capsules[0].kind, crate::gpu::GpuGradientKind::Capsule);
+            for (actual, expected) in capsules[0].local_rect.into_iter().zip(expected_bounds) {
+                assert!((actual - expected).abs() < 1.0e-4);
+            }
+        }
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
+    fn gpu_analytic_capsule_fast_path_respects_clip_bounds() {
+        let mut path = Path::new();
+        path.move_to(crate::Vector::new(4.0, 8.0)).line_to(crate::Vector::new(16.0, 8.0));
+        let geometry = path.flatten(0.25).unwrap();
+        let mut capsules = Vec::new();
+        let handled = super::gpu_append_native_capsule_draw(
+            &geometry,
+            StrokeStyle::new(4.0).with_cap(super::StrokeCap::Round),
+            Color::WHITE,
+            Rect::new(8, 6, 5, 5),
+            24,
+            20,
+            &mut capsules,
+        ).unwrap();
+
+        assert!(handled);
+        assert_eq!(capsules.len(), 1);
+        assert_eq!(capsules[0].destination, crate::gpu::GpuRect::new(8.0, 6.0, 5.0, 4.0));
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
     fn gpu_analytic_capsule_fast_path_falls_back_for_bent_paths() {
         let mut path = Path::new();
         path.move_to(crate::Vector::new(2.0, 2.0))
@@ -9522,7 +9571,6 @@ mod tests {
             &geometry,
             StrokeStyle::new(3.0).with_cap(super::StrokeCap::Round),
             Color::WHITE,
-            false,
             Rect::new(0, 0, 16, 16),
             16,
             16,
