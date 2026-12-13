@@ -157,9 +157,47 @@ pub struct GpuAccelerationCache {
     pub selected: GpuAccelerationBackend,
     pub cpu_median_ns: u64,
     pub gpu_median_ns: u64,
+    /// Seconds since the Unix epoch when the benchmark ran; zero when unknown
+    /// (entries written before this field existed).
+    pub measured_at_unix_secs: u64,
+    /// Optional re-probe policy owned by the application and not serialized.
+    /// When set, an entry older than this (or of unknown age) is ignored and
+    /// the benchmark runs again.
+    pub max_age: Option<std::time::Duration>,
 }
 
 impl GpuAccelerationCache {
+    /// Returns the entry with a re-probe policy: after `max_age` the stored
+    /// decision is no longer honored, so driver updates that keep the same
+    /// version strings or thermal/power changes eventually get re-measured.
+    #[must_use]
+    pub fn with_max_age(mut self, max_age: std::time::Duration) -> Self {
+        self.max_age = Some(max_age);
+        self
+    }
+
+    /// True when no `max_age` is set, or the entry is younger than it.
+    #[must_use]
+    pub fn is_fresh(&self) -> bool {
+        self.is_fresh_at(Self::now_unix_secs())
+    }
+
+    fn is_fresh_at(&self, now: u64) -> bool {
+        match self.max_age {
+            None => true,
+            Some(max_age) => {
+                self.measured_at_unix_secs != 0
+                    && now.saturating_sub(self.measured_at_unix_secs) <= max_age.as_secs()
+            }
+        }
+    }
+
+    fn now_unix_secs() -> u64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |elapsed| elapsed.as_secs())
+    }
+
     /// Builds a cache entry from a report that ran the benchmark on a real
     /// adapter. Returns `None` for reports without a measured decision.
     #[must_use]
@@ -179,6 +217,8 @@ impl GpuAccelerationCache {
             selected: report.backend,
             cpu_median_ns: report.cpu_median_ns?,
             gpu_median_ns: report.gpu_median_ns?,
+            measured_at_unix_secs: Self::now_unix_secs(),
+            max_age: None,
         })
     }
 
@@ -187,6 +227,7 @@ impl GpuAccelerationCache {
     #[must_use]
     pub fn matches(&self, adapter: &GpuAdapterInfo) -> bool {
         self.probe_version == ACCELERATION_PROBE_VERSION
+            && self.is_fresh()
             && self.adapter_name == adapter.name
             && self.vendor == adapter.vendor
             && self.device == adapter.device
@@ -200,7 +241,7 @@ impl GpuAccelerationCache {
     pub fn serialize(&self) -> String {
         let clean = |value: &str| value.replace(['\n', '\r'], " ");
         format!(
-            "probe_version={}\nadapter_name={}\nvendor={}\ndevice={}\ndriver={}\ndriver_info={}\nbackend={}\nselected={}\ncpu_ns={}\ngpu_ns={}\n",
+            "probe_version={}\nadapter_name={}\nvendor={}\ndevice={}\ndriver={}\ndriver_info={}\nbackend={}\nselected={}\ncpu_ns={}\ngpu_ns={}\nmeasured_at={}\n",
             self.probe_version,
             clean(&self.adapter_name),
             self.vendor,
@@ -214,6 +255,7 @@ impl GpuAccelerationCache {
             },
             self.cpu_median_ns,
             self.gpu_median_ns,
+            self.measured_at_unix_secs,
         )
     }
 
@@ -242,6 +284,8 @@ impl GpuAccelerationCache {
             },
             cpu_median_ns: get("cpu_ns")?.parse().ok()?,
             gpu_median_ns: get("gpu_ns")?.parse().ok()?,
+            measured_at_unix_secs: get("measured_at").and_then(|v| v.parse().ok()).unwrap_or(0),
+            max_age: None,
         })
     }
 }
@@ -304,11 +348,15 @@ where
         }
         GpuAccelerationBackend::Gpu => {
             let mut first_frame_started = false;
+            let mut used_adapter: Option<GpuAdapterInfo> = None;
             let gpu_result = NativeWindowSurface::run_gpu_with_config_control(
                 clone_window_config(&config),
                 acceleration.gpu,
                 |target, events, clipboard| {
                     first_frame_started = true;
+                    if used_adapter.is_none() {
+                        used_adapter = Some(target.adapter_info().clone());
+                    }
                     let mut display_list = DisplayList::new();
                     let control = draw(&mut display_list, events, clipboard);
                     if !matches!(&control, HostRunControl::Exit) {
@@ -318,6 +366,9 @@ where
                 },
             );
 
+            if report.adapter.is_none() {
+                report.adapter = used_adapter;
+            }
             if let Err(error) = gpu_result {
                 // A failed GPU startup can safely fall back before the
                 // application callback has run. After the first callback,
@@ -913,7 +964,40 @@ mod tests {
             selected: GpuAccelerationBackend::Gpu,
             cpu_median_ns: 5_000,
             gpu_median_ns: 1_000,
+            measured_at_unix_secs: super::GpuAccelerationCache::now_unix_secs(),
+            max_age: None,
         }
+    }
+
+    #[test]
+    fn cache_max_age_expires_old_and_unknown_age_entries() {
+        let day = std::time::Duration::from_secs(86_400);
+        let adapter = sample_adapter();
+        let fresh = sample_cache().with_max_age(day * 30);
+        assert!(fresh.matches(&adapter));
+
+        let mut old = sample_cache().with_max_age(day * 30);
+        old.measured_at_unix_secs -= 31 * 86_400;
+        assert!(!old.matches(&adapter));
+
+        let mut unknown = sample_cache().with_max_age(day * 30);
+        unknown.measured_at_unix_secs = 0;
+        assert!(!unknown.matches(&adapter));
+
+        // Without a policy, age is irrelevant.
+        let mut no_policy = sample_cache();
+        no_policy.measured_at_unix_secs = 0;
+        assert!(no_policy.matches(&adapter));
+
+        // Entries written before the timestamp existed still parse.
+        let legacy = sample_cache().serialize().replace(
+            &format!("measured_at={}\n", sample_cache().measured_at_unix_secs),
+            "",
+        );
+        assert_eq!(
+            super::GpuAccelerationCache::parse(&legacy).map(|c| c.measured_at_unix_secs),
+            Some(0)
+        );
     }
 
     #[test]

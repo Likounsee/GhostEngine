@@ -1639,6 +1639,11 @@ pub struct GpuOffscreenTarget<'a> {
 }
 
 impl<'a> GpuOffscreenTarget<'a> {
+    /// Identity of the adapter this target renders on.
+    pub fn adapter_info(&self) -> &GpuAdapterInfo {
+        self.context.adapter_info()
+    }
+
     /// Rebuilds this target and its resident texture cache on a replacement
     /// context.
     ///
