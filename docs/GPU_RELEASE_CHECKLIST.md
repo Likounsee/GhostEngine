@@ -4,7 +4,7 @@ Scope: letting an application pick CPU, GPU or Auto for 2D rendering (`Renderer`
 
 ## Done (code and local evidence)
 
-- [x] Modes `Cpu` (default), `Gpu`, `Auto`; CPU is always the fallback for `Auto`.
+- [x] Modes `Cpu`, `Gpu`, `Auto`; `Auto` is the default for `RendererConfig` and `GpuAccelerationConfig`, with CPU fallback on missing/slow GPU or failed parity checks.
 - [x] Off-screen `Renderer` and native-window `run_with_acceleration_control(_cached)` use the same `DisplayList` code for every backend.
 - [x] `Auto` benchmark: five scenes, parity guard, software adapters rejected, application-owned cache keyed on adapter/driver/backend/probe version, optional `max_age` re-probe policy.
 - [x] Forced `Gpu` mode reports the adapter in use.
@@ -16,7 +16,7 @@ Scope: letting an application pick CPU, GPU or Auto for 2D rendering (`Renderer`
 ## Before tagging a release
 
 - [ ] Green GitHub Actions run (`ghostengine.yml`, `gpu.yml`) on the exact release commit for Windows, Linux and macOS. Not checked from this environment; read the run on GitHub.
-- [ ] Decide whether `gpu-wgpu` stays in `default` features (22 dependencies without it, 91 with it). Maintainer decision.
+- [x] Keep `gpu-wgpu` in Cargo's `default` feature set: GPU acceleration is a core capability for consuming applications. CPU-only builds remain available through `--no-default-features`.
 - [ ] Choose a version number and write release notes (the existing 2D V1.2 notes do not cover GPU).
 - [ ] Run `cargo package -p ghostengine --locked` and the external-consumer smoke test with the new modules.
 - [ ] Refresh the dependency license audit if the lockfile changed.

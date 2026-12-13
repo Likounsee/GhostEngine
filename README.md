@@ -23,9 +23,9 @@ Build a graphics engine that is:
 - **Reusable:** one engine for PeaceEmu, Archia Browser, the Office suite, ArchiaOS in the future, and third-party applications.
 - **Testable:** deterministic software rendering and automated image-based tests without requiring a GPU.
 
-## GhostEngine-owned rendering and optional GPU backend
+## GhostEngine-owned rendering and GPU acceleration
 
-GhostEngine owns its rendering algorithms and command/resource model. Its optional hardware backend currently uses **WGPU** as the platform/driver interface; WGPU is not a replacement rendering engine. The CPU renderer remains available without the GPU feature and is the deterministic reference/fallback.
+GhostEngine owns its rendering algorithms and command/resource model. The **WGPU** hardware backend is included in the default Cargo feature set and serves only as the platform/driver interface; WGPU is not a replacement rendering engine. The CPU renderer remains available as the deterministic reference and automatic fallback, and CPU-only consumers can disable default features with `--no-default-features`.
 
 We will implement our own:
 
@@ -39,7 +39,7 @@ We will implement our own:
 
 The operating system still has to display the final image. In V1, applications call the single `DesktopHost` facade; it delegates window creation, event handling and CPU-framebuffer presentation to Winit and Softbuffer. Those libraries select the native Windows, Linux (X11/Wayland) or macOS implementation for the compilation target. This is presentation plumbing, not a rendering engine: the image itself is produced by GhostEngine.
 
-Choosing CPU or GPU rendering (CPU is the default; `Auto` benchmarks once and falls back to CPU):
+Choosing CPU or GPU rendering (`Auto` is the default for renderer configurations; it benchmarks once and falls back to CPU):
 
 ```rust
 use ghostengine::prelude::*;
@@ -60,11 +60,11 @@ run_with_acceleration_control(
 
 Runnable demos: `renderer_backend_demo`, `acceleration_window_demo` and `planet_showcase` (each takes `cpu`, `gpu` or `auto`). Release status: [docs/GPU_RELEASE_CHECKLIST.md](docs/GPU_RELEASE_CHECKLIST.md).
 
-GPU acceleration is an active, optional 2D development track. `Renderer` selects the CPU or GPU backend (or `Auto`, a multi-workload benchmark with a CPU-vs-GPU parity guard and an application-owned decision cache) for off-screen rendering, and `run_with_acceleration_control` does the same for native windows. Hardware validation so far covers one adapter (NVIDIA GeForce RTX 5080, Vulkan); see the validation record in [the GPU acceleration status](docs/GPU_ACCELERATION.md). The current backend supports off-screen rendering, ordered display-list batches, rectangles, triangles, sampled textures, GPU gradient evaluation, path tessellation and selected native stroke meshes, with CPU-generated fallbacks for unsupported cases. It is not yet a complete or production-validated GPU renderer. The CPU path remains supported; enabling `gpu-wgpu` is optional. See [the GPU acceleration status](docs/GPU_ACCELERATION.md) for implemented coverage, limitations and validation gates.
+GPU acceleration is a core 2D capability and the `gpu-wgpu` feature is enabled by default. `RendererConfig::default()` and `GpuAccelerationConfig::default()` select `Auto`: a multi-workload benchmark with a CPU-vs-GPU parity guard and an application-owned decision cache. `Renderer` applies this to off-screen rendering, and `run_with_acceleration_control` does the same for GPU-native windows. The traditional `DesktopHost` CPU-framebuffer API remains available for compatibility; applications wanting GPU-native presentation enable `gpu-native-window`. Hardware validation so far covers one adapter (NVIDIA GeForce RTX 5080, Vulkan); see the validation record in [the GPU acceleration status](docs/GPU_ACCELERATION.md). The current backend supports off-screen rendering, ordered display-list batches, rectangles, triangles, sampled textures, GPU gradient evaluation, path tessellation and selected native stroke meshes, with CPU-generated fallbacks for unsupported cases. It is not yet a complete or production-validated GPU renderer. CPU rendering remains supported as an explicit backend and automatic fallback; minimal CPU-only builds can use `--no-default-features`. See [the GPU acceleration status](docs/GPU_ACCELERATION.md) for implemented coverage, limitations and validation gates.
 
 ### General-purpose GPU compute
 
-The optional `gpu-wgpu` feature also exposes reusable WGSL compute pipelines. The API supports single- and multi-buffer storage bindings, caller-defined uniform parameter blocks, in-place `u32` buffer updates, one-dimensional dispatch sizing, GPU-generated indirect dispatch, validated GPU-to-GPU buffer copies, a bounded reusable bind-group cache, reusable readback staging and caller-owned CPU output buffers. See the [single-buffer demo](ghostengine/crates/ghostengine/examples/gpu_compute_demo.rs), [multi-buffer demo](ghostengine/crates/ghostengine/examples/gpu_compute_multi_demo.rs), [indirect-dispatch demo](ghostengine/crates/ghostengine/examples/gpu_compute_indirect_demo.rs) and [CPU/GPU parity benchmark](ghostengine/crates/ghostengine/examples/gpu_compute_bench.rs). Readback examples are synchronous diagnostics, not frame-loop APIs. The compute path is under active development and uses WGPU's shared backend abstraction; runtime compatibility still needs validation across supported operating systems and representative integrated/discrete devices.
+The `gpu-wgpu` feature also exposes reusable WGSL compute pipelines (it is included by default and can be omitted in CPU-only builds). The API supports single- and multi-buffer storage bindings, caller-defined uniform parameter blocks, in-place `u32` buffer updates, one-dimensional dispatch sizing, GPU-generated indirect dispatch, validated GPU-to-GPU buffer copies, a bounded reusable bind-group cache, reusable readback staging and caller-owned CPU output buffers. See the [single-buffer demo](ghostengine/crates/ghostengine/examples/gpu_compute_demo.rs), [multi-buffer demo](ghostengine/crates/ghostengine/examples/gpu_compute_multi_demo.rs), [indirect-dispatch demo](ghostengine/crates/ghostengine/examples/gpu_compute_indirect_demo.rs) and [CPU/GPU parity benchmark](ghostengine/crates/ghostengine/examples/gpu_compute_bench.rs). Readback examples are synchronous diagnostics, not frame-loop APIs. The compute path is under active development and uses WGPU's shared backend abstraction; runtime compatibility still needs validation across supported operating systems and representative integrated/discrete devices.
 
 
 ## Performance and efficiency

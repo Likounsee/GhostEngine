@@ -21,13 +21,14 @@ use crate::{
 /// Backend policy for a native GhostEngine application.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum GpuAccelerationMode {
-    /// Keep the software renderer active. This is the safe default.
+    /// Benchmark a representative 2D workload and select GPU only when it wins.
+    /// CPU remains the automatic fallback when the GPU is unavailable or slower.
     #[default]
+    Auto,
+    /// Keep the software renderer active without initializing WGPU.
     Cpu,
     /// Require the GPU renderer. Initialization or rendering errors are returned.
     Gpu,
-    /// Benchmark a representative 2D workload and select GPU only when it wins.
-    Auto,
 }
 
 /// Configuration for the application-facing CPU/GPU renderer selector.
@@ -42,7 +43,7 @@ pub struct GpuAccelerationConfig {
 impl Default for GpuAccelerationConfig {
     fn default() -> Self {
         Self {
-            mode: GpuAccelerationMode::Cpu,
+            mode: GpuAccelerationMode::Auto,
             gpu: GpuRequestOptions::default(),
         }
     }
@@ -293,8 +294,9 @@ impl GpuAccelerationCache {
 /// Runs a native window with one DisplayList-based drawing callback.
 ///
 /// Applications build the same DisplayList regardless of the selected
-/// backend. CPU is the default; Gpu forces hardware rendering; Auto runs a
-/// bounded startup benchmark and selects GPU only with at least a 10% margin.
+/// backend. Auto is the default; Cpu forces software rendering; Gpu requires
+/// hardware rendering. Auto runs a bounded startup benchmark and selects GPU
+/// only with at least a 10% margin, falling back to CPU otherwise.
 /// If Auto selects GPU but a surface-compatible adapter cannot be initialized
 /// before the first frame, the window is reopened through the CPU host.
 ///
@@ -902,10 +904,10 @@ mod tests {
     };
 
     #[test]
-    fn cpu_is_the_default_acceleration_mode() {
+    fn auto_is_the_default_acceleration_mode() {
         assert_eq!(
             GpuAccelerationConfig::default().mode,
-            GpuAccelerationMode::Cpu
+            GpuAccelerationMode::Auto
         );
     }
 

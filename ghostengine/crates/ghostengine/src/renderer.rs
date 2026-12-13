@@ -23,14 +23,15 @@ use crate::{
 /// Backend policy requested for a [`Renderer`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum RenderBackend {
-    /// Software renderer. Never initializes the GPU. This is the default.
+    /// Benchmark CPU and GPU at startup, selecting GPU only when it is
+    /// measurably faster and passes the pixel-parity guard. Falls back to CPU.
     #[default]
+    Auto,
+    /// Software renderer. Never initializes the GPU.
     Cpu,
     /// Hardware renderer. Initialization failures are errors unless
     /// [`RendererConfig::cpu_fallback`] is enabled.
     Gpu,
-    /// Run the multi-workload benchmark and pick the faster backend.
-    Auto,
 }
 
 /// The backend a [`Renderer`] is actually using right now.
@@ -93,7 +94,7 @@ impl RendererConfig {
 
 impl Default for RendererConfig {
     fn default() -> Self {
-        Self::new(RenderBackend::Cpu)
+        Self::new(RenderBackend::Auto)
     }
 }
 
@@ -526,6 +527,13 @@ mod tests {
     }
 
     #[test]
+    fn default_configuration_uses_auto_with_cpu_fallback() {
+        let config = RendererConfig::default();
+        assert_eq!(config.backend, RenderBackend::Auto);
+        assert!(config.cpu_fallback);
+    }
+
+    #[test]
     fn cpu_renderer_matches_direct_replay_and_never_touches_the_gpu() {
         let list = scene();
         let mut renderer = Renderer::new(32, 32, RendererConfig::new(RenderBackend::Cpu)).unwrap();
@@ -540,14 +548,14 @@ mod tests {
     #[test]
     fn rejects_zero_sized_targets() {
         assert!(matches!(
-            Renderer::new(0, 8, RendererConfig::default()),
+            Renderer::new(0, 8, RendererConfig::new(RenderBackend::Cpu)),
             Err(RendererError::Framebuffer(_))
         ));
     }
 
     #[test]
     fn resize_changes_the_target_and_keeps_rendering() {
-        let mut renderer = Renderer::new(16, 16, RendererConfig::default()).unwrap();
+        let mut renderer = Renderer::new(16, 16, RendererConfig::new(RenderBackend::Cpu)).unwrap();
         renderer.resize(40, 24).unwrap();
         assert_eq!((renderer.width(), renderer.height()), (40, 24));
         renderer.render(&scene()).unwrap();
@@ -633,7 +641,7 @@ mod tests {
             };
             assert_eq!(gpu.active_backend(), ActiveBackend::Gpu);
             assert!(gpu.adapter().is_some());
-            let mut cpu = Renderer::new(32, 32, RendererConfig::default()).unwrap();
+            let mut cpu = Renderer::new(32, 32, RendererConfig::new(RenderBackend::Cpu)).unwrap();
 
             let list = scene();
             cpu.render(&list).unwrap();

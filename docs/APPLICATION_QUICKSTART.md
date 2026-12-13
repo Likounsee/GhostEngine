@@ -16,11 +16,15 @@ ghostengine = { version = "0.1", features = ["native-window"] }
 For a local checkout, replace the version with a path dependency pointing to
 `ghostengine/crates/ghostengine`.
 
-The default build contains the CPU renderer, text/UI primitives, SIMD and
-parallel-rendering support. `native-window` adds the cross-platform desktop
-window, event and CPU-framebuffer presentation adapter. Use
+The default build includes the CPU renderer, the WGPU-backed 2D acceleration
+backend, text/UI primitives, SIMD and parallel-rendering support. Renderer
+configuration defaults to `Auto`: it selects GPU only when the startup probe
+shows a real gain and the pixel-parity checks pass, otherwise it falls back to
+CPU. `native-window` adds the cross-platform desktop window and CPU-framebuffer
+presentation adapter; applications that want GPU-native window presentation
+should enable `gpu-native-window` and use the accelerated host below. Use
 `image-decoding` only when the application wants GhostEngine's optional image
-decoders; applications can also decode images themselves and create textures.
+decoders.
 
 ## Minimal native application
 
@@ -156,7 +160,7 @@ use ghostengine::prelude::{
 
 let report = run_with_acceleration_control(
     HostWindowConfig::new("My application", 1280, 720),
-    GpuAccelerationConfig::new(GpuAccelerationMode::Auto),
+    GpuAccelerationConfig::default(),
     |frame, events, _clipboard| {
         if events.iter().any(|event| matches!(event, HostEvent::CloseRequested)) {
             return HostRunControl::Exit;
@@ -169,9 +173,7 @@ let report = run_with_acceleration_control(
 println!("Selected {:?}: {}", report.backend, report.reason);
 ```
 
-- `Cpu` is the default and does not initialize WGPU.
-- `Gpu` forces the GPU path and returns initialization/rendering errors.
-- `Auto` runs a bounded 640×360 benchmark over five workloads (rectangles, antialiased path fills, antialiased strokes, linear/radial gradients, rotated bilinear textures; 2 warmups, 7 samples each; text is not included because the engine ships no font). It selects GPU only when the summed GPU frame cost (CPU translation + submission + GPU execution) is at least 10% below CPU replay, no single scene is both more than 2× and more than 1 ms slower on GPU, and a CPU-vs-GPU pixel-parity check on every scene passes. Software adapters are rejected unless a fallback adapter was explicitly requested. The report lists per-scene timings and the reason for the choice.
+- `Auto` is the default configuration: it runs a bounded 640×360 benchmark over five workloads (rectangles, antialiased path fills, antialiased strokes, linear/radial gradients, rotated bilinear textures; 2 warmups, 7 samples each; text is not included because the engine ships no font). It selects GPU only when the summed GPU frame cost (CPU translation + submission + GPU execution) is at least 10% below CPU replay, no single scene is both more than 2× and more than 1 ms slower on GPU, and a CPU-vs-GPU pixel-parity check on every scene passes. Software adapters are rejected unless a fallback adapter was explicitly requested. The report lists per-scene timings and the reason for the choice.
 - Persisting the decision is the application's job: build a `GpuAccelerationCache::from_report(&report)`, store `cache.serialize()` in your own settings, and pass `GpuAccelerationCache::parse(..)` to `run_with_acceleration_control_cached`. The entry is reused only while adapter name, vendor/device IDs, driver, backend and `ACCELERATION_PROBE_VERSION` are unchanged. GhostEngine never reads or writes files for this. `cargo run --release --features gpu-native-window --example gpu_acceleration_probe` prints a report and demonstrates the cache.
 - If Auto's surface-compatible GPU startup fails before the first application frame, GhostEngine reopens the CPU host. After the callback has run, it does not replay the callback on CPU because doing so could duplicate application side effects.
 
@@ -184,7 +186,7 @@ The startup benchmark is a generic heuristic, not a guarantee for every applicat
 ```rust
 use ghostengine::prelude::*;
 
-let mut renderer = Renderer::new(640, 360, RendererConfig::new(RenderBackend::Auto))?;
+let mut renderer = Renderer::new(640, 360, RendererConfig::default())?;
 println!("{:?}: {}", renderer.active_backend(), renderer.reason());
 
 let mut list = DisplayList::new();
@@ -196,7 +198,7 @@ let image: &Framebuffer = renderer.framebuffer()?; // GPU: synchronous readback
 renderer.switch_backend(RenderBackend::Cpu)?;
 ```
 
-- `RenderBackend::Cpu` never initializes the GPU. `Gpu` returns an error if no adapter or target is available, unless `RendererConfig::with_cpu_fallback(true)`. `Auto` runs the multi-workload benchmark and falls back to the CPU by default.
+- `RendererConfig::default()` selects `Auto`. `RenderBackend::Cpu` never initializes the GPU; `Gpu` requires a working adapter and target unless `RendererConfig::with_cpu_fallback(true)` is set. `Auto` runs the multi-workload benchmark and falls back to CPU whenever the GPU is unavailable, slower, or fails the parity guard.
 - With fallback enabled, a GPU failure during `render` (including device loss) re-renders the same list on the CPU and stays there; `reason()` says why.
 - `framebuffer()` on the GPU backend reads the target back and converts premultiplied RGBA to straight alpha. It is a diagnostic/export path, not a presentation path.
 - `compare_framebuffers(a, b, threshold)` returns differing pixel counts, the largest channel difference and the mean difference, for CPU-vs-GPU checks. `cargo run --release --example renderer_backend_demo` renders one scene on both backends and prints the comparison.
