@@ -10959,6 +10959,87 @@ mod tests {
         );
     }
 
+    /// Manual profiling harness: translation cost of 250 antialiased cubic
+    /// strokes (the Auto probe's stroke scene). Run with
+    /// `cargo test --release -p ghostengine --lib profile_gpu_stroke_translation -- --ignored --nocapture`.
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
+    #[ignore = "manual profiling harness"]
+    fn profile_gpu_stroke_translation() {
+        let mut state = 0x85EB_CA6Bu32;
+        let mut unit = move || {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            ((state >> 8) & 0xFFFF) as f32 / 65_535.0
+        };
+        let mut list = DisplayList::new();
+        list.clear_color(Color::rgb(18, 22, 30));
+        for _ in 0..250 {
+            let x = 10.0 + unit() * 560.0;
+            let y = 10.0 + unit() * 300.0;
+            let mut path = Path::new();
+            path.move_to(crate::Vector::new(x, y));
+            path.cubic_to(
+                crate::Vector::new(x + 20.0, y - 20.0 * unit()),
+                crate::Vector::new(x + 40.0, y + 30.0 * unit()),
+                crate::Vector::new(x + 60.0, y + 10.0),
+            );
+            let color = Color::rgb(
+                (90.0 + unit() * 150.0) as u8,
+                (90.0 + unit() * 150.0) as u8,
+                220,
+            );
+            list.stroke_path_aa(
+                path,
+                Transform2D::IDENTITY,
+                StrokeStyle::new(2.5),
+                color,
+                0.25,
+            )
+            .unwrap();
+        }
+        let mut rectangles = Vec::new();
+        let mut triangles = Vec::new();
+        let mut textures = Vec::new();
+        let mut gradients = Vec::new();
+        let mut batches = Vec::new();
+        let mut tessellation_scratch = crate::gpu_tessellation::TessellationScratch::default();
+        let mut antialias_scratch = super::GpuAntialiasScratch::default();
+        let mut text_scratch = super::TextureDrawScratch::default();
+        let mut stroke_scratch = super::StrokeScratch::default();
+        let iterations: u32 = std::env::var("PROFILE_ITERATIONS")
+            .ok()
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(300);
+        let started = std::time::Instant::now();
+        for _ in 0..iterations {
+            list.gpu_mixed_batches_into(
+                640,
+                360,
+                true,
+                &mut rectangles,
+                &mut triangles,
+                &mut textures,
+                &mut gradients,
+                &mut batches,
+                &mut tessellation_scratch,
+                &mut antialias_scratch,
+                &mut None,
+                &mut None,
+                &mut None,
+                &mut text_scratch,
+                &mut stroke_scratch,
+            )
+            .unwrap();
+        }
+        let per_frame = started.elapsed() / iterations;
+        println!(
+            "translate: {per_frame:?}/frame | rects {} triangles {} batches {}",
+            rectangles.len(),
+            triangles.len(),
+            batches.len()
+        );
+    }
+
     #[cfg(feature = "gpu-wgpu")]
     #[test]
     fn gpu_mixed_translation_supports_stroke_rect_with_clipping() {
