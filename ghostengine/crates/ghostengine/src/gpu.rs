@@ -10816,6 +10816,10 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         ])
         .expect("create translucent test gradient");
 
+        // Texture rectangles use even sizes on purpose: with an odd size, a
+        // pixel centre lands exactly on the boundary between two texels of the
+        // 2x2 texture, and nearest-neighbour tie-breaking there is
+        // implementation-defined (llvmpipe and NVIDIA pick different texels).
         let mut list = crate::DisplayList::new();
         list.clear_color(crate::Color::rgb(13, 19, 27));
         // Hard-edge gradient and texture runs before native MSAA.
@@ -10827,7 +10831,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         );
         list.draw_shared_texture(
             Arc::new(texture.clone()),
-            crate::Rect::new(3, 5, 23, 24),
+            crate::Rect::new(3, 5, 24, 24),
             crate::TextureFilter::Nearest,
         );
 
@@ -10849,7 +10853,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         // accumulated image, not be reordered before or absorbed into MSAA.
         list.draw_shared_texture(
             Arc::new(texture),
-            crate::Rect::new(24, 17, 21, 19),
+            crate::Rect::new(24, 17, 22, 20),
             crate::TextureFilter::Nearest,
         );
         list.fill_linear_gradient(
