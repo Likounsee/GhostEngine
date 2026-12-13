@@ -9509,8 +9509,16 @@ mod tests {
     #[test]
     fn gpu_analytic_capsule_supports_diagonal_and_vertical_strokes() {
         let cases = [
-            (crate::Vector::new(14.0, 12.0), crate::Vector::new(2.0, 4.0), [0.0, 2.0, 16.0, 12.0]),
-            (crate::Vector::new(8.0, 2.0), crate::Vector::new(8.0, 12.0), [6.0, 0.0, 4.0, 14.0]),
+            (
+                crate::Vector::new(14.0, 12.0),
+                crate::Vector::new(2.0, 4.0),
+                [0.0, 2.0, 16.0, 12.0],
+            ),
+            (
+                crate::Vector::new(8.0, 2.0),
+                crate::Vector::new(8.0, 12.0),
+                [6.0, 0.0, 4.0, 14.0],
+            ),
         ];
         for (start, end, expected_bounds) in cases {
             let mut path = Path::new();
@@ -9525,7 +9533,8 @@ mod tests {
                 24,
                 20,
                 &mut capsules,
-            ).unwrap();
+            )
+            .unwrap();
 
             assert!(handled);
             assert_eq!(capsules.len(), 1);
@@ -9540,7 +9549,8 @@ mod tests {
     #[test]
     fn gpu_analytic_capsule_fast_path_respects_clip_bounds() {
         let mut path = Path::new();
-        path.move_to(crate::Vector::new(4.0, 8.0)).line_to(crate::Vector::new(16.0, 8.0));
+        path.move_to(crate::Vector::new(4.0, 8.0))
+            .line_to(crate::Vector::new(16.0, 8.0));
         let geometry = path.flatten(0.25).unwrap();
         let mut capsules = Vec::new();
         let handled = super::gpu_append_native_capsule_draw(
@@ -9551,11 +9561,15 @@ mod tests {
             24,
             20,
             &mut capsules,
-        ).unwrap();
+        )
+        .unwrap();
 
         assert!(handled);
         assert_eq!(capsules.len(), 1);
-        assert_eq!(capsules[0].destination, crate::gpu::GpuRect::new(8.0, 6.0, 5.0, 4.0));
+        assert_eq!(
+            capsules[0].destination,
+            crate::gpu::GpuRect::new(8.0, 6.0, 5.0, 4.0)
+        );
     }
 
     #[cfg(feature = "gpu-wgpu")]
