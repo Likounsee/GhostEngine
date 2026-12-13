@@ -2833,11 +2833,17 @@ impl DisplayList {
                     // target-wide MSAA, a native triangle mesh would turn those
                     // fractional edge pixels into hard edges, so retain the CPU
                     // coverage path for every stroke in single-sample mode.
-                    let native_multisample = gpu_multisampling
-                        && gpu_append_native_stroke_with_scratch(
-                            geometry, *style, *color, false, effective_clip, width, height,
-                            triangles, tessellation_scratch,
+                    let native_capsule = gpu_multisampling
+                        && gpu_append_native_capsule_draw(
+                            geometry, *style, *color, *antialias, effective_clip, width, height,
+                            gradients,
                         )?;
+                    let native_multisample = native_capsule
+                        || (gpu_multisampling
+                            && gpu_append_native_stroke_with_scratch(
+                                geometry, *style, *color, false, effective_clip, width, height,
+                                triangles, tessellation_scratch,
+                            )?);
                     if native_multisample {
                         coverage = crate::gpu::GpuBatchCoverage::GpuMultisample;
                     } else {
@@ -3407,6 +3413,83 @@ fn gpu_append_native_stroke(
         output,
         &mut scratch,
     )
+}
+
+#[cfg(feature = "gpu-wgpu")]
+#[allow(clippy::too_many_arguments)]
+fn gpu_append_native_capsule_draw(
+    geometry: &FlattenedPath,
+    style: StrokeStyle,
+    color: Color,
+    antialias: bool,
+    clip: Rect,
+    width: u32,
+    height: u32,
+    output: &mut Vec<crate::gpu::GpuGradientDraw>,
+) -> Result<bool, crate::gpu::GpuRenderError> {
+    // Start with the common straight round-capped stroke. Complex polylines
+    // retain the established triangle/CPU-coverage paths until their joins
+    // can be represented exactly by the analytic primitive.
+    if antialias || style.cap != StrokeCap::Round
+        || !style.width.is_finite() || style.width <= 0.0
+        || color.a == 0 || geometry.subpaths.len() != 1
+    {
+        return Ok(false);
+    }
+    let subpath = &geometry.subpaths[0];
+    if subpath.closed || subpath.points.len() < 2
+        || gpu_stroke_subpath_is_degenerate(&subpath.points)
+    {
+        return Ok(false);
+    }
+    let radius = style.width * 0.5;
+    let Some((start, end, _, _)) =
+        gpu_native_collinear_stroke_capsule_basis(&subpath.points, radius)
+    else {
+        return Ok(false);
+    };
+    let target_bounds = Rect::new(0, 0, width, height);
+    let Some(effective_clip) = clip.intersection(target_bounds) else {
+        return Ok(true);
+    };
+    let left = start.x.min(end.x) - radius;
+    let top = start.y.min(end.y) - radius;
+    let right = start.x.max(end.x) + radius;
+    let bottom = start.y.max(end.y) + radius;
+    let local_width = right - left;
+    let local_height = bottom - top;
+    if ![left, top, right, bottom, local_width, local_height]
+        .into_iter().all(f32::is_finite)
+        || local_width <= 0.0 || local_height <= 0.0
+    {
+        return Ok(false);
+    }
+    let clip_right = effective_clip.x.saturating_add(effective_clip.width).min(width);
+    let clip_bottom = effective_clip.y.saturating_add(effective_clip.height).min(height);
+    let draw_left = left.floor().max(effective_clip.x as f32).min(clip_right as f32);
+    let draw_top = top.floor().max(effective_clip.y as f32).min(clip_bottom as f32);
+    let draw_right = right.ceil().max(effective_clip.x as f32).min(clip_right as f32);
+    let draw_bottom = bottom.ceil().max(effective_clip.y as f32).min(clip_bottom as f32);
+    if draw_right <= draw_left || draw_bottom <= draw_top {
+        return Ok(true);
+    }
+    output.try_reserve(1).map_err(|_| {
+        crate::gpu::GpuRenderError::AllocationFailed {
+            requested_bytes: output.len().saturating_add(1)
+                .saturating_mul(core::mem::size_of::<crate::gpu::GpuGradientDraw>()),
+        }
+    })?;
+    output.push(crate::gpu::GpuGradientDraw {
+        destination: crate::gpu::GpuRect::new(
+            draw_left, draw_top, draw_right - draw_left, draw_bottom - draw_top,
+        ),
+        inverse_transform: Transform2D::IDENTITY,
+        local_rect: [left, top, local_width, local_height],
+        params: [start.x, start.y, end.x, end.y],
+        kind: crate::gpu::GpuGradientKind::Capsule,
+        lookup: std::sync::Arc::from(vec![color]),
+    });
+    Ok(true)
 }
 
 #[cfg(feature = "gpu-wgpu")]
@@ -5359,9 +5442,9 @@ fn gpu_append_gradient_draw(
 ) -> Result<bool, crate::gpu::GpuRenderError> {
     let lookup = match kind {
         crate::gpu::GpuGradientKind::Radial => gradient.gpu_radial_lookup_table(),
-        crate::gpu::GpuGradientKind::Linear | crate::gpu::GpuGradientKind::Conic => {
-            gradient.gpu_lookup_table()
-        }
+        crate::gpu::GpuGradientKind::Linear
+        | crate::gpu::GpuGradientKind::Conic
+        | crate::gpu::GpuGradientKind::Capsule => gradient.gpu_lookup_table(),
     };
     let Some(lookup) = lookup else {
         return Ok(false);
@@ -9361,6 +9444,58 @@ mod tests {
                 .all(|point| point.x.is_finite() && point.y.is_finite())
                 && triangle.color == crate::gpu::GpuColor::from(Color::rgba(80, 120, 200, 160))
         }));
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
+    fn gpu_translation_builds_analytic_capsule_instance_for_straight_round_stroke() {
+        let mut path = Path::new();
+        path.move_to(crate::Vector::new(4.0, 6.0))
+            .line_to(crate::Vector::new(12.0, 6.0));
+        let geometry = path.flatten(0.25).unwrap();
+        let color = Color::rgba(80, 120, 200, 160);
+        let mut capsules = Vec::new();
+        let handled = super::gpu_append_native_capsule_draw(
+            &geometry,
+            StrokeStyle::new(4.0).with_cap(super::StrokeCap::Round),
+            color,
+            false,
+            Rect::new(0, 0, 20, 16),
+            20,
+            16,
+            &mut capsules,
+        ).unwrap();
+
+        assert!(handled);
+        assert_eq!(capsules.len(), 1);
+        let capsule = &capsules[0];
+        assert_eq!(capsule.kind, crate::gpu::GpuGradientKind::Capsule);
+        assert_eq!(capsule.params, [4.0, 6.0, 12.0, 6.0]);
+        assert_eq!(capsule.local_rect, [2.0, 4.0, 12.0, 4.0]);
+        assert_eq!(capsule.destination, crate::gpu::GpuRect::new(2.0, 4.0, 12.0, 4.0));
+        assert_eq!(capsule.lookup.as_ref(), &[color]);
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
+    fn gpu_analytic_capsule_fast_path_falls_back_for_bent_paths() {
+        let mut path = Path::new();
+        path.move_to(crate::Vector::new(2.0, 2.0))
+            .line_to(crate::Vector::new(8.0, 2.0))
+            .line_to(crate::Vector::new(8.0, 8.0));
+        let geometry = path.flatten(0.25).unwrap();
+        let mut output = Vec::new();
+        assert!(!super::gpu_append_native_capsule_draw(
+            &geometry,
+            StrokeStyle::new(3.0).with_cap(super::StrokeCap::Round),
+            Color::WHITE,
+            false,
+            Rect::new(0, 0, 16, 16),
+            16,
+            16,
+            &mut output,
+        ).unwrap());
+        assert!(output.is_empty());
     }
 
     #[cfg(feature = "gpu-wgpu")]

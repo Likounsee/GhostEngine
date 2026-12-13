@@ -535,6 +535,8 @@ pub(crate) enum GpuGradientKind {
     Linear,
     Radial,
     Conic,
+    /// Analytic round-capped line segment evaluated from its signed distance.
+    Capsule,
 }
 
 /// A transformed gradient quad with a shared immutable color lookup table.
@@ -542,7 +544,8 @@ pub(crate) struct GpuGradientDraw {
     pub(crate) destination: GpuRect,
     pub(crate) inverse_transform: crate::Transform2D,
     pub(crate) local_rect: [f32; 4],
-    /// Linear: start.xy/end.xy; radial: center.xy/radius; conic: center.xy/angle.
+    /// Linear: start.xy/end.xy; radial: center.xy/radius; conic: center.xy/angle;
+    /// capsule: segment start.xy/end.xy (radius is recovered from capsule bounds).
     pub(crate) params: [f32; 4],
     pub(crate) kind: GpuGradientKind,
     pub(crate) lookup: Arc<[crate::Color]>,
@@ -2501,6 +2504,27 @@ struct VertexOutput {
         } else {
             position = 1.0;
         }
+    } else if (input.metadata.y == 3u) {
+        // The local rectangle is the capsule's axis-aligned bounds expanded
+        // by radius, so recover radius without another instance attribute.
+        let segment = input.gradient_params.zw - input.gradient_params.xy;
+        let segment_length_squared = dot(segment, segment);
+        if (segment_length_squared <= 1.1920929e-7) {
+            discard;
+        }
+        let radius_x = (bounds.z - abs(segment.x)) * 0.5;
+        let radius_y = (bounds.w - abs(segment.y)) * 0.5;
+        let radius = max(radius_x, radius_y);
+        if (radius <= 0.0) {
+            discard;
+        }
+        let along = clamp(dot(local - input.gradient_params.xy, segment) /
+                          segment_length_squared, 0.0, 1.0);
+        let closest = input.gradient_params.xy + segment * along;
+        let delta = local - closest;
+        if (dot(delta, delta) > radius * radius) {
+            discard;
+        }
     } else {
         let delta = local - input.gradient_params.xy;
         let angle = atan2(delta.y, delta.x);
@@ -3606,6 +3630,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                 GpuGradientKind::Linear => 0_u32,
                 GpuGradientKind::Radial => 1_u32,
                 GpuGradientKind::Conic => 2_u32,
+                GpuGradientKind::Capsule => 3_u32,
             };
             self.gradient_vertex_staging.extend_from_slice(&kind.to_ne_bytes());
             let lookup_size = u32::try_from(draw.lookup.len()).map_err(|_| {
