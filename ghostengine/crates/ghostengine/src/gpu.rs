@@ -10998,6 +10998,93 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     }
 
     #[test]
+    fn analytic_capsule_msaa_matches_cpu_for_fully_covered_and_empty_pixels() {
+        let Some(context) = test_context() else {
+            return;
+        };
+        let format_flags = context
+            ._adapter
+            .get_texture_format_features(wgpu::TextureFormat::Rgba8Unorm)
+            .flags;
+        if !format_flags.contains(
+            wgpu::TextureFormatFeatureFlags::MULTISAMPLE_X4
+                | wgpu::TextureFormatFeatureFlags::MULTISAMPLE_RESOLVE,
+        ) {
+            return;
+        }
+
+        let mut list = crate::DisplayList::new();
+        list.clear_color(crate::Color::rgb(13, 19, 27));
+        let mut path = crate::Path::new();
+        path.move_to(crate::Vector::new(6.0, 12.0))
+            .line_to(crate::Vector::new(25.0, 12.0));
+        list.stroke_path_aa(
+            path,
+            crate::Transform2D::IDENTITY,
+            crate::StrokeStyle::new(6.0).with_cap(crate::StrokeCap::Round),
+            crate::Color::rgba(220, 70, 35, 192),
+            0.1,
+        )
+        .expect("record analytic capsule stroke");
+
+        let mut cpu = crate::Framebuffer::new(32, 24, crate::Color::rgb(13, 19, 27))
+            .expect("create CPU capsule reference");
+        crate::DisplayListRenderer::new().replay(&list, &mut cpu);
+        let cpu_pixels: Vec<u8> = cpu
+            .pixels()
+            .iter()
+            .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
+            .collect();
+
+        let mut target = GpuOffscreenTarget::new_with_context_and_sample_count(
+            context,
+            32,
+            24,
+            GpuAntialiasingMode::Multisample,
+            4,
+        )
+        .expect("create 4x MSAA capsule target");
+        target
+            .render_display_list(&list)
+            .expect("render analytic capsule on the GPU");
+        let stats = target.last_display_list_stats();
+        assert_eq!(stats.gradient_instances, 1);
+        assert!(stats.gpu_multisample_batches > 0);
+        let gpu_pixels = target.read_pixels().expect("read analytic capsule pixels");
+
+        let start = (6.0_f32, 12.0_f32);
+        let end = (25.0_f32, 12.0_f32);
+        let radius = 3.0_f32;
+        let mut compared = 0_usize;
+        for y in 0..24_usize {
+            for x in 0..32_usize {
+                let px = x as f32 + 0.5;
+                let py = y as f32 + 0.5;
+                let along = (((px - start.0) * (end.0 - start.0)
+                    + (py - start.1) * (end.1 - start.1))
+                    / ((end.0 - start.0).powi(2) + (end.1 - start.1).powi(2)))
+                    .clamp(0.0, 1.0);
+                let nearest = (
+                    start.0 + along * (end.0 - start.0),
+                    start.1 + along * (end.1 - start.1),
+                );
+                let distance = (px - nearest.0).hypot(py - nearest.1);
+                if (distance - radius).abs() < 1.0 {
+                    continue;
+                }
+                let offset = (y * 32 + x) * 4;
+                super::tests::assert_premultiplied_rgba_matches_cpu(
+                    &gpu_pixels[offset..offset + 4],
+                    &cpu_pixels[offset..offset + 4],
+                    &format!("analytic capsule interior/exterior ({x}, {y})"),
+                );
+                compared += 1;
+            }
+        }
+        assert!(compared > 32 * 24 / 2);
+    }
+
+    #[test]
     fn offscreen_resize_preserves_resources_and_rejects_invalid_dimensions_atomically() {
         let Some(context) = test_context() else {
             return;
