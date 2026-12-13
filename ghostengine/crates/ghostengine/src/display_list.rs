@@ -11449,6 +11449,63 @@ mod tests {
 
     #[cfg(feature = "gpu-wgpu")]
     #[test]
+    fn gpu_multisampling_uses_analytic_capsule_for_antialiased_straight_strokes() {
+        let mut path = Path::new();
+        path.move_to(crate::Vector::new(2.0, 4.0))
+            .line_to(crate::Vector::new(12.0, 4.0));
+        let mut list = DisplayList::new();
+        list.stroke_path_aa(
+            path,
+            Transform2D::IDENTITY,
+            StrokeStyle::new(3.0).with_cap(crate::StrokeCap::Round),
+            Color::rgba(120, 40, 210, 192),
+            0.1,
+        )
+        .unwrap();
+
+        let mut rectangles = Vec::new();
+        let mut triangles = Vec::new();
+        let mut textures = Vec::new();
+        let mut gradients = Vec::new();
+        let mut batches = Vec::new();
+        let mut tessellation_scratch = crate::gpu_tessellation::TessellationScratch::default();
+        let mut antialias_scratch = super::GpuAntialiasScratch::default();
+        list.gpu_mixed_batches_into(
+            20,
+            12,
+            true,
+            &mut rectangles,
+            &mut triangles,
+            &mut textures,
+            &mut gradients,
+            &mut batches,
+            &mut tessellation_scratch,
+            &mut antialias_scratch,
+            &mut None,
+            &mut None,
+            &mut None,
+            &mut super::TextureDrawScratch::default(),
+            &mut super::StrokeScratch::default(),
+        )
+        .unwrap();
+
+        assert!(rectangles.is_empty());
+        assert!(triangles.is_empty());
+        assert_eq!(gradients.len(), 1);
+        assert_eq!(gradients[0].kind, crate::gpu::GpuGradientKind::Capsule);
+        assert!(batches.iter().any(|batch| matches!(
+            batch,
+            crate::gpu::GpuDisplayListBatch::Gradients {
+                coverage: crate::gpu::GpuBatchCoverage::GpuMultisample,
+                count: 1,
+                ..
+            }
+        )));
+        assert!(antialias_scratch.coverage.is_none());
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
     fn gpu_mixed_translation_supports_styled_stroke_paths_with_antialiasing_and_clipping() {
         let mut path = Path::new();
         path.move_to(crate::Vector::new(1.0, 1.0))
