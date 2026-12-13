@@ -11063,7 +11063,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
                 let along = (((px - start.0) * (end.0 - start.0)
                     + (py - start.1) * (end.1 - start.1))
                     / ((end.0 - start.0).powi(2) + (end.1 - start.1).powi(2)))
-                    .clamp(0.0, 1.0);
+                .clamp(0.0, 1.0);
                 let nearest = (
                     start.0 + along * (end.0 - start.0),
                     start.1 + along * (end.1 - start.1),
