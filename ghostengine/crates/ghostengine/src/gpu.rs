@@ -3461,10 +3461,16 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             GpuRenderError::AllocationFailed { requested_bytes: vertex_capacity }
         })?;
         for draw in gradients {
+            let valid_lookup_size = match draw.kind {
+                GpuGradientKind::Capsule => draw.lookup.len() == 1,
+                GpuGradientKind::Linear | GpuGradientKind::Radial | GpuGradientKind::Conic => {
+                    matches!(draw.lookup.len(), 4096 | 65_536)
+                }
+            };
             if !draw.destination.is_valid()
                 || !draw.inverse_transform.is_finite()
                 || !draw.local_rect.iter().chain(draw.params.iter()).all(|value| value.is_finite())
-                || !matches!(draw.lookup.len(), 4096 | 65_536)
+                || !valid_lookup_size
             {
                 return Err(GpuRenderError::InvalidRectangle);
             }
