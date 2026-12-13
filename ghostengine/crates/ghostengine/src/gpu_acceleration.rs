@@ -5,12 +5,12 @@
 //! Auto mode performs a short, conservative startup benchmark and defaults to
 //! CPU unless the GPU path is measurably faster.
 
-use std::time::Instant;
+use std::{sync::Arc, time::Instant};
 
 use crate::{
     gpu::{GpuContext, GpuOffscreenTarget, GpuRequestOptions},
-    Color, DisplayList, Framebuffer, GpuAdapterInfo, Gradient, GradientStop, Path, Rect,
-    StrokeStyle, Texture, TextureFilter, Transform2D, Vector,
+    Color, DisplayList, FontFace, Framebuffer, GpuAdapterInfo, Gradient, GradientStop, Path,
+    Point, Rect, StrokeStyle, Texture, TextureFilter, Transform2D, Vector,
 };
 #[cfg(feature = "gpu-native-window")]
 use crate::{
@@ -79,7 +79,7 @@ pub enum GpuAccelerationBackend {
 
 /// Version of the Auto benchmark. Bump it whenever the scenes or the decision
 /// rule change so applications discard decisions cached by an older engine.
-pub const ACCELERATION_PROBE_VERSION: u32 = 2;
+pub const ACCELERATION_PROBE_VERSION: u32 = 3;
 
 /// CPU and GPU timing of one representative 2D workload.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -717,6 +717,7 @@ fn probe_scenes() -> Vec<(&'static str, DisplayList)> {
         ("strokes", scene_strokes()),
         ("gradients", scene_gradients()),
         ("textures", scene_textures()),
+        ("text", scene_text()),
     ]
 }
 
@@ -837,6 +838,31 @@ fn scene_gradients() -> DisplayList {
                 );
             }
         }
+    }
+    list
+}
+
+/// Text workload backed by a versioned, SIL-OFL licensed test font.
+///
+/// Keeping the fixture in the repository makes the Auto probe deterministic
+/// across machines and lets the cache version invalidate older five-scene runs.
+fn scene_text() -> DisplayList {
+    let font = Arc::new(
+        FontFace::from_bytes(include_bytes!(
+            "../tests/fixtures/NotoSansHebrew[wdth,wght].ttf"
+        ))
+        .expect("bundled Auto-probe font fixture must load"),
+    );
+    let mut list = scene_background();
+    let sample = "שלום GhostEngine — GPU 2D benchmark 0123456789";
+    for row in 0..6 {
+        list.draw_text(
+            Arc::clone(&font),
+            sample,
+            Point::new(12, 34 + row * 48),
+            24.0 + (row % 3) as f32 * 2.0,
+            Color::WHITE,
+        );
     }
     list
 }
@@ -1063,7 +1089,8 @@ mod tests {
                 "path-fills",
                 "strokes",
                 "gradients",
-                "textures"
+                "textures",
+                "text"
             ]
         );
         for ((_, a), (_, b)) in first.iter().zip(&second) {
@@ -1085,7 +1112,7 @@ mod tests {
         };
         let adapter = context.adapter_info().clone();
         let report = super::benchmark_with_context(&context, adapter);
-        assert_eq!(report.scenes.len(), 5);
+        assert_eq!(report.scenes.len(), 6);
         assert!(report.cpu_median_ns.is_some() && report.gpu_median_ns.is_some());
         assert!(
             !report.reason.contains("differs from CPU reference"),

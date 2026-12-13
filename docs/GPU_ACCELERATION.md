@@ -61,7 +61,7 @@ Measured on that adapter (maintainer runs; synthetic scenes, 640x360 probe and 1
 - Auto probe, median per scene, CPU replay vs GPU frame (translate + submit + GPU execution): rectangles 30 vs 73 us, path fills 1,613 vs 104 us, strokes 5,282 vs 767 us (translate 608, submit 143, GPU 16), gradients 1,097 vs 52 us, textures 1,494 vs 46 us. Each GPU frame carries a fixed 35-60 us submission cost, which is why very cheap CPU scenes (rectangles) do not benefit.
 - `Renderer` CPU/GPU comparison on a translucent-rectangle scene: 0 differing pixels out of 230,400.
 
-Known open items: non-rectangular clips (only rectangular clips are native); antialiased strokes and path coverage still generate geometry on the CPU (a GPU-side stroke expansion primitive is the next candidate); MSAA 2x on D3D12 and Metal remains disabled pending validation on those backends; text is not part of the Auto benchmark.
+Known open items: non-rectangular clips (only rectangular clips are native); antialiased strokes and path coverage still generate geometry on the CPU (a GPU-side stroke expansion primitive is the next candidate); MSAA 2x on D3D12 and Metal remains disabled pending validation on those backends; the Auto benchmark now includes a deterministic shaped/bidirectional text scene using the versioned Noto Sans Hebrew SIL-OFL fixture.
 
 ## Backend-selectable off-screen renderer
 

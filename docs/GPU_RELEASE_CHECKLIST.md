@@ -6,7 +6,7 @@ Scope: letting an application pick CPU, GPU or Auto for 2D rendering (`Renderer`
 
 - [x] Modes `Cpu`, `Gpu`, `Auto`; `Auto` is the default for `RendererConfig` and `GpuAccelerationConfig`, with CPU fallback on missing/slow GPU or failed parity checks.
 - [x] Off-screen `Renderer` and native-window `run_with_acceleration_control(_cached)` use the same `DisplayList` code for every backend.
-- [x] `Auto` benchmark: five scenes, parity guard, software adapters rejected, application-owned cache keyed on adapter/driver/backend/probe version, optional `max_age` re-probe policy.
+- [x] `Auto` benchmark: six deterministic scenes including shaped/bidirectional text (versioned Noto Sans Hebrew SIL-OFL fixture), parity guard, software adapters rejected, application-owned cache keyed on adapter/driver/backend/probe version, optional `max_age` re-probe policy.
 - [x] Forced `Gpu` mode reports the adapter in use.
 - [x] CPU/GPU parity on translucent rectangle batches (the former `fill_rect` alpha divergence is resolved and tested).
 - [x] Maintainer run on one physical adapter (NVIDIA GeForce RTX 5080, Vulkan, Windows): full library test suite passes (1,072 tests), Auto selects the GPU, `Renderer` CPU vs GPU shows 0 differing pixels on the demo scene.
