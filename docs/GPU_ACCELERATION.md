@@ -93,7 +93,7 @@ The `fill_rect` translation is already about 16 ns per rectangle on the referenc
 
 ## Per-command antialiasing design
 
-The implemented ordered mixed-sample architecture, including pass segmentation, scratch/resolve resources, compositing invariants and regression coverage, is documented in [GPU_PER_COMMAND_ANTIALIASING.md](GPU_PER_COMMAND_ANTIALIASING.md). Production currently selects validated 4x MSAA when supported, otherwise 1x CPU coverage. Forced 2x remains disabled in production because Windows and macOS backend regressions are unresolved.
+The implemented ordered mixed-sample architecture, including pass segmentation, scratch/resolve resources, compositing invariants and regression coverage, is documented in [GPU_PER_COMMAND_ANTIALIASING.md](GPU_PER_COMMAND_ANTIALIASING.md). Production selects validated 4x MSAA when supported, otherwise 1x CPU coverage. Forced 2x remains disabled in production because Windows and macOS backend regressions are unresolved. A deterministic feature-flag regression test now explicitly proves that 2x-only adapters fall back to 1x, 2x without resolve support is rejected, and adapters exposing both 2x and 4x select 4x. This is a policy/selection test, not physical D3D12 or Metal validation; issue [#12](https://github.com/Likounsee/GhostEngine/issues/12) remains open until those backends pass on representative hardware.
 
 ## Current implementation
 

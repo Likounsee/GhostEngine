@@ -5584,6 +5584,33 @@ mod tests {
         GpuTriangle,
     };
 
+    #[test]
+    fn production_msaa_selection_never_enables_unvalidated_two_x() {
+        use wgpu::TextureFormatFeatureFlags as Flags;
+
+        let resolve = Flags::MULTISAMPLE_RESOLVE;
+        assert_eq!(
+            select_msaa_sample_count(Flags::MULTISAMPLE_X2 | resolve),
+            1,
+            "2x-only adapters must retain the single-sample CPU-coverage fallback"
+        );
+        assert_eq!(
+            select_msaa_sample_count(Flags::MULTISAMPLE_X2),
+            1,
+            "2x without resolve support must remain disabled"
+        );
+        assert_eq!(
+            select_msaa_sample_count(Flags::MULTISAMPLE_X4 | resolve),
+            4,
+            "validated 4x remains the preferred native multisample mode"
+        );
+        assert_eq!(
+            select_msaa_sample_count(Flags::MULTISAMPLE_X2 | Flags::MULTISAMPLE_X4 | resolve),
+            4,
+            "an adapter exposing both counts must select validated 4x, never 2x"
+        );
+    }
+
     pub(super) fn read_texture_pixel(
         context: &GpuContext,
         texture: &wgpu::Texture,

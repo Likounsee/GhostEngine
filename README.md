@@ -89,7 +89,7 @@ Optimizations will be selected from measurements and profiling. Architecture-spe
 ### Lightweight by design
 
 - A small core with optional modules.
-- No mandatory GPU runtime or graphics API.
+- Default builds include the WGPU interface for core 2D GPU acceleration; CPU-only builds can omit it with `--no-default-features`, without requiring a GPU at runtime.
 - No unnecessary background services.
 - Explicit resource lifetimes and predictable memory ownership.
 - Dependencies added only when they provide clear value.
