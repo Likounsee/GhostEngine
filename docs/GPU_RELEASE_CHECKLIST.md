@@ -25,7 +25,7 @@ Scope: letting an application pick CPU, GPU or Auto for 2D rendering (`Renderer`
 
 - Hardware validation covers one adapter. Other GPUs, D3D12, Metal and integrated GPUs are unverified; field reports and logs are the intended way to find problems there.
 - MSAA 2x on D3D12 and Metal stays disabled until validated.
-- Straight round-capped stroke segments still expand into CPU-generated triangle fans before GPU submission; the analytic GPU capsule primitive in issue [#10](https://github.com/Likounsee/GhostEngine/issues/10) is not implemented. The recorded probe showed about 0.5 ms CPU translation versus about 17 µs GPU execution for the stroke workload.
+- Straight, single-contour, collinear, non-antialiased round-capped strokes now use an analytic GPU capsule fast path (validated by GPU CI on Windows/Linux/macOS in run [49165964115](https://github.com/Likounsee/GhostEngine/actions/runs/49165964115)). Bent/multi-contour paths, other cap/join combinations, antialiased fallback cases and dedicated capsule statistics remain open in issue [#10](https://github.com/Likounsee/GhostEngine/issues/10). The recorded probe showed about 0.5 ms CPU translation versus about 17 µs GPU execution for the broader stroke workload.
 - Only rectangular display-list clips are GPU-native; non-rectangular clip-stack/mask support remains open in [#11](https://github.com/Likounsee/GhostEngine/issues/11). The Auto benchmark includes shaped/bidirectional text with a versioned SIL-OFL font fixture.
 - The CPU raster benchmark workflow is manual and was not dispatched in this run; no new CPU benchmark result is claimed.
 - Nearest-neighbour texture sampling exactly on a texel boundary is implementation-defined and can differ by one texel between drivers.
