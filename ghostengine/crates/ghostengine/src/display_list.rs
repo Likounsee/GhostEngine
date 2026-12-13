@@ -3430,14 +3430,18 @@ fn gpu_append_native_capsule_draw(
     // Start with the common straight round-capped stroke. Complex polylines
     // retain the established triangle/CPU-coverage paths until their joins
     // can be represented exactly by the analytic primitive.
-    if antialias || style.cap != StrokeCap::Round
-        || !style.width.is_finite() || style.width <= 0.0
-        || color.a == 0 || geometry.subpaths.len() != 1
+    if antialias
+        || style.cap != StrokeCap::Round
+        || !style.width.is_finite()
+        || style.width <= 0.0
+        || color.a == 0
+        || geometry.subpaths.len() != 1
     {
         return Ok(false);
     }
     let subpath = &geometry.subpaths[0];
-    if subpath.closed || subpath.points.len() < 2
+    if subpath.closed
+        || subpath.points.len() < 2
         || gpu_stroke_subpath_is_degenerate(&subpath.points)
     {
         return Ok(false);
@@ -3459,29 +3463,54 @@ fn gpu_append_native_capsule_draw(
     let local_width = right - left;
     let local_height = bottom - top;
     if ![left, top, right, bottom, local_width, local_height]
-        .into_iter().all(f32::is_finite)
-        || local_width <= 0.0 || local_height <= 0.0
+        .into_iter()
+        .all(f32::is_finite)
+        || local_width <= 0.0
+        || local_height <= 0.0
     {
         return Ok(false);
     }
-    let clip_right = effective_clip.x.saturating_add(effective_clip.width).min(width);
-    let clip_bottom = effective_clip.y.saturating_add(effective_clip.height).min(height);
-    let draw_left = left.floor().max(effective_clip.x as f32).min(clip_right as f32);
-    let draw_top = top.floor().max(effective_clip.y as f32).min(clip_bottom as f32);
-    let draw_right = right.ceil().max(effective_clip.x as f32).min(clip_right as f32);
-    let draw_bottom = bottom.ceil().max(effective_clip.y as f32).min(clip_bottom as f32);
+    let clip_right = effective_clip
+        .x
+        .saturating_add(effective_clip.width)
+        .min(width);
+    let clip_bottom = effective_clip
+        .y
+        .saturating_add(effective_clip.height)
+        .min(height);
+    let draw_left = left
+        .floor()
+        .max(effective_clip.x as f32)
+        .min(clip_right as f32);
+    let draw_top = top
+        .floor()
+        .max(effective_clip.y as f32)
+        .min(clip_bottom as f32);
+    let draw_right = right
+        .ceil()
+        .max(effective_clip.x as f32)
+        .min(clip_right as f32);
+    let draw_bottom = bottom
+        .ceil()
+        .max(effective_clip.y as f32)
+        .min(clip_bottom as f32);
     if draw_right <= draw_left || draw_bottom <= draw_top {
         return Ok(true);
     }
-    output.try_reserve(1).map_err(|_| {
-        crate::gpu::GpuRenderError::AllocationFailed {
-            requested_bytes: output.len().saturating_add(1)
+    output
+        .try_reserve(1)
+        .map_err(|_| crate::gpu::GpuRenderError::AllocationFailed {
+            requested_bytes: output
+                .len()
+                .saturating_add(1)
                 .saturating_mul(core::mem::size_of::<crate::gpu::GpuGradientDraw>()),
-        }
-    })?;
+        })?;
     output.push(crate::gpu::GpuGradientDraw {
         destination: crate::gpu::GpuRect::new(
-            draw_left, draw_top, draw_right - draw_left, draw_bottom - draw_top,
+            draw_left,
+            draw_top,
+            draw_right - draw_left,
+            draw_bottom - draw_top,
         ),
         inverse_transform: Transform2D::IDENTITY,
         local_rect: [left, top, local_width, local_height],
@@ -9464,7 +9493,8 @@ mod tests {
             20,
             16,
             &mut capsules,
-        ).unwrap();
+        )
+        .unwrap();
 
         assert!(handled);
         assert_eq!(capsules.len(), 1);
@@ -9472,7 +9502,10 @@ mod tests {
         assert_eq!(capsule.kind, crate::gpu::GpuGradientKind::Capsule);
         assert_eq!(capsule.params, [4.0, 6.0, 12.0, 6.0]);
         assert_eq!(capsule.local_rect, [2.0, 4.0, 12.0, 4.0]);
-        assert_eq!(capsule.destination, crate::gpu::GpuRect::new(2.0, 4.0, 12.0, 4.0));
+        assert_eq!(
+            capsule.destination,
+            crate::gpu::GpuRect::new(2.0, 4.0, 12.0, 4.0)
+        );
         assert_eq!(capsule.lookup.as_ref(), &[color]);
     }
 
@@ -9494,7 +9527,8 @@ mod tests {
             16,
             16,
             &mut output,
-        ).unwrap());
+        )
+        .unwrap());
         assert!(output.is_empty());
     }
 
