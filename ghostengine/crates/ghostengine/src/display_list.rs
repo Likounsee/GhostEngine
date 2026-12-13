@@ -3486,17 +3486,22 @@ fn gpu_append_native_stroke_with_scratch(
                 return Ok(false);
             }
             0
-        } else if let Some(triangles) = gpu_native_polyline_stroke_triangle_count_with_scratch(
-            &subpath.points,
-            radius,
-            style,
-            color,
-            tessellation_scratch,
-        ) {
-            triangles
         } else {
-            output.truncate(output_start);
-            return Ok(false);
+            // Opaque polylines are validated and emitted in one pass, so each
+            // segment quad and bend is computed once; failure rolls back.
+            if !gpu_try_append_native_polyline_stroke(
+                &subpath.points,
+                radius,
+                style,
+                effective_clip,
+                target_bounds,
+                gpu_color,
+                output,
+            )? {
+                output.truncate(output_start);
+                return Ok(false);
+            }
+            0
         };
         drawable_subpaths = drawable_subpaths.checked_add(1).ok_or(
             crate::gpu::GpuRenderError::AllocationFailed {
@@ -3545,14 +3550,13 @@ fn gpu_append_native_stroke_with_scratch(
                 target_bounds,
                 output,
             )?;
-        } else if color.a != u8::MAX
-            && !(style.cap == StrokeCap::Round
-                && gpu_native_collinear_stroke_capsule_basis(&subpath.points, radius).is_some())
+        } else if !(style.cap == StrokeCap::Round
+            && gpu_native_collinear_stroke_capsule_basis(&subpath.points, radius).is_some())
             && !(style.cap != StrokeCap::Round
                 && gpu_native_collinear_stroke_quad(&subpath.points, radius, style.cap).is_some())
         {
-            // Non-collinear translucent polylines were tessellated and emitted
-            // during preflight so the mesh is generated exactly once.
+            // Non-collinear polylines (opaque or translucent) were validated
+            // and emitted during preflight so their geometry is built once.
             continue;
         } else if style.cap == StrokeCap::Round {
             if let Some((start, end, unit_x, unit_y)) =
@@ -3569,16 +3573,6 @@ fn gpu_append_native_stroke_with_scratch(
                     gpu_color,
                     output,
                 )?;
-            } else {
-                gpu_append_native_polyline_stroke(
-                    &subpath.points,
-                    radius,
-                    style,
-                    effective_clip,
-                    target_bounds,
-                    gpu_color,
-                    output,
-                )?;
             }
         } else if let Some([a, b, c, d]) =
             gpu_native_collinear_stroke_quad(&subpath.points, radius, style.cap)
@@ -3590,16 +3584,6 @@ fn gpu_append_native_stroke_with_scratch(
                 let mesh = [[a, b, c], [c, b, d]];
                 gpu_append_clipped_mesh_triangles(&mesh, effective_clip, gpu_color, output)?;
             }
-        } else {
-            gpu_append_native_polyline_stroke(
-                &subpath.points,
-                radius,
-                style,
-                effective_clip,
-                target_bounds,
-                gpu_color,
-                output,
-            )?;
         }
     }
     Ok(true)
@@ -4406,7 +4390,7 @@ fn gpu_append_native_translucent_polyline_stroke(
 
 #[cfg(feature = "gpu-wgpu")]
 #[allow(clippy::too_many_arguments)]
-fn gpu_append_native_polyline_stroke(
+fn gpu_try_append_native_polyline_stroke(
     points: &[crate::Vector],
     radius: f32,
     style: StrokeStyle,
@@ -4414,11 +4398,23 @@ fn gpu_append_native_polyline_stroke(
     target_bounds: Rect,
     color: crate::gpu::GpuColor,
     output: &mut Vec<crate::gpu::GpuTriangle>,
-) -> Result<(), crate::gpu::GpuRenderError> {
+) -> Result<bool, crate::gpu::GpuRenderError> {
     debug_assert_eq!(
         color.alpha, 1.0,
         "translucent strokes are emitted during preflight"
     );
+    // Validation is interleaved with emission so each segment quad and bend is
+    // computed once. Any `Ok(false)` leaves partial output that the caller
+    // must roll back.
+    if points.len() < 3 || !radius.is_finite() || radius <= 0.0 {
+        return Ok(false);
+    }
+    if style.cap == StrokeCap::Round
+        && (!gpu_native_round_cap_bounds_are_finite(points[0], radius)
+            || !gpu_native_round_cap_bounds_are_finite(points[points.len() - 1], radius))
+    {
+        return Ok(false);
+    }
     let last_segment = points.len() - 2;
     let square_extension = if style.cap == StrokeCap::Square {
         radius
@@ -4435,7 +4431,7 @@ fn gpu_append_native_polyline_stroke(
         let Some([a, b, c, d]) =
             gpu_native_polyline_segment_quad(segment, radius, start_extension, end_extension)
         else {
-            unreachable!("all native polyline segments were validated before appending");
+            return Ok(false);
         };
         let mesh = [[a, b, c], [c, b, d]];
         if clip == target_bounds {
@@ -4454,6 +4450,8 @@ fn gpu_append_native_polyline_stroke(
             gpu_native_single_bend_stroke(bend_points, radius, join_style, Color::WHITE)
         {
             gpu_append_native_bend_stroke(bend_points, bend, clip, target_bounds, color, output)?;
+        } else if !gpu_native_straight_stroke_triplet(bend_points) {
+            return Ok(false);
         }
     }
 
@@ -4493,7 +4491,7 @@ fn gpu_append_native_polyline_stroke(
             output,
         )?;
     }
-    Ok(())
+    Ok(true)
 }
 
 #[cfg(feature = "gpu-wgpu")]

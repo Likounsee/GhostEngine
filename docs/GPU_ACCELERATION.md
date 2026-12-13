@@ -49,8 +49,8 @@ Last updated with the Auto benchmark, `Renderer` and the command inventory above
 | Category | Estimate | Basis |
 |---|---|---|
 | Native GPU coverage | about 65% | Of 13 commands, 6 are fully native for their common cases (clear, rectangle batches, rectangle fills, rectangle strokes, textures, gradients); antialiased fills, strokes, lines and text are native only in subsets and otherwise use CPU-generated geometry or coverage. |
-| CPU work removed | about 50% | Rectangle translation is near its floor (about 16 ns per rectangle). Stroke translation is 80% of a GPU stroke frame, antialiased coverage fallbacks and text preparation remain on the CPU. |
-| Auto/GPU/CPU integration | about 80% | Config modes, native window path, multi-workload Auto benchmark with parity guard and application-owned cache, off-screen `Renderer` with CPU fallback. Missing: a re-probe policy, text in the benchmark, device-loss recovery exercised through `Renderer`. |
+| CPU work removed | about 50% | Rectangle translation is near its floor (about 16 ns per rectangle). Stroke translation is most of a GPU stroke frame (opaque polyline strokes are now validated and emitted in a single pass, about 29% fewer instructions in the translation profile harness under callgrind; not re-measured on a GPU), antialiased coverage fallbacks and text preparation remain on the CPU. |
+| Auto/GPU/CPU integration | about 80% | Config modes, native window path, multi-workload Auto benchmark with parity guard and application-owned cache, off-screen `Renderer` with CPU fallback. The cache supports an application-set `max_age` re-probe policy, and forced `Gpu` mode now reports its adapter. Missing: text in the benchmark (no font is bundled, so a deterministic text scene needs one), device-loss recovery exercised through `Renderer`. |
 | Visual parity | about 70% | Exact match on the `Renderer` demo scene and a passing parity guard on five scenes on one physical GPU; unit parity tests run on llvmpipe; no exhaustive per-command pixel comparison on hardware. |
 | Automated tests | about 75% | 1,000+ unit tests, three-OS CI with all-features, no-default-features and MSRV jobs; GPU tests use whatever adapter exists and skip silently when there is none. |
 | Physical-hardware validation | about 15% | One adapter (NVIDIA GeForce RTX 5080, Vulkan, Windows, driver 621.47) from maintainer runs; no D3D12 or Metal run, no integrated GPU run in this revision, no native-presentation validation. |
@@ -61,7 +61,7 @@ Measured on that adapter (maintainer runs; synthetic scenes, 640x360 probe and 1
 - Auto probe, median per scene, CPU replay vs GPU frame (translate + submit + GPU execution): rectangles 30 vs 73 us, path fills 1,613 vs 104 us, strokes 5,282 vs 767 us (translate 608, submit 143, GPU 16), gradients 1,097 vs 52 us, textures 1,494 vs 46 us. Each GPU frame carries a fixed 35-60 us submission cost, which is why very cheap CPU scenes (rectangles) do not benefit.
 - `Renderer` CPU/GPU comparison on a translucent-rectangle scene: 0 differing pixels out of 230,400.
 
-Known open items: antialiased strokes and path coverage still generate geometry on the CPU (a GPU-side stroke expansion primitive is the next candidate); MSAA 2x on D3D12 and Metal remains disabled pending validation on those backends; text is not part of the Auto benchmark.
+Known open items: non-rectangular clips (only rectangular clips are native); antialiased strokes and path coverage still generate geometry on the CPU (a GPU-side stroke expansion primitive is the next candidate); MSAA 2x on D3D12 and Metal remains disabled pending validation on those backends; text is not part of the Auto benchmark.
 
 ## Backend-selectable off-screen renderer
 
