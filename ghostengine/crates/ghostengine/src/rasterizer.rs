@@ -998,6 +998,7 @@ impl Gradient {
     /// Fast radial sampler using squared normalized distance when its
     /// dedicated lookup table is available.
     #[inline]
+    #[cfg_attr(not(feature = "gpu-wgpu"), allow(dead_code))]
     pub(crate) fn sample_radial_raster(&self, squared_position: f32) -> Color {
         let squared_position = if squared_position.is_finite() {
             squared_position.clamp(0.0, 1.0)

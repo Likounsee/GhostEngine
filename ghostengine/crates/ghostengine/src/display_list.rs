@@ -15,9 +15,11 @@ use crate::rasterizer::{
     fill_transformed_rect_radial_gradient_clipped, Gradient,
 };
 use crate::shaping::{ShapedText, ShapingError};
+#[cfg(feature = "gpu-wgpu")]
+use crate::stroke::StrokeCap;
 use crate::stroke::{
     stroke_prepared_path_aa_clipped_with_scratch, stroke_prepared_path_clipped_with_scratch,
-    StrokeCap, StrokeError, StrokeScratch, StrokeStyle,
+    StrokeError, StrokeScratch, StrokeStyle,
 };
 use crate::text::{
     draw_text_box_transformed_clipped, draw_text_shaped_transformed_clipped,

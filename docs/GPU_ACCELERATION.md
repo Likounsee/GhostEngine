@@ -42,6 +42,27 @@ The general-purpose WGSL compute API is a supporting capability and is deliberat
 
 The WGPU off-screen target exposes `last_display_list_stats()` and `GpuFrameStats`. After a successful display-list submission, callers can inspect primitive counts, encoded draw-call count, geometry-buffer upload bytes, gradient-lookup upload bytes, texture pixel bytes uploaded on cache misses, texture-cache hits/misses/evictions and GPU buffer growth events. It also reports the logical CPU bytes retained by the text fallback and shaped-atlas scratch after submission (a retained-memory snapshot, not per-frame allocation volume). Texture-cache upload bytes are tracked separately from vertex-buffer uploads. Four CPU wall-clock counters now expose display-list translation, the combined post-translation phase, resource preparation/staging/uploads before command encoding, and command encoding plus queue submission. The frame stats now also report the number of ordered batches encoded as `HardEdge`, `CpuCoverage` and `GpuMultisample`. These counters expose ordered mixed-coverage execution: hard-edge and CPU-coverage runs remain single-sample, while eligible GPU-MSAA runs render to a transparent multisample overlay, resolve, and composite in display-list order. They do not measure asynchronous GPU execution, swapchain presentation or end-to-end frame latency. The two sub-phase measurements are bounded by the combined post-translation measurement; resource preparation includes validation, CPU staging and resource upload calls rather than claiming to isolate transfer-engine time. They do not measure asynchronous GPU execution, swapchain presentation or end-to-end frame latency; timestamp-query timing and finer-grained upload/encoding separation remain future work.
 
+## Status and validation record
+
+Last updated with the Auto benchmark, `Renderer` and the command inventory above. Percentages are **estimates by the maintainers' assistant from code inspection, not measurements**; they are deliberately conservative, and a feature that has not been validated on physical hardware is not counted as finished.
+
+| Category | Estimate | Basis |
+|---|---|---|
+| Native GPU coverage | about 65% | Of 13 commands, 6 are fully native for their common cases (clear, rectangle batches, rectangle fills, rectangle strokes, textures, gradients); antialiased fills, strokes, lines and text are native only in subsets and otherwise use CPU-generated geometry or coverage. |
+| CPU work removed | about 50% | Rectangle translation is near its floor (about 16 ns per rectangle). Stroke translation is 80% of a GPU stroke frame, antialiased coverage fallbacks and text preparation remain on the CPU. |
+| Auto/GPU/CPU integration | about 80% | Config modes, native window path, multi-workload Auto benchmark with parity guard and application-owned cache, off-screen `Renderer` with CPU fallback. Missing: a re-probe policy, text in the benchmark, device-loss recovery exercised through `Renderer`. |
+| Visual parity | about 70% | Exact match on the `Renderer` demo scene and a passing parity guard on five scenes on one physical GPU; unit parity tests run on llvmpipe; no exhaustive per-command pixel comparison on hardware. |
+| Automated tests | about 75% | 1,000+ unit tests, three-OS CI with all-features, no-default-features and MSRV jobs; GPU tests use whatever adapter exists and skip silently when there is none. |
+| Physical-hardware validation | about 15% | One adapter (NVIDIA GeForce RTX 5080, Vulkan, Windows, driver 621.47) from maintainer runs; no D3D12 or Metal run, no integrated GPU run in this revision, no native-presentation validation. |
+
+Measured on that adapter (maintainer runs; synthetic scenes, 640x360 probe and 1280x720 frame bench):
+
+- `gpu_frame_bench`: 1,000 / 10,000 / 10,000-with-outlines rectangles run in 7 / 20 / 22 us GPU time; prepared replay costs 20 / 60 / 81 us of CPU.
+- Auto probe, median per scene, CPU replay vs GPU frame (translate + submit + GPU execution): rectangles 30 vs 73 us, path fills 1,613 vs 104 us, strokes 5,282 vs 767 us (translate 608, submit 143, GPU 16), gradients 1,097 vs 52 us, textures 1,494 vs 46 us. Each GPU frame carries a fixed 35-60 us submission cost, which is why very cheap CPU scenes (rectangles) do not benefit.
+- `Renderer` CPU/GPU comparison on a translucent-rectangle scene: 0 differing pixels out of 230,400.
+
+Known open items: antialiased strokes and path coverage still generate geometry on the CPU (a GPU-side stroke expansion primitive is the next candidate); MSAA 2x on D3D12 and Metal remains disabled pending validation on those backends; text is not part of the Auto benchmark.
+
 ## Backend-selectable off-screen renderer
 
 `Renderer` (module `renderer`) executes a `DisplayList` on a caller-chosen backend (`Cpu`, `Gpu`, `Auto`), reads the result back as a `Framebuffer` and can switch backend at run time with an explicit CPU fallback. It reuses one GPU context for the `Auto` benchmark and the render target. The Auto benchmark and `GpuAccelerationCache` now live behind `gpu-wgpu` alone (only the windowed `run_with_acceleration_control*` entry points still need `gpu-native-window`). Status: unit tests cover CPU equivalence, resize, switching, the comparator and the non-GPU build; the CPU/GPU parity test ran on llvmpipe only (maximum channel difference 1 on the test scene); it has not been run on a physical GPU.

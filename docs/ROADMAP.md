@@ -61,6 +61,12 @@ Implemented foundations include adapter/device creation, capability-gated MSAA, 
 - [ ] Compile and test the integrated DesktopHost GPU path in hosted Windows/Linux/macOS CI (passed on `bce6488`); run physical Windows/Linux X11/Wayland smoke tests and extend surface lifecycle/pixel-parity coverage. Physical macOS runtime remains unverified.
 - [ ] Obtain exact-HEAD CI and representative physical-device validation evidence before making compatibility or performance claims. Hosted GPU CI passed on source commit `bce6488`; later commits in this continuation are documentation-only and have their own CI runs.
 
+- [x] Replace the single-scene Auto probe with a multi-workload benchmark (rectangles, path fills, strokes, gradients, textures) that compares CPU and GPU pixels and timings, honors an application-owned decision cache keyed on adapter, driver and benchmark version, and reports per-phase timings. Validated on one physical adapter (RTX 5080, Vulkan); text is not part of the benchmark and no D3D12, Metal or integrated-GPU run exists yet.
+- [x] Provide a backend-selectable off-screen `Renderer` (CPU, GPU, Auto) with explicit CPU fallback, framebuffer readback and a public CPU/GPU comparator.
+- [x] Resolve the translucent `fill_rects` semantic difference (source-over on both backends).
+- [ ] Move antialiased stroke and path-coverage generation off the CPU (stroke translation is about 80% of a GPU stroke frame on the reference adapter).
+- [ ] Re-validate MSAA 2x on D3D12 and Metal before enabling it; it stays disabled until then.
+
 No GPU support or performance claim is complete until it works on real hardware and passes correctness tests. The CPU renderer remains a supported fallback; enabling the optional GPU feature must not make it mandatory.
 
 ## 3. 3D rendering — separate future project
