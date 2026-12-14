@@ -1796,17 +1796,8 @@ impl<'a> GpuOffscreenTarget<'a> {
             antialiasing == GpuAntialiasingMode::Multisample || sample_count == 1,
             "CPU-coverage mode must use a single-sample target"
         );
-        debug_assert!(
+        assert!(
             sample_count == 1
-                || (sample_count == 2
-                    && context
-                        ._adapter
-                        .get_texture_format_features(wgpu::TextureFormat::Rgba8Unorm)
-                        .flags
-                        .contains(
-                            wgpu::TextureFormatFeatureFlags::MULTISAMPLE_X2
-                                | wgpu::TextureFormatFeatureFlags::MULTISAMPLE_RESOLVE
-                        ))
                 || (sample_count == 4
                     && context
                         ._adapter
@@ -1816,7 +1807,7 @@ impl<'a> GpuOffscreenTarget<'a> {
                             wgpu::TextureFormatFeatureFlags::MULTISAMPLE_X4
                                 | wgpu::TextureFormatFeatureFlags::MULTISAMPLE_RESOLVE
                         )),
-            "forced sample count must be supported by the active adapter"
+            "WGPU render pipelines support only 1x or 4x multisampling, and 4x must support resolve"
         );
         let multisample_attachment =
             create_multisample_attachment(&context, width, height, sample_count);
@@ -9459,7 +9450,7 @@ mod compute_pipeline_tests {
     #[cfg(any(target_os = "windows", target_os = "macos"))]
     #[test]
     #[ignore = "requires a physical D3D12 or Metal adapter; run explicitly on the target machine"]
-    fn physical_backend_2x_msaa_validation() {
+    fn physical_backend_4x_msaa_validation() {
         #[cfg(target_os = "windows")]
         let (backends, expected_backend) = (wgpu::Backends::DX12, "Dx12");
         #[cfg(target_os = "macos")]
@@ -9498,8 +9489,8 @@ mod compute_pipeline_tests {
             .get_texture_format_features(wgpu::TextureFormat::Rgba8Unorm)
             .flags;
         assert!(
-            flags.contains(Flags::MULTISAMPLE_X2 | Flags::MULTISAMPLE_RESOLVE),
-            "the physical adapter does not advertise resolvable 2x MSAA for Rgba8Unorm: {flags:?}"
+            flags.contains(Flags::MULTISAMPLE_X4 | Flags::MULTISAMPLE_RESOLVE),
+            "the physical adapter does not advertise resolvable 4x MSAA for Rgba8Unorm: {flags:?}"
         );
 
         let width = 36;
@@ -9559,10 +9550,10 @@ mod compute_pipeline_tests {
             width,
             height,
             GpuAntialiasingMode::Multisample,
-            2,
+            4,
         )
-        .expect("create physical 2x MSAA target");
-        assert_eq!(target.antialiasing_sample_count(), 2);
+        .expect("create physical 4x MSAA target");
+        assert_eq!(target.antialiasing_sample_count(), 4);
 
         // Separate clear/readback and hard-edge rendering from the MSAA
         // overlay path. If either baseline fails, the later pixel mismatch
@@ -9582,7 +9573,7 @@ mod compute_pipeline_tests {
             y: u32,
         ) -> [u8; 4] {
             let buffer = context._device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("GhostEngine 2x diagnostic texture pixel readback"),
+                label: Some("GhostEngine 4x diagnostic texture pixel readback"),
                 size: 256,
                 usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
                 mapped_at_creation: false,
@@ -9591,7 +9582,7 @@ mod compute_pipeline_tests {
                 context
                     ._device
                     .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                        label: Some("GhostEngine 2x diagnostic texture pixel encoder"),
+                        label: Some("GhostEngine 4x diagnostic texture pixel encoder"),
                     });
             encoder.copy_texture_to_buffer(
                 wgpu::TexelCopyTextureInfo {
@@ -9635,7 +9626,7 @@ mod compute_pipeline_tests {
         }
 
         // Isolate the triangle pipeline from DisplayList batching and coverage
-        // run selection. A passing 1x draw plus an empty 2x resolve localizes
+        // run selection. A passing 1x draw plus an empty 4x resolve localizes
         // the failure to the native multisample attachment/resolve path.
         let direct_triangle = GpuTriangle::new(
             [
@@ -9661,35 +9652,35 @@ mod compute_pipeline_tests {
             .read_pixels()
             .expect("read direct 1x triangle diagnostic");
         let direct_1x_geometry = pixel_rgba_at(&direct_1x_pixels, width, 17, 12);
-        println!("2x isolation: direct 1x triangle interior (17, 12) = {direct_1x_geometry:?}");
+        println!("4x isolation: direct 1x triangle interior (17, 12) = {direct_1x_geometry:?}");
         assert_eq!(
             direct_1x_geometry,
             [25, 175, 225, 255],
             "the single-sample triangle pipeline must render the diagnostic geometry"
         );
 
-        let mut direct_2x = GpuOffscreenTarget::new_with_context_and_sample_count(
+        let mut direct_4x = GpuOffscreenTarget::new_with_context_and_sample_count(
             context.clone(),
             width,
             height,
             GpuAntialiasingMode::Multisample,
-            2,
+             4,
         )
-        .expect("create direct 2x triangle diagnostic target");
-        direct_2x
+        .expect("create direct 4x triangle diagnostic target");
+        direct_4x
             .render_triangles(&[direct_triangle], direct_clear)
-            .expect("render direct 2x triangle diagnostic");
-        let direct_2x_pixels = direct_2x
+            .expect("render direct 4x triangle diagnostic");
+        let direct_4x_pixels = direct_4x
             .read_pixels()
-            .expect("read direct 2x triangle diagnostic");
-        let direct_2x_overlay = direct_2x
+            .expect("read direct 4x triangle diagnostic");
+        let direct_4x_overlay = direct_4x
             ._multisample_resolve_texture
             .as_ref()
             .map(|texture| texture_pixel_at(&context, texture, 17, 12));
         println!(
-            "2x isolation: direct 2x triangle interior (17, 12) = {:?}; resolved overlay = {:?}",
-            pixel_rgba_at(&direct_2x_pixels, width, 17, 12),
-            direct_2x_overlay,
+            "4x isolation: direct 4x triangle interior (17, 12) = {:?}; resolved overlay = {:?}",
+            pixel_rgba_at(&direct_4x_pixels, width, 17, 12),
+            direct_4x_overlay,
         );
 
         let mut clear_only = crate::DisplayList::new();
@@ -9699,19 +9690,19 @@ mod compute_pipeline_tests {
             width,
             height,
             GpuAntialiasingMode::Multisample,
-            2,
+             4,
         )
-        .expect("create 2x clear-only diagnostic target");
+        .expect("create 4x clear-only diagnostic target");
         clear_target
             .render_display_list(&clear_only)
-            .expect("render 2x clear-only diagnostic");
+            .expect("render 4x clear-only diagnostic");
         let clear_pixels = clear_target
             .read_pixels()
-            .expect("read 2x clear-only diagnostic");
+            .expect("read 4x clear-only diagnostic");
         assert_eq!(
             &clear_pixels[background_offset..background_offset + 4],
             &[clear.r, clear.g, clear.b, clear.a],
-            "2x clear-only baseline must preserve the requested opaque background"
+            "4x clear-only baseline must preserve the requested opaque background"
         );
 
         let mut hard_edge_only = crate::DisplayList::new();
@@ -9725,21 +9716,21 @@ mod compute_pipeline_tests {
             width,
             height,
             GpuAntialiasingMode::Multisample,
-            2,
+             4,
         )
-        .expect("create 2x hard-edge diagnostic target");
+        .expect("create 4x hard-edge diagnostic target");
         hard_edge_target
             .render_display_list(&hard_edge_only)
-            .expect("render 2x hard-edge-only diagnostic");
+            .expect("render 4x hard-edge-only diagnostic");
         let hard_edge_pixels = hard_edge_target
             .read_pixels()
-            .expect("read 2x hard-edge-only diagnostic");
+            .expect("read 4x hard-edge-only diagnostic");
         assert_eq!(
             &hard_edge_pixels[background_offset..background_offset + 4],
             &[clear.r, clear.g, clear.b, clear.a],
-            "2x hard-edge baseline must preserve the background outside geometry"
+            "4x hard-edge baseline must preserve the background outside geometry"
         );
-        println!("2x diagnostics: clear-only and hard-edge-only background baselines passed");
+        println!("4x diagnostics: clear-only and hard-edge-only background baselines passed");
 
         // Incremental full-fixture probes identify which ordered stage first
         // changes an untouched background pixel on a physical adapter.
@@ -9841,15 +9832,15 @@ mod compute_pipeline_tests {
                 width,
                 height,
                 GpuAntialiasingMode::Multisample,
-                2,
+            4,
             )
-            .expect("create incremental 2x diagnostic target");
+            .expect("create incremental 4x diagnostic target");
             stage_target
                 .render_display_list(&stage_list)
-                .expect("render incremental 2x diagnostic stage");
+                .expect("render incremental 4x diagnostic stage");
             let stage_stats = stage_target.last_display_list_stats();
             println!(
-                "2x stage {stage_name}: rectangles={}, triangles={}, hard-edge batches={}, MSAA batches={}, CPU-coverage batches={}",
+                "4x stage {stage_name}: rectangles={}, triangles={}, hard-edge batches={}, MSAA batches={}, CPU-coverage batches={}",
                 stage_stats.rectangle_instances,
                 stage_stats.triangles,
                 stage_stats.hard_edge_batches,
@@ -9858,7 +9849,7 @@ mod compute_pipeline_tests {
             );
             let stage_pixels = stage_target
                 .read_pixels()
-                .expect("read incremental 2x diagnostic stage");
+                .expect("read incremental 4x diagnostic stage");
             let resolved_background = stage_target
                 ._multisample_resolve_texture
                 .as_ref()
@@ -9868,7 +9859,7 @@ mod compute_pipeline_tests {
                 .as_ref()
                 .map(|texture| texture_pixel_at(&context, texture, 17, 12));
             println!(
-                "2x stage {stage_name}: authoritative background (1, 1) = {:?}; resolved overlay background = {:?}; resolved overlay geometry (17, 12) = {:?}",
+                "4x stage {stage_name}: authoritative background (1, 1) = {:?}; resolved overlay background = {:?}; resolved overlay geometry (17, 12) = {:?}",
                 pixel_rgba_at(&stage_pixels, width, 1, 1),
                 resolved_background,
                 resolved_geometry,
@@ -9877,7 +9868,7 @@ mod compute_pipeline_tests {
 
         target
             .render_display_list(&list)
-            .expect("render mixed hard-edge/2x-MSAA display list");
+            .expect("render mixed hard-edge/4x-MSAA display list");
         let stats = target.last_display_list_stats();
         assert!(
             stats.hard_edge_batches >= 2,
@@ -9885,14 +9876,14 @@ mod compute_pipeline_tests {
         );
         assert!(
             stats.gpu_multisample_batches > 0,
-            "the antialiased path must execute through the native 2x-MSAA pipeline: {stats:?}"
+            "the antialiased path must execute through the native 4x-MSAA pipeline: {stats:?}"
         );
         assert_eq!(
             stats.cpu_coverage_batches, 0,
             "the supported validation fixture must not silently use CPU coverage: {stats:?}"
         );
 
-        let gpu_pixels = target.read_pixels().expect("read 2x-MSAA output");
+        let gpu_pixels = target.read_pixels().expect("read 4x-MSAA output");
         fn pixel(pixels: &[u8], width: u32, x: usize, y: usize) -> &[u8] {
             let offset = (y * width as usize + x) * 4;
             &pixels[offset..offset + 4]
@@ -9907,17 +9898,17 @@ mod compute_pipeline_tests {
                 let expected = ((u16::from(cpu[channel]) * u16::from(cpu[3]) + 127) / 255) as u8;
                 assert!(
                     gpu[channel].abs_diff(expected) <= 1,
-                    "2x-MSAA pixel ({x}, {y}) channel {channel}: GPU={} CPU-premultiplied={expected}",
+                    "4x-MSAA pixel ({x}, {y}) channel {channel}: GPU={} CPU-premultiplied={expected}",
                     gpu[channel],
                 );
             }
             assert_eq!(
                 gpu[3], cpu[3],
-                "2x-MSAA alpha mismatch at fully covered pixel ({x}, {y})"
+                "4x-MSAA alpha mismatch at fully covered pixel ({x}, {y})"
             );
         }
         println!(
-            "2x MSAA PASS: backend={}, adapter={}, hard-edge batches={}, MSAA batches={}, CPU-coverage batches={}",
+            "4x MSAA PASS: backend={}, adapter={}, hard-edge batches={}, MSAA batches={}, CPU-coverage batches={}",
             context.adapter_info.backend,
             context.adapter_info.name,
             stats.hard_edge_batches,
@@ -10998,170 +10989,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         }
     }
 
-    #[cfg_attr(
-        any(target_os = "macos", target_os = "windows"),
-        ignore = "native 2x overlay currently resolves path interiors transparent on Metal and D3D12"
-    )]
-    #[test]
-    fn two_sample_msaa_overlay_preserves_prior_hard_edges_and_background() {
-        let Some(context) = test_context() else {
-            return;
-        };
 
-        use wgpu::TextureFormatFeatureFlags as Flags;
-        let flags = context
-            ._adapter
-            .get_texture_format_features(wgpu::TextureFormat::Rgba8Unorm)
-            .flags;
-        if !flags.contains(Flags::MULTISAMPLE_X2 | Flags::MULTISAMPLE_RESOLVE) {
-            return;
-        }
-
-        let clear = crate::Color::rgb(11, 17, 23);
-        let mut hard_edge_only = crate::DisplayList::new();
-        hard_edge_only.clear_color(clear);
-        hard_edge_only.fill_rects(
-            &[crate::Rect::new(2, 2, 8, 7)],
-            crate::Color::rgb(221, 43, 29),
-        );
-        let mut hard_edge_target = GpuOffscreenTarget::new_with_context_and_sample_count(
-            context.clone(),
-            40,
-            32,
-            GpuAntialiasingMode::Multisample,
-            2,
-        )
-        .expect("create isolated two-sample hard-edge target");
-        hard_edge_target
-            .render_display_list(&hard_edge_only)
-            .expect("render hard-edge-only two-sample baseline");
-        let hard_edge_pixels = hard_edge_target
-            .read_pixels()
-            .expect("read hard-edge-only two-sample baseline");
-        let baseline_offset = (4 * 40 + 4) * 4;
-        assert_eq!(
-            &hard_edge_pixels[baseline_offset..baseline_offset + 4],
-            &[221, 43, 29, 255],
-            "the prior hard-edge rectangle must be present before any MSAA run"
-        );
-
-        let mut list = crate::DisplayList::new();
-        list.clear_color(clear);
-        list.fill_rects(
-            &[crate::Rect::new(2, 2, 8, 7)],
-            crate::Color::rgb(221, 43, 29),
-        );
-
-        let mut path = crate::Path::new();
-        path.move_to(crate::Vector::new(14.25, 4.5))
-            .line_to(crate::Vector::new(31.0, 7.25))
-            .line_to(crate::Vector::new(22.0, 24.5))
-            .close();
-        list.fill_path_aa(
-            path,
-            crate::Transform2D::IDENTITY,
-            crate::Color::rgba(30, 190, 230, 255),
-            0.25,
-        )
-        .expect("record isolated two-sample native-MSAA path");
-
-        list.fill_rects(
-            &[crate::Rect::new(32, 23, 6, 6)],
-            crate::Color::rgb(43, 197, 91),
-        );
-
-        let mut cpu_reference =
-            crate::Framebuffer::new(40, 32, clear).expect("create CPU reference");
-        crate::DisplayListRenderer::new().replay(&list, &mut cpu_reference);
-        let cpu_pixels: Vec<u8> = cpu_reference
-            .pixels()
-            .iter()
-            .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
-            .collect();
-
-        let mut target = GpuOffscreenTarget::new_with_context_and_sample_count(
-            context,
-            40,
-            32,
-            GpuAntialiasingMode::Multisample,
-            2,
-        )
-        .expect("create forced two-sample target");
-        target.capture_pre_msaa_pixel = true;
-        target
-            .render_display_list(&list)
-            .expect("render isolated two-sample overlay sequence");
-        assert!(
-            target.pre_msaa_hard_edge_runs > 0,
-            "a hard-edge coverage run must precede the native-MSAA run"
-        );
-        assert_eq!(
-            target.last_pre_msaa_rectangle_range,
-            Some((0, 1)),
-            "the first hard-edge rectangle must occupy the first uploaded instance"
-        );
-        let uploaded_rectangle = target
-            .last_pre_msaa_rectangle_gpu_instance
-            .expect("read back the actual GPU rectangle instance before MSAA");
-        for (actual, expected) in uploaded_rectangle.into_iter().zip([
-            2.0,
-            2.0,
-            8.0,
-            7.0,
-            221.0 / 255.0,
-            43.0 / 255.0,
-            29.0 / 255.0,
-            1.0,
-        ]) {
-            assert!(
-                (actual - expected).abs() <= 1.0 / 255.0,
-                "uploaded rectangle instance must match the translated rectangle: {uploaded_rectangle:?}"
-            );
-        }
-        assert_eq!(
-            target.last_pre_msaa_pixel,
-            Some([221, 43, 29, 255]),
-            "the prior hard-edge rectangle must still be in the authoritative target before the MSAA run"
-        );
-        let stats = target.last_display_list_stats();
-        assert!(stats.gpu_multisample_batches > 0);
-        assert!(stats.hard_edge_batches >= 2);
-
-        let resolved_overlay = target
-            ._multisample_resolve_texture
-            .as_ref()
-            .expect("forced two-sample target must retain its resolve overlay");
-        let untouched_overlay_pixel =
-            super::tests::read_texture_pixel(&target.context, resolved_overlay, 4, 4);
-        assert_eq!(
-            untouched_overlay_pixel,
-            [0, 0, 0, 0],
-            "the resolved MSAA overlay must remain transparent outside the path"
-        );
-        let covered_overlay_pixel =
-            super::tests::read_texture_pixel(&target.context, resolved_overlay, 22, 12);
-        assert_eq!(
-            covered_overlay_pixel,
-            [30, 190, 230, 255],
-            "the resolved MSAA overlay must contain the fully covered path interior"
-        );
-        let gpu_pixels = target.read_pixels().expect("read two-sample output");
-        fn pixel_at(pixels: &[u8], x: usize, y: usize) -> &[u8] {
-            let offset = (y * 40 + x) * 4;
-            &pixels[offset..offset + 4]
-        }
-
-        // These pixels isolate overlay composition from translucent texture
-        // and gradient sampling: prior and trailing hard edges must survive the
-        // native-MSAA run, and untouched pixels must stay clear.
-        for (x, y) in [(4, 4), (34, 25), (0, 0), (38, 2), (22, 12)] {
-            super::tests::assert_premultiplied_rgba_matches_cpu(
-                pixel_at(&gpu_pixels, x, y),
-                pixel_at(&cpu_pixels, x, y),
-                &format!("isolated 2x overlay/resolve pixel ({x}, {y})"),
-            );
-        }
-    }
 
     #[test]
     fn multisample_texture_draws_preserve_prior_target_content() {
@@ -11248,66 +11076,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         }
     }
 
-    #[cfg_attr(
-        any(target_os = "windows", target_os = "macos"),
-        ignore = "native 2x resolve is advertised but returns transparent on D3D12 and Metal; production selects 4x or CPU coverage"
-    )]
-    #[test]
-    fn two_sample_msaa_direct_triangle_resolve_preserves_opaque_interior() {
-        let Some(context) = test_context() else {
-            return;
-        };
 
-        use wgpu::TextureFormatFeatureFlags as Flags;
-        let flags = context
-            ._adapter
-            .get_texture_format_features(wgpu::TextureFormat::Rgba8Unorm)
-            .flags;
-        if !flags.contains(Flags::MULTISAMPLE_X2 | Flags::MULTISAMPLE_RESOLVE) {
-            return;
-        }
-
-        let clear = crate::Color::rgb(11, 17, 23);
-        let color = crate::Color::rgb(30, 190, 230);
-        let triangle = super::GpuTriangle::new(
-            [
-                crate::Vector::new(14.25, 4.5),
-                crate::Vector::new(31.0, 7.25),
-                crate::Vector::new(22.0, 24.5),
-            ],
-            super::GpuColor::from(color),
-        );
-        let mut target = GpuOffscreenTarget::new_with_context_and_sample_count(
-            context,
-            40,
-            32,
-            GpuAntialiasingMode::Multisample,
-            2,
-        )
-        .expect("create forced two-sample direct-triangle target");
-
-        target
-            .render_triangles(&[triangle], super::GpuColor::from(clear))
-            .expect("render opaque triangle directly into the two-sample target");
-        let resolved_overlay = target
-            ._multisample_resolve_texture
-            .as_ref()
-            .expect("forced two-sample target has a resolved overlay");
-        let overlay_pixel =
-            super::tests::read_texture_pixel(&target.context, resolved_overlay, 22, 12);
-        let pixels = target
-            .read_pixels()
-            .expect("read directly resolved two-sample triangle");
-
-        let offset = (12 * 40 + 22) * 4;
-        let background_offset = 0;
-        assert_eq!(
-            &pixels[offset..offset + 4],
-            &[30, 190, 230, 255],
-            "the direct two-sample triangle pipeline must resolve a fully covered interior pixel; resolved overlay pixel: {overlay_pixel:?}; untouched target pixel: {:?}",
-            &pixels[background_offset..background_offset + 4]
-        );
-    }
 
     #[test]
     fn multisample_interleaved_translucent_textures_and_gradients_match_cpu_reference() {
