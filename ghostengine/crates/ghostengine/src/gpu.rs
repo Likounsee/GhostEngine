@@ -14229,8 +14229,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             .enumerate()
         {
             for channel in 0..3 {
-                let expected =
-                    ((u16::from(cpu[channel]) * u16::from(cpu[3]) + 127) / 255) as u8;
+                let expected = ((u16::from(cpu[channel]) * u16::from(cpu[3]) + 127) / 255) as u8;
                 let difference = gpu[channel].abs_diff(expected);
                 assert!(
                     difference <= 5,
