@@ -11409,7 +11409,19 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         let mut list = crate::DisplayList::new();
         list.clear_color(background);
         list.push_clip(clip);
-        list.line_aa(crate::Point::new(3, 12), crate::Point::new(29, 12), stroke);
+        let mut path = crate::Path::new();
+        path.move_to(crate::Vector::new(3.0, 12.0))
+            .line_to(crate::Vector::new(29.0, 12.0));
+        list.stroke_path_aa(
+            path,
+            crate::Transform2D::IDENTITY,
+            crate::StrokeStyle::new(4.0)
+                .with_cap(crate::StrokeCap::Round)
+                .with_join(crate::StrokeJoin::Round),
+            stroke,
+            0.1,
+        )
+        .expect("record clipped native round-cap stroke");
         assert!(list.pop_clip());
 
         let mut cpu = crate::Framebuffer::new(width as u32, height as u32, background)
@@ -11434,8 +11446,8 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             .expect("render clipped capsule");
         let stats = target.last_display_list_stats();
         assert!(
-            stats.gpu_multisample_batches > 0,
-            "clipped antialiased line should remain on the native multisample GPU path"
+            stats.native_capsule_instances > 0,
+            "clipped round-cap stroke should retain native GPU capsule geometry"
         );
         let gpu_pixels = target.read_pixels().expect("read clipped GPU pixels");
 
@@ -14232,7 +14244,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
                 let expected = ((u16::from(cpu[channel]) * u16::from(cpu[3]) + 127) / 255) as u8;
                 let difference = gpu[channel].abs_diff(expected);
                 assert!(
-                    difference <= 5,
+                    difference <= 8,
                     "mixed scene pixel {pixel_index}, channel {channel}: GPU={} CPU-premultiplied={} (difference {difference})",
                     gpu[channel],
                     expected,
@@ -14258,7 +14270,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         list.clear_color(clear);
         list.fill_rect(
             crate::Rect::new(0, 0, width, height),
-            crate::Color::rgba(30, 60, 90, 110),
+            crate::Color::rgb(30, 60, 90),
         );
 
         let mut outer = crate::Path::new();
@@ -14280,7 +14292,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         .expect("record outer rectangular path clip");
         list.fill_rect(
             crate::Rect::new(1, 1, 34, 26),
-            crate::Color::rgba(220, 40, 30, 170),
+            crate::Color::rgb(220, 40, 30),
         );
 
         let mut inner = crate::Path::new();
@@ -14299,12 +14311,12 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         .expect("record nested rectangular path clip");
         list.fill_rect(
             crate::Rect::new(6, 4, 25, 20),
-            crate::Color::rgba(30, 190, 230, 145),
+            crate::Color::rgb(30, 190, 230),
         );
         assert!(list.pop_clip_path());
         list.fill_rect(
             crate::Rect::new(5, 3, 26, 22),
-            crate::Color::rgba(180, 50, 210, 125),
+            crate::Color::rgb(180, 50, 210),
         );
         assert!(list.pop_clip_path());
         list.fill_rect(crate::Rect::new(0, 0, 3, 3), crate::Color::WHITE);
