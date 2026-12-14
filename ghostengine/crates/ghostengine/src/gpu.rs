@@ -14175,4 +14175,98 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     }
 
 
+
+    #[test]
+    fn nested_integral_rectangular_path_clips_stay_gpu_native_and_match_cpu() {
+        let Some(context) = test_context() else {
+            return;
+        };
+        let (width, height) = (36, 28);
+        let clear = crate::Color::rgb(11, 17, 23);
+        let mut list = crate::DisplayList::new();
+        list.clear_color(clear);
+        list.fill_rect(
+            crate::Rect::new(0, 0, width, height),
+            crate::Color::rgba(30, 60, 90, 110),
+        );
+
+        let mut outer = crate::Path::new();
+        outer.move_to(crate::Vector::new(4.0, 2.0))
+            .line_to(crate::Vector::new(30.0, 2.0))
+            .line_to(crate::Vector::new(30.0, 24.0))
+            .line_to(crate::Vector::new(4.0, 24.0))
+            .close();
+        list.push_clip_path(
+            outer,
+            crate::Transform2D::IDENTITY,
+            0.25,
+            crate::ClipFillRule::NonZero,
+        )
+        .expect("record outer rectangular path clip");
+        list.fill_rect(
+            crate::Rect::new(1, 1, 34, 26),
+            crate::Color::rgba(220, 40, 30, 170),
+        );
+
+        let mut inner = crate::Path::new();
+        inner.move_to(crate::Vector::new(10.0, 6.0))
+            .line_to(crate::Vector::new(25.0, 6.0))
+            .line_to(crate::Vector::new(25.0, 19.0))
+            .line_to(crate::Vector::new(10.0, 19.0))
+            .close();
+        list.push_clip_path(
+            inner,
+            crate::Transform2D::IDENTITY,
+            0.25,
+            crate::ClipFillRule::EvenOdd,
+        )
+        .expect("record nested rectangular path clip");
+        list.fill_rect(
+            crate::Rect::new(6, 4, 25, 20),
+            crate::Color::rgba(30, 190, 230, 145),
+        );
+        assert!(list.pop_clip_path());
+        list.fill_rect(
+            crate::Rect::new(5, 3, 26, 22),
+            crate::Color::rgba(180, 50, 210, 125),
+        );
+        assert!(list.pop_clip_path());
+        list.fill_rect(
+            crate::Rect::new(0, 0, 3, 3),
+            crate::Color::WHITE,
+        );
+
+        let mut cpu_target = crate::Framebuffer::new(width, height, clear)
+            .expect("create nested path-clip CPU reference");
+        crate::DisplayListRenderer::new().replay(&list, &mut cpu_target);
+        let cpu_pixels: Vec<u8> = cpu_target
+            .pixels()
+            .iter()
+            .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
+            .collect();
+
+        let mut gpu_target = GpuOffscreenTarget::new_with_antialiasing(
+            &context,
+            width,
+            height,
+            GpuAntialiasingMode::CpuCoverage,
+        )
+        .expect("create nested path-clip GPU target");
+        gpu_target.render_display_list(&list).expect("render nested path clips");
+        let stats = gpu_target.last_display_list_stats();
+        assert_eq!(
+            stats.texture_quads, 0,
+            "integral rectangular path clips must not trigger the full-frame CPU texture fallback"
+        );
+        assert!(
+            stats.rectangle_instances >= 3,
+            "clipped fills should be emitted as native GPU rectangle instances"
+        );
+        assert_premultiplied_rgba_matches_cpu(
+            &gpu_target.read_pixels().expect("read nested path-clip GPU pixels"),
+            &cpu_pixels,
+            "nested integral rectangular path clips",
+        );
+    }
+
 }
