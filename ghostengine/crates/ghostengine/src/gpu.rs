@@ -11387,6 +11387,138 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     }
 
     #[test]
+    fn analytic_acute_round_join_capsules_msaa_match_cpu_for_stable_pixels() {
+        let Some(context) = test_context() else {
+            return;
+        };
+        let flags = context
+            ._adapter
+            .get_texture_format_features(wgpu::TextureFormat::Rgba8Unorm)
+            .flags;
+        if !flags.contains(
+            wgpu::TextureFormatFeatureFlags::MULTISAMPLE_X4
+                | wgpu::TextureFormatFeatureFlags::MULTISAMPLE_RESOLVE,
+        ) {
+            return;
+        }
+
+        let background = crate::Color::rgb(17, 23, 31);
+        let mut list = crate::DisplayList::new();
+        list.clear_color(background);
+        let mut path = crate::Path::new();
+        path.move_to(crate::Vector::new(4.0, 20.0))
+            .line_to(crate::Vector::new(16.0, 4.0))
+            .line_to(crate::Vector::new(20.0, 20.0));
+        list.stroke_path_aa(
+            path,
+            crate::Transform2D::IDENTITY,
+            crate::StrokeStyle::new(4.0)
+                .with_cap(crate::StrokeCap::Round)
+                .with_join(crate::StrokeJoin::Round),
+            crate::Color::rgb(231, 71, 43),
+            0.1,
+        )
+        .expect("record acute opaque round-join stroke");
+
+        let mut cpu = crate::Framebuffer::new(28, 26, background)
+            .expect("create acute CPU reference");
+        crate::DisplayListRenderer::new().replay(&list, &mut cpu);
+        let cpu_pixels: Vec<u8> = cpu.pixels().iter()
+            .flat_map(|p| [p.r, p.g, p.b, p.a]).collect();
+
+        let mut target = GpuOffscreenTarget::new_with_context_and_sample_count(
+            context, 28, 26, GpuAntialiasingMode::Multisample, 4,
+        ).expect("create acute 4x MSAA target");
+        target.render_display_list(&list).expect("render acute analytic capsules");
+        let stats = target.last_display_list_stats();
+        assert_eq!(stats.native_capsule_instances, 2);
+        assert!(stats.gpu_multisample_batches > 0);
+        let gpu_pixels = target.read_pixels().expect("read acute GPU pixels");
+
+        let segments = [((4.0_f32, 20.0_f32), (16.0_f32, 4.0_f32)),
+                        ((16.0_f32, 4.0_f32), (20.0_f32, 20.0_f32))];
+        let radius = 2.0_f32;
+        let mut compared = 0;
+        for y in 0..26_usize {
+            for x in 0..28_usize {
+                let p = (x as f32 + 0.5, y as f32 + 0.5);
+                let distance = segments.iter().map(|(a,b)| {
+                    let d=(b.0-a.0,b.1-a.1); let q=(p.0-a.0,p.1-a.1);
+                    let len=d.0*d.0+d.1*d.1;
+                    let t=((q.0*d.0+q.1*d.1)/len).clamp(0.0,1.0);
+                    (p.0-(a.0+t*d.0)).hypot(p.1-(a.1+t*d.1))
+                }).fold(f32::INFINITY,f32::min);
+                if (distance-radius).abs() < 1.0 { continue; }
+                let offset=(y*28+x)*4;
+                super::tests::assert_premultiplied_rgba_matches_cpu(
+                    &gpu_pixels[offset..offset+4], &cpu_pixels[offset..offset+4],
+                    &format!("acute round join stable pixel ({x},{y})"),
+                );
+                compared += 1;
+            }
+        }
+        assert!(compared > 28*26/2);
+    }
+
+    #[test]
+    fn analytic_retraced_round_capsules_msaa_match_cpu_for_stable_pixels() {
+        let Some(context) = test_context() else {
+            return;
+        };
+        let flags = context
+            ._adapter
+            .get_texture_format_features(wgpu::TextureFormat::Rgba8Unorm)
+            .flags;
+        if !flags.contains(
+            wgpu::TextureFormatFeatureFlags::MULTISAMPLE_X4
+                | wgpu::TextureFormatFeatureFlags::MULTISAMPLE_RESOLVE,
+        ) {
+            return;
+        }
+
+        let background = crate::Color::rgb(17, 23, 31);
+        let stroke = crate::Color::rgb(231, 71, 43);
+        let mut list = crate::DisplayList::new();
+        list.clear_color(background);
+        let mut path = crate::Path::new();
+        path.move_to(crate::Vector::new(4.0, 12.0))
+            .line_to(crate::Vector::new(24.0, 12.0))
+            .line_to(crate::Vector::new(4.0, 12.0));
+        list.stroke_path_aa(
+            path, crate::Transform2D::IDENTITY,
+            crate::StrokeStyle::new(4.0)
+                .with_cap(crate::StrokeCap::Round)
+                .with_join(crate::StrokeJoin::Round),
+            stroke, 0.1,
+        ).expect("record retraced opaque stroke");
+
+        let mut cpu=crate::Framebuffer::new(30,24,background).expect("create retraced CPU reference");
+        crate::DisplayListRenderer::new().replay(&list,&mut cpu);
+        let cpu_pixels:Vec<u8>=cpu.pixels().iter().flat_map(|p|[p.r,p.g,p.b,p.a]).collect();
+        let mut target=GpuOffscreenTarget::new_with_context_and_sample_count(
+            context,30,24,GpuAntialiasingMode::Multisample,4,
+        ).expect("create retraced 4x MSAA target");
+        target.render_display_list(&list).expect("render retraced analytic capsules");
+        let stats=target.last_display_list_stats();
+        assert_eq!(stats.native_capsule_instances,2);
+        let gpu_pixels=target.read_pixels().expect("read retraced GPU pixels");
+
+        // For this retraced geometry the union is a single capsule. Compare
+        // every stable pixel, including the two cap interiors and stroke body.
+        for y in 0..24_usize {
+            for x in 0..30_usize {
+                let distance=(y as f32+0.5-12.0).abs();
+                if (distance-2.0).abs()<1.0 { continue; }
+                let offset=(y*30+x)*4;
+                super::tests::assert_premultiplied_rgba_matches_cpu(
+                    &gpu_pixels[offset..offset+4],&cpu_pixels[offset..offset+4],
+                    &format!("retraced capsule stable pixel ({x},{y})"),
+                );
+            }
+        }
+    }
+
+    #[test]
     fn analytic_round_join_polyline_capsules_msaa_match_cpu_for_interior_and_exterior_pixels() {
         let Some(context) = test_context() else {
             return;
