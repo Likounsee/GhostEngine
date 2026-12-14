@@ -42,16 +42,29 @@ fn gpu_rectangular_path_clip(
     width: u32,
     height: u32,
 ) -> Option<Rect> {
-    if !transform.is_finite() || !tolerance.is_finite() || tolerance <= 0.0 { return None; }
+    if !transform.is_finite() || !tolerance.is_finite() || tolerance <= 0.0 {
+        return None;
+    }
     let flattened = path.try_flatten(tolerance).ok()?;
-    if flattened.subpaths.len() != 1 { return None; }
+    if flattened.subpaths.len() != 1 {
+        return None;
+    }
     let contour = &flattened.subpaths[0];
-    if !contour.closed || contour.points.len() != 4 { return None; }
+    if !contour.closed || contour.points.len() != 4 {
+        return None;
+    }
     let snap_near_integer = |value: f32| {
         let nearest = value.round();
-        if (value - nearest).abs() <= 0.0001 { nearest } else { value }
+        if (value - nearest).abs() <= 0.0001 {
+            nearest
+        } else {
+            value
+        }
     };
-    let points = contour.points.iter().copied()
+    let points = contour
+        .points
+        .iter()
+        .copied()
         .map(|point| {
             let transformed = transform.transform_point(point);
             crate::Vector::new(
@@ -60,34 +73,79 @@ fn gpu_rectangular_path_clip(
             )
         })
         .collect::<Vec<_>>();
-    if points.iter().any(|point| !point.x.is_finite() || !point.y.is_finite()) { return None; }
+    if points
+        .iter()
+        .any(|point| !point.x.is_finite() || !point.y.is_finite())
+    {
+        return None;
+    }
     for index in 0..4 {
         let a = points[index];
         let b = points[(index + 1) % 4];
-        if !((a.y == b.y && a.x != b.x) || (a.x == b.x && a.y != b.y)) { return None; }
+        if !((a.y == b.y && a.x != b.x) || (a.x == b.x && a.y != b.y)) {
+            return None;
+        }
     }
-    let left = points.iter().map(|point| point.x).fold(f32::INFINITY, f32::min);
-    let right = points.iter().map(|point| point.x).fold(f32::NEG_INFINITY, f32::max);
-    let top = points.iter().map(|point| point.y).fold(f32::INFINITY, f32::min);
-    let bottom = points.iter().map(|point| point.y).fold(f32::NEG_INFINITY, f32::max);
-    if [left, right, top, bottom].iter().any(|value| value.fract() != 0.0)
-        || left >= right || top >= bottom { return None; }
+    let left = points
+        .iter()
+        .map(|point| point.x)
+        .fold(f32::INFINITY, f32::min);
+    let right = points
+        .iter()
+        .map(|point| point.x)
+        .fold(f32::NEG_INFINITY, f32::max);
+    let top = points
+        .iter()
+        .map(|point| point.y)
+        .fold(f32::INFINITY, f32::min);
+    let bottom = points
+        .iter()
+        .map(|point| point.y)
+        .fold(f32::NEG_INFINITY, f32::max);
+    if [left, right, top, bottom]
+        .iter()
+        .any(|value| value.fract() != 0.0)
+        || left >= right
+        || top >= bottom
+    {
+        return None;
+    }
     let x0 = left.max(0.0).min(width as f32) as u32;
     let x1 = right.max(0.0).min(width as f32) as u32;
     let y0 = top.max(0.0).min(height as f32) as u32;
     let y1 = bottom.max(0.0).min(height as f32) as u32;
     let mut corner_mask = 0_u8;
     for point in &points {
-        let x_corner = if point.x == left { 0 } else if point.x == right { 1 } else { return None };
-        let y_corner = if point.y == top { 0 } else if point.y == bottom { 1 } else { return None };
+        let x_corner = if point.x == left {
+            0
+        } else if point.x == right {
+            1
+        } else {
+            return None;
+        };
+        let y_corner = if point.y == top {
+            0
+        } else if point.y == bottom {
+            1
+        } else {
+            return None;
+        };
         let bit = 1_u8 << (x_corner + 2 * y_corner);
-        if corner_mask & bit != 0 { return None; }
+        if corner_mask & bit != 0 {
+            return None;
+        }
         corner_mask |= bit;
     }
-    if corner_mask != 0b1111 { return None; }
-    Some(Rect::new(x0, y0, x1.saturating_sub(x0), y1.saturating_sub(y0)))
+    if corner_mask != 0b1111 {
+        return None;
+    }
+    Some(Rect::new(
+        x0,
+        y0,
+        x1.saturating_sub(x0),
+        y1.saturating_sub(y0),
+    ))
 }
-
 #[derive(Clone)]
 struct SharedFont(Arc<FontFace>);
 
@@ -14096,7 +14154,8 @@ mod tests {
     #[test]
     fn rectangular_path_clip_fast_path_rejects_fractional_and_non_rectangular_paths() {
         let mut fractional = Path::new();
-        fractional.move_to(crate::Vector::new(4.5, 3.0))
+        fractional
+            .move_to(crate::Vector::new(4.5, 3.0))
             .line_to(crate::Vector::new(24.5, 3.0))
             .line_to(crate::Vector::new(24.5, 18.0))
             .line_to(crate::Vector::new(4.5, 18.0))
@@ -14106,7 +14165,8 @@ mod tests {
             None
         );
         let mut triangle = Path::new();
-        triangle.move_to(crate::Vector::new(4.0, 3.0))
+        triangle
+            .move_to(crate::Vector::new(4.0, 3.0))
             .line_to(crate::Vector::new(24.0, 3.0))
             .line_to(crate::Vector::new(12.0, 18.0))
             .close();
@@ -14115,7 +14175,8 @@ mod tests {
             None
         );
         let mut malformed = Path::new();
-        malformed.move_to(crate::Vector::new(4.0, 3.0))
+        malformed
+            .move_to(crate::Vector::new(4.0, 3.0))
             .line_to(crate::Vector::new(24.0, 3.0))
             .line_to(crate::Vector::new(24.0, 18.0))
             .line_to(crate::Vector::new(24.0, 3.0))
