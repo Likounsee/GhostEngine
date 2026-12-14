@@ -14120,7 +14120,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         )));
         list.fill_rounded_rect(
             crate::Rect::new(12, 12, 34, 24),
-            5.0,
+            5,
             crate::Color::rgba(40, 170, 230, 175),
         )
         .expect("record transformed rounded rectangle");
