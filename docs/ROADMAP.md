@@ -65,7 +65,7 @@ Implemented foundations include adapter/device creation, capability-gated MSAA, 
 - [x] Provide a backend-selectable off-screen `Renderer` (CPU, GPU, Auto) with explicit CPU fallback, framebuffer readback and a public CPU/GPU comparator.
 - [x] Resolve the translucent `fill_rects` semantic difference (source-over on both backends).
 - [ ] Move antialiased stroke and path-coverage generation off the CPU (stroke translation is about 80% of a GPU stroke frame on the reference adapter).
-- [ ] Re-validate MSAA 2x on D3D12 and Metal before enabling it; it stays disabled until then.
+- [x] Keep 2x MSAA unsupported in the WGPU backend: WebGPU permits sample counts 1 and 4 only. Production selects validated 4x when supported, otherwise 1x CPU coverage.
 
 No GPU support or performance claim is complete until it works on real hardware and passes correctness tests. The CPU renderer remains a supported fallback; enabling the optional GPU feature must not make it mandatory.
 

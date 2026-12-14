@@ -30,3 +30,8 @@ Keep the complete command output and record:
 - Test result and any WGPU validation errors.
 
 A failed capability check means 4x is unsupported on that adapter; it is not permission to enable 4x globally. Production selection deliberately remains 4x-or-1x until both backend-specific physical validation and the wider pixel/performance matrix are complete.
+
+
+## Recorded physical result — Windows / D3D12
+
+At commit `a3b2be11c260649aa905e5711dd079453e941cfa`, the maintainer ran the 4x MSAA validation test on an AMD Radeon 780M Graphics integrated GPU using the D3D12 backend (driver `32.0.32029.2010`). The test passed: `physical_backend_4x_msaa_validation ... ok`, with one native MSAA batch, zero CPU-coverage batches, and exact parity at the previously failing hard-edge baseline pixel. This record confirms the tested adapter/driver/commit only; the OS build, system architecture, and physical Metal behavior were not included in the supplied report.
