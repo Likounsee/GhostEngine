@@ -9573,6 +9573,7 @@ mod compute_pipeline_tests {
                 .try_into()
                 .expect("pixel slice has four channels")
         }
+
         fn texture_pixel_at(
             context: &GpuContext,
             texture: &wgpu::Texture,
