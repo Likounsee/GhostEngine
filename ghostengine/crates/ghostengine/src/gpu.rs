@@ -9660,9 +9660,7 @@ mod compute_pipeline_tests {
             .read_pixels()
             .expect("read direct 1x triangle diagnostic");
         let direct_1x_geometry = pixel_rgba_at(&direct_1x_pixels, width, 17, 12);
-        println!(
-            "2x isolation: direct 1x triangle interior (17, 12) = {direct_1x_geometry:?}"
-        );
+        println!("2x isolation: direct 1x triangle interior (17, 12) = {direct_1x_geometry:?}");
         assert_eq!(
             direct_1x_geometry,
             [25, 175, 225, 255],
