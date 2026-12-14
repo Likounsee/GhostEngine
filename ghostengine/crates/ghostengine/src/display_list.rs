@@ -47,8 +47,19 @@ fn gpu_rectangular_path_clip(
     if flattened.subpaths.len() != 1 { return None; }
     let contour = &flattened.subpaths[0];
     if !contour.closed || contour.points.len() != 4 { return None; }
+    let snap_near_integer = |value: f32| {
+        let nearest = value.round();
+        if (value - nearest).abs() <= 0.0001 { nearest } else { value }
+    };
     let points = contour.points.iter().copied()
-        .map(|point| transform.transform_point(point)).collect::<Vec<_>>();
+        .map(|point| {
+            let transformed = transform.transform_point(point);
+            crate::Vector::new(
+                snap_near_integer(transformed.x),
+                snap_near_integer(transformed.y),
+            )
+        })
+        .collect::<Vec<_>>();
     if points.iter().any(|point| !point.x.is_finite() || !point.y.is_finite()) { return None; }
     for index in 0..4 {
         let a = points[index];
