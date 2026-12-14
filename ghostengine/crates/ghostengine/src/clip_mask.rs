@@ -98,7 +98,11 @@ impl ClipMask {
                 tolerance,
             )?,
             ClipFillRule::NonZero => fill_transformed_path_non_zero_aa(
-                &mut coverage, path, transform, Color::WHITE, tolerance,
+                &mut coverage,
+                path,
+                transform,
+                Color::WHITE,
+                tolerance,
             )?,
         }
         Ok(Self { coverage })
@@ -141,8 +145,7 @@ impl ClipMask {
             .iter_mut()
             .zip(other.coverage.pixels())
         {
-            destination.a =
-                ((u16::from(destination.a) * u16::from(source.a) + 127) / 255) as u8;
+            destination.a = ((u16::from(destination.a) * u16::from(source.a) + 127) / 255) as u8;
         }
         Ok(())
     }
