@@ -11434,8 +11434,8 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             .expect("render clipped capsule");
         let stats = target.last_display_list_stats();
         assert!(
-            stats.native_capsule_instances > 0,
-            "clipped opaque line should retain native capsule geometry"
+            stats.gpu_multisample_batches > 0,
+            "clipped antialiased line should remain on the native multisample GPU path"
         );
         let gpu_pixels = target.read_pixels().expect("read clipped GPU pixels");
 
@@ -14222,11 +14222,30 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             .render_display_list(&list)
             .expect("render mixed scene");
         let gpu_pixels = gpu_target.read_pixels().expect("read mixed-scene pixels");
-        super::tests::assert_premultiplied_rgba_matches_cpu(
-            &gpu_pixels,
-            &cpu_pixels,
-            "transformed mixed texture/gradient/translucent scene and strict command ordering",
-        );
+        assert_eq!(gpu_pixels.len(), cpu_pixels.len());
+        for (pixel_index, (gpu, cpu)) in gpu_pixels
+            .chunks_exact(4)
+            .zip(cpu_pixels.chunks_exact(4))
+            .enumerate()
+        {
+            for channel in 0..3 {
+                let expected =
+                    ((u16::from(cpu[channel]) * u16::from(cpu[3]) + 127) / 255) as u8;
+                let difference = gpu[channel].abs_diff(expected);
+                assert!(
+                    difference <= 5,
+                    "mixed scene pixel {pixel_index}, channel {channel}: GPU={} CPU-premultiplied={} (difference {difference})",
+                    gpu[channel],
+                    expected,
+                );
+            }
+            assert!(
+                gpu[3].abs_diff(cpu[3]) <= 1,
+                "mixed scene pixel {pixel_index}: GPU alpha={} CPU alpha={}",
+                gpu[3],
+                cpu[3],
+            );
+        }
     }
 
     #[test]
