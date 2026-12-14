@@ -3415,6 +3415,9 @@ fn gpu_append_native_stroke(
 }
 
 #[cfg(feature = "gpu-wgpu")]
+const GPU_NATIVE_CAPSULE_MAX_SEGMENTS: usize = 4096;
+
+#[cfg(feature = "gpu-wgpu")]
 #[allow(clippy::too_many_arguments)]
 fn gpu_append_native_capsule_draw(
     geometry: &FlattenedPath,
@@ -3425,34 +3428,142 @@ fn gpu_append_native_capsule_draw(
     height: u32,
     output: &mut Vec<crate::gpu::GpuGradientDraw>,
 ) -> Result<bool, crate::gpu::GpuRenderError> {
-    // Start with the common straight round-capped stroke. Complex polylines
-    // retain the established triangle/CPU-coverage paths until their joins
-    // can be represented exactly by the analytic primitive.
-    if style.cap != StrokeCap::Round
-        || !style.width.is_finite()
+    if !style.width.is_finite()
         || style.width <= 0.0
         || color.a == 0
-        || geometry.subpaths.len() != 1
+        || geometry.subpaths.is_empty()
     {
         return Ok(false);
     }
-    let subpath = &geometry.subpaths[0];
-    if subpath.closed
-        || subpath.points.len() < 2
-        || gpu_stroke_subpath_is_degenerate(&subpath.points)
-    {
-        return Ok(false);
-    }
+
     let radius = style.width * 0.5;
-    let Some((start, end, _, _)) =
-        gpu_native_collinear_stroke_capsule_basis(&subpath.points, radius)
-    else {
+    let mut segments = Vec::new();
+    let mut segment_capacity = 0_usize;
+
+    // Bound per-command expansion before reserving memory. The analytic path
+    // deliberately falls back for unusually large paths rather than creating
+    // an unbounded number of GPU instances.
+    for subpath in &geometry.subpaths {
+        if subpath.points.len() < 2 || gpu_stroke_subpath_is_degenerate(&subpath.points) {
+            continue;
+        }
+        let count = if subpath.closed {
+            if subpath.points.len() < 3 {
+                return Ok(false);
+            }
+            subpath.points.len()
+        } else {
+            subpath.points.len() - 1
+        };
+        segment_capacity = match segment_capacity.checked_add(count) {
+            Some(value) if value <= GPU_NATIVE_CAPSULE_MAX_SEGMENTS => value,
+            _ => return Ok(false),
+        };
+    }
+    if segment_capacity == 0 {
         return Ok(false);
-    };
+    }
+    segments
+        .try_reserve(segment_capacity)
+        .map_err(|_| crate::gpu::GpuRenderError::AllocationFailed {
+            requested_bytes: segment_capacity
+                .saturating_mul(core::mem::size_of::<(crate::Vector, crate::Vector)>()),
+        })?;
+
+    for subpath in &geometry.subpaths {
+        if subpath.points.len() < 2 || gpu_stroke_subpath_is_degenerate(&subpath.points) {
+            continue;
+        }
+
+        // A straight open contour is represented by one capsule regardless
+        // of how many collinear points it contains.
+        if !subpath.closed {
+            if let Some((start, end, _, _)) =
+                gpu_native_collinear_stroke_capsule_basis(&subpath.points, radius)
+            {
+                if style.cap != StrokeCap::Round {
+                    return Ok(false);
+                }
+                segments.push((start, end));
+                continue;
+            }
+        }
+
+        // A union of round-capped segment capsules is exactly a round-join
+        // stroke for opaque geometry. Restrict this expansion to round joins;
+        // miter/bevel joins and translucent overlaps keep the CPU reference.
+        if style.join != crate::StrokeJoin::Round
+            || (!subpath.closed && style.cap != StrokeCap::Round)
+        {
+            return Ok(false);
+        }
+
+        let point_count = subpath.points.len();
+        let edge_count = if subpath.closed {
+            point_count
+        } else {
+            point_count - 1
+        };
+        for index in 0..edge_count {
+            let start = subpath.points[index];
+            let end = subpath.points[(index + 1) % point_count];
+            if gpu_native_collinear_stroke_capsule_basis(&[start, end], radius).is_none() {
+                return Ok(false);
+            }
+            segments.push((start, end));
+        }
+    }
+
+    // Drawing multiple overlapping capsules with alpha blending would apply
+    // the same stroke color more than once at joins/intersections. Preserve
+    // exact source-over semantics by limiting translucent commands to one
+    // analytic capsule; all other cases use the CPU coverage fallback.
+    if segments.is_empty() || (segments.len() > 1 && color.a != u8::MAX) {
+        return Ok(false);
+    }
+
     let target_bounds = Rect::new(0, 0, width, height);
     let Some(effective_clip) = clip.intersection(target_bounds) else {
         return Ok(true);
     };
+
+    let lookup: std::sync::Arc<[Color]> = std::sync::Arc::from(vec![color]);
+    output
+        .try_reserve(segments.len())
+        .map_err(|_| crate::gpu::GpuRenderError::AllocationFailed {
+            requested_bytes: output
+                .len()
+                .saturating_add(segments.len())
+                .saturating_mul(core::mem::size_of::<crate::gpu::GpuGradientDraw>()),
+        })?;
+
+    for (start, end) in segments {
+        gpu_append_native_capsule_segment(
+            start,
+            end,
+            radius,
+            effective_clip,
+            width,
+            height,
+            &lookup,
+            output,
+        )?;
+    }
+    Ok(true)
+}
+
+#[cfg(feature = "gpu-wgpu")]
+#[allow(clippy::too_many_arguments)]
+fn gpu_append_native_capsule_segment(
+    start: crate::Vector,
+    end: crate::Vector,
+    radius: f32,
+    clip: Rect,
+    width: u32,
+    height: u32,
+    lookup: &std::sync::Arc<[Color]>,
+    output: &mut Vec<crate::gpu::GpuGradientDraw>,
+) -> Result<(), crate::gpu::GpuRenderError> {
     let left = start.x.min(end.x) - radius;
     let top = start.y.min(end.y) - radius;
     let right = start.x.max(end.x) + radius;
@@ -3465,43 +3576,19 @@ fn gpu_append_native_capsule_draw(
         || local_width <= 0.0
         || local_height <= 0.0
     {
-        return Ok(false);
+        return Err(crate::gpu::GpuRenderError::InvalidRectangle);
     }
-    let clip_right = effective_clip
-        .x
-        .saturating_add(effective_clip.width)
-        .min(width);
-    let clip_bottom = effective_clip
-        .y
-        .saturating_add(effective_clip.height)
-        .min(height);
-    let draw_left = left
-        .floor()
-        .max(effective_clip.x as f32)
-        .min(clip_right as f32);
-    let draw_top = top
-        .floor()
-        .max(effective_clip.y as f32)
-        .min(clip_bottom as f32);
-    let draw_right = right
-        .ceil()
-        .max(effective_clip.x as f32)
-        .min(clip_right as f32);
-    let draw_bottom = bottom
-        .ceil()
-        .max(effective_clip.y as f32)
-        .min(clip_bottom as f32);
+
+    let clip_right = clip.x.saturating_add(clip.width).min(width);
+    let clip_bottom = clip.y.saturating_add(clip.height).min(height);
+    let draw_left = left.floor().max(clip.x as f32).min(clip_right as f32);
+    let draw_top = top.floor().max(clip.y as f32).min(clip_bottom as f32);
+    let draw_right = right.ceil().max(clip.x as f32).min(clip_right as f32);
+    let draw_bottom = bottom.ceil().max(clip.y as f32).min(clip_bottom as f32);
     if draw_right <= draw_left || draw_bottom <= draw_top {
-        return Ok(true);
+        return Ok(());
     }
-    output
-        .try_reserve(1)
-        .map_err(|_| crate::gpu::GpuRenderError::AllocationFailed {
-            requested_bytes: output
-                .len()
-                .saturating_add(1)
-                .saturating_mul(core::mem::size_of::<crate::gpu::GpuGradientDraw>()),
-        })?;
+
     output.push(crate::gpu::GpuGradientDraw {
         destination: crate::gpu::GpuRect::new(
             draw_left,
@@ -3513,9 +3600,9 @@ fn gpu_append_native_capsule_draw(
         local_rect: [left, top, local_width, local_height],
         params: [start.x, start.y, end.x, end.y],
         kind: crate::gpu::GpuGradientKind::Capsule,
-        lookup: std::sync::Arc::from(vec![color]),
+        lookup: lookup.clone(),
     });
-    Ok(true)
+    Ok(())
 }
 
 #[cfg(feature = "gpu-wgpu")]
@@ -9574,13 +9661,93 @@ mod tests {
 
     #[cfg(feature = "gpu-wgpu")]
     #[test]
-    fn gpu_analytic_capsule_fast_path_falls_back_for_bent_paths() {
+    fn gpu_analytic_capsule_fast_path_builds_round_join_polylines_and_contours() {
+        let mut path = Path::new();
+        path.move_to(crate::Vector::new(2.0, 2.0))
+            .line_to(crate::Vector::new(8.0, 2.0))
+            .line_to(crate::Vector::new(8.0, 8.0));
+        path.move_to(crate::Vector::new(12.0, 2.0))
+            .line_to(crate::Vector::new(18.0, 2.0));
+        let geometry = path.flatten(0.25).unwrap();
+        let mut output = Vec::new();
+
+        let handled = super::gpu_append_native_capsule_draw(
+            &geometry,
+            StrokeStyle::new(3.0)
+                .with_cap(super::StrokeCap::Round)
+                .with_join(crate::StrokeJoin::Round),
+            Color::WHITE,
+            Rect::new(0, 0, 24, 16),
+            24,
+            16,
+            &mut output,
+        )
+        .unwrap();
+
+        assert!(handled);
+        assert_eq!(output.len(), 3);
+        assert_eq!(output[0].params, [2.0, 2.0, 8.0, 2.0]);
+        assert_eq!(output[1].params, [8.0, 2.0, 8.0, 8.0]);
+        assert_eq!(output[2].params, [12.0, 2.0, 18.0, 2.0]);
+        assert!(output
+            .iter()
+            .all(|draw| std::sync::Arc::ptr_eq(&draw.lookup, &output[0].lookup)));
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
+    fn gpu_analytic_capsule_fast_path_builds_closed_round_join_contours() {
+        let mut path = Path::new();
+        path.move_to(crate::Vector::new(3.0, 3.0))
+            .line_to(crate::Vector::new(12.0, 3.0))
+            .line_to(crate::Vector::new(8.0, 11.0))
+            .close();
+        let geometry = path.flatten(0.25).unwrap();
+        let mut output = Vec::new();
+
+        let handled = super::gpu_append_native_capsule_draw(
+            &geometry,
+            StrokeStyle::new(2.0).with_join(crate::StrokeJoin::Round),
+            Color::WHITE,
+            Rect::new(0, 0, 20, 16),
+            20,
+            16,
+            &mut output,
+        )
+        .unwrap();
+
+        assert!(handled);
+        assert_eq!(output.len(), 3);
+        assert_eq!(output[0].params, [3.0, 3.0, 12.0, 3.0]);
+        assert_eq!(output[1].params, [12.0, 3.0, 8.0, 11.0]);
+        assert_eq!(output[2].params, [8.0, 11.0, 3.0, 3.0]);
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
+    fn gpu_analytic_capsule_fast_path_preserves_translucent_and_non_round_fallbacks() {
         let mut path = Path::new();
         path.move_to(crate::Vector::new(2.0, 2.0))
             .line_to(crate::Vector::new(8.0, 2.0))
             .line_to(crate::Vector::new(8.0, 8.0));
         let geometry = path.flatten(0.25).unwrap();
-        let mut output = Vec::new();
+
+        let mut translucent = Vec::new();
+        assert!(!super::gpu_append_native_capsule_draw(
+            &geometry,
+            StrokeStyle::new(3.0)
+                .with_cap(super::StrokeCap::Round)
+                .with_join(crate::StrokeJoin::Round),
+            Color::rgba(255, 255, 255, 128),
+            Rect::new(0, 0, 16, 16),
+            16,
+            16,
+            &mut translucent,
+        )
+        .unwrap());
+        assert!(translucent.is_empty());
+
+        let mut miter = Vec::new();
         assert!(!super::gpu_append_native_capsule_draw(
             &geometry,
             StrokeStyle::new(3.0).with_cap(super::StrokeCap::Round),
@@ -9588,10 +9755,10 @@ mod tests {
             Rect::new(0, 0, 16, 16),
             16,
             16,
-            &mut output,
+            &mut miter,
         )
         .unwrap());
-        assert!(output.is_empty());
+        assert!(miter.is_empty());
     }
 
     #[cfg(feature = "gpu-wgpu")]
