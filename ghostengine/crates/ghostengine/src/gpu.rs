@@ -11827,6 +11827,86 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     }
 
     #[test]
+    fn rotated_round_capsule_display_list_matches_cpu_on_stable_pixels() {
+        let Some(context) = test_context() else {
+            return;
+        };
+        let flags = context
+            ._adapter
+            .get_texture_format_features(wgpu::TextureFormat::Rgba8Unorm)
+            .flags;
+        if !flags.contains(
+            wgpu::TextureFormatFeatureFlags::MULTISAMPLE_X4
+                | wgpu::TextureFormatFeatureFlags::MULTISAMPLE_RESOLVE,
+        ) {
+            return;
+        }
+
+        let (width, height) = (40_u32, 36_u32);
+        let background = crate::Color::rgb(17, 23, 31);
+        let transform = crate::Transform2D::translation(20.0, 18.0)
+            .then(crate::Transform2D::rotation(0.55))
+            .then(crate::Transform2D::translation(-10.0, -8.0));
+        let mut list = crate::DisplayList::new();
+        list.clear_color(background);
+        assert!(list.push_transform(transform));
+        let mut path = crate::Path::new();
+        path.move_to(crate::Vector::new(4.0, 8.0))
+            .line_to(crate::Vector::new(24.0, 8.0));
+        list.stroke_path_aa(
+            path,
+            crate::Transform2D::IDENTITY,
+            crate::StrokeStyle::new(5.0)
+                .with_cap(crate::StrokeCap::Round)
+                .with_join(crate::StrokeJoin::Round),
+            crate::Color::rgb(231, 71, 43),
+            0.1,
+        )
+        .expect("record rotated round-cap stroke");
+        assert!(list.pop_transform());
+
+        let mut cpu = crate::Framebuffer::new(width, height, background)
+            .expect("create rotated CPU reference");
+        crate::DisplayListRenderer::new().replay(&list, &mut cpu);
+        let cpu_pixels: Vec<u8> = cpu.pixels().iter()
+            .flat_map(|p| [p.r, p.g, p.b, p.a]).collect();
+        let mut target = GpuOffscreenTarget::new_with_context_and_sample_count(
+            context, width, height, GpuAntialiasingMode::Multisample, 4,
+        ).expect("create rotated 4x MSAA target");
+        target.render_display_list(&list).expect("render rotated stroke");
+        let gpu_pixels = target.read_pixels().expect("read rotated GPU output");
+
+        // Transform the segment endpoints explicitly and compare pixels away
+        // from the analytic stroke boundary; edge-AA parity is a separate gate.
+        let start = transform.transform_point(crate::Vector::new(4.0, 8.0));
+        let end = transform.transform_point(crate::Vector::new(24.0, 8.0));
+        let dx = end.x - start.x;
+        let dy = end.y - start.y;
+        let len2 = dx * dx + dy * dy;
+        let mut compared = 0_usize;
+        for y in 0..height as usize {
+            for x in 0..width as usize {
+                let p = (x as f32 + 0.5, y as f32 + 0.5);
+                let t = (((p.0 - start.x) * dx + (p.1 - start.y) * dy) / len2)
+                    .clamp(0.0, 1.0);
+                let nearest = (start.x + t * dx, start.y + t * dy);
+                let distance = (p.0 - nearest.0).hypot(p.1 - nearest.1);
+                if (distance - 2.5).abs() < 1.0 {
+                    continue;
+                }
+                let offset = (y * width as usize + x) * 4;
+                super::tests::assert_premultiplied_rgba_matches_cpu(
+                    &gpu_pixels[offset..offset + 4],
+                    &cpu_pixels[offset..offset + 4],
+                    &format!("rotated capsule stable pixel ({x},{y})"),
+                );
+                compared += 1;
+            }
+        }
+        assert!(compared > width as usize * height as usize / 2);
+    }
+
+    #[test]
     fn offscreen_resize_preserves_resources_and_rejects_invalid_dimensions_atomically() {
         let Some(context) = test_context() else {
             return;
