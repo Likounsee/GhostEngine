@@ -9498,9 +9498,13 @@ mod compute_pipeline_tests {
         let clear = crate::Color::rgb(13, 19, 27);
         let mut list = crate::DisplayList::new();
         list.clear_color(clear);
+        // Keep hard-edge geometry opaque in this MSAA parity fixture. GPU
+        // render targets use premultiplied source-over blending, whereas the
+        // CPU framebuffer's fill_rect replaces straight-alpha pixels. The
+        // dedicated translucent-rectangle tests cover that separate contract.
         list.fill_rect(
             crate::Rect::new(2, 2, 30, 25),
-            crate::Color::rgba(225, 35, 55, 137),
+            crate::Color::rgb(225, 35, 55),
         );
         list.push_clip(crate::Rect::new(4, 3, 24, 21));
 
@@ -9709,7 +9713,7 @@ mod compute_pipeline_tests {
         hard_edge_only.clear_color(clear);
         hard_edge_only.fill_rect(
             crate::Rect::new(2, 2, 30, 25),
-            crate::Color::rgba(225, 35, 55, 137),
+            crate::Color::rgb(225, 35, 55),
         );
         let mut hard_edge_target = GpuOffscreenTarget::new_with_context_and_sample_count(
             context.clone(),
