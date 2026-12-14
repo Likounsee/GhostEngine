@@ -14198,7 +14198,10 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             .close();
         list.push_clip_path(
             outer,
-            crate::Transform2D::IDENTITY,
+            crate::Transform2D::around(
+                crate::Vector::new(17.0, 13.0),
+                crate::Transform2D::rotation(core::f32::consts::FRAC_PI_2),
+            ),
             0.25,
             crate::ClipFillRule::NonZero,
         )
@@ -14209,10 +14212,10 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         );
 
         let mut inner = crate::Path::new();
-        inner.move_to(crate::Vector::new(10.0, 6.0))
-            .line_to(crate::Vector::new(25.0, 6.0))
+        inner.move_to(crate::Vector::new(4.0, 4.0))
+            .line_to(crate::Vector::new(25.0, 4.0))
             .line_to(crate::Vector::new(25.0, 19.0))
-            .line_to(crate::Vector::new(10.0, 19.0))
+            .line_to(crate::Vector::new(4.0, 19.0))
             .close();
         list.push_clip_path(
             inner,
