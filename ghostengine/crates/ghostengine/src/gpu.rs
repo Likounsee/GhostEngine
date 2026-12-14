@@ -14077,4 +14077,102 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             .expect("A after direct");
         check(&mut target, &expected_a, "A after direct render re-uploads");
     }
+    #[test]
+    fn gpu_mixed_transformed_textured_gradient_and_translucent_scene_matches_cpu_order() {
+        let Some(context) = test_context() else {
+            return;
+        };
+
+        let (width, height) = (80_u32, 60_u32);
+        let clear = crate::Color::rgb(13, 19, 27);
+        let texture = Arc::new(
+            crate::Texture::new(
+                3,
+                2,
+                vec![
+                    crate::Color::rgb(240, 40, 30),
+                    crate::Color::rgb(30, 220, 70),
+                    crate::Color::rgb(40, 80, 240),
+                    crate::Color::rgb(230, 190, 30),
+                    crate::Color::rgb(190, 40, 210),
+                    crate::Color::rgb(30, 210, 220),
+                ],
+            )
+            .expect("create mixed-scene texture"),
+        );
+        let gradient = crate::Gradient::new(vec![
+            crate::GradientStop { position: 0.0, color: crate::Color::rgba(240, 50, 20, 190) },
+            crate::GradientStop { position: 0.5, color: crate::Color::rgba(30, 210, 80, 150) },
+            crate::GradientStop { position: 1.0, color: crate::Color::rgba(40, 70, 240, 210) },
+        ])
+        .expect("create mixed-scene gradient");
+
+        let mut list = crate::DisplayList::new();
+        list.clear_color(clear);
+        list.fill_rect(
+            crate::Rect::new(4, 5, 42, 31),
+            crate::Color::rgba(220, 80, 40, 170),
+        );
+        list.push_clip(crate::Rect::new(8, 7, 62, 45));
+        assert!(list.push_transform(crate::Transform2D::around(
+            crate::Vector::new(34.0, 27.0),
+            crate::Transform2D::rotation(0.23).then(crate::Transform2D::scale(1.1, 0.85)),
+        )));
+        list.fill_rounded_rect(
+            crate::Rect::new(12, 12, 34, 24),
+            5.0,
+            crate::Color::rgba(40, 170, 230, 175),
+        )
+        .expect("record transformed rounded rectangle");
+        list.fill_linear_gradient(
+            crate::Rect::new(23, 18, 30, 20),
+            crate::Vector::new(23.0, 18.0),
+            crate::Vector::new(53.0, 38.0),
+            gradient,
+        );
+        list.draw_shared_texture(
+            Arc::clone(&texture),
+            crate::Rect::new(35, 22, 18, 12),
+            crate::texture::TextureFilter::Bilinear,
+        );
+        list.fill_triangle(
+            crate::Point::new(17, 40),
+            crate::Point::new(48, 34),
+            crate::Point::new(38, 51),
+            crate::Color::rgba(240, 210, 40, 185),
+        )
+        .expect("record transformed triangle");
+        assert!(list.pop_transform());
+        assert!(list.pop_clip());
+        list.fill_rect(
+            crate::Rect::new(45, 28, 27, 21),
+            crate::Color::rgba(210, 40, 160, 125),
+        );
+
+        let mut cpu_target = crate::Framebuffer::new(width, height, clear)
+            .expect("create CPU mixed-scene reference");
+        crate::DisplayListRenderer::new().replay(&list, &mut cpu_target);
+        let cpu_pixels: Vec<u8> = cpu_target
+            .pixels()
+            .iter()
+            .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
+            .collect();
+
+        let mut gpu_target = GpuOffscreenTarget::new_with_antialiasing(
+            &context,
+            width,
+            height,
+            GpuAntialiasingMode::CpuCoverage,
+        )
+        .expect("create GPU mixed-scene target");
+        gpu_target.render_display_list(&list).expect("render mixed scene");
+        let gpu_pixels = gpu_target.read_pixels().expect("read mixed-scene pixels");
+        assert_premultiplied_rgba_matches_cpu(
+            &gpu_pixels,
+            &cpu_pixels,
+            "transformed mixed texture/gradient/translucent scene and strict command ordering",
+        );
+    }
+
+
 }
