@@ -14229,8 +14229,6 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         );
     }
 
-
-
     #[test]
     fn nested_integral_rectangular_path_clips_stay_gpu_native_and_match_cpu() {
         let Some(context) = test_context() else {
@@ -14391,5 +14389,4 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             "non-rectangular path clip fallback",
         );
     }
-
 }
