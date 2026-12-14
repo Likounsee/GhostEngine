@@ -3132,7 +3132,8 @@ impl DisplayList {
                     }
                 }
                 Command::PushClipPath { .. } | Command::PopClipPath => {
-                    return Err(crate::gpu::GpuRenderError::UnsupportedDisplayListCommand);
+                    // Their rectangular clip state was precomputed above and
+                    // is applied to each drawable command through gpu_path_clip.
                 }
                 Command::ConicGradient {
                     rect,
