@@ -14167,7 +14167,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         .expect("create GPU mixed-scene target");
         gpu_target.render_display_list(&list).expect("render mixed scene");
         let gpu_pixels = gpu_target.read_pixels().expect("read mixed-scene pixels");
-        assert_premultiplied_rgba_matches_cpu(
+        super::tests::assert_premultiplied_rgba_matches_cpu(
             &gpu_pixels,
             &cpu_pixels,
             "transformed mixed texture/gradient/translucent scene and strict command ordering",
@@ -14265,7 +14265,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             stats.rectangle_instances >= 3,
             "clipped fills should be emitted as native GPU rectangle instances"
         );
-        assert_premultiplied_rgba_matches_cpu(
+        super::tests::assert_premultiplied_rgba_matches_cpu(
             &gpu_target.read_pixels().expect("read nested path-clip GPU pixels"),
             &cpu_pixels,
             "nested integral rectangular path clips",
@@ -14315,7 +14315,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             1,
             "non-rectangular path clips must keep the established CPU mask fallback"
         );
-        assert_premultiplied_rgba_matches_cpu(
+        super::tests::assert_premultiplied_rgba_matches_cpu(
             &gpu_target.read_pixels().expect("read triangular path-clip GPU pixels"),
             &cpu_pixels,
             "non-rectangular path clip fallback",
