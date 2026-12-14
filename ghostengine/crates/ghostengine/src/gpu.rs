@@ -14246,7 +14246,8 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         );
 
         let mut outer = crate::Path::new();
-        outer.move_to(crate::Vector::new(4.0, 2.0))
+        outer
+            .move_to(crate::Vector::new(4.0, 2.0))
             .line_to(crate::Vector::new(30.0, 2.0))
             .line_to(crate::Vector::new(30.0, 24.0))
             .line_to(crate::Vector::new(4.0, 24.0))
@@ -14267,7 +14268,8 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         );
 
         let mut inner = crate::Path::new();
-        inner.move_to(crate::Vector::new(4.0, 4.0))
+        inner
+            .move_to(crate::Vector::new(4.0, 4.0))
             .line_to(crate::Vector::new(25.0, 4.0))
             .line_to(crate::Vector::new(25.0, 19.0))
             .line_to(crate::Vector::new(4.0, 19.0))
@@ -14289,10 +14291,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             crate::Color::rgba(180, 50, 210, 125),
         );
         assert!(list.pop_clip_path());
-        list.fill_rect(
-            crate::Rect::new(0, 0, 3, 3),
-            crate::Color::WHITE,
-        );
+        list.fill_rect(crate::Rect::new(0, 0, 3, 3), crate::Color::WHITE);
 
         let mut cpu_target = crate::Framebuffer::new(width, height, clear)
             .expect("create nested path-clip CPU reference");
@@ -14310,7 +14309,9 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             GpuAntialiasingMode::CpuCoverage,
         )
         .expect("create nested path-clip GPU target");
-        gpu_target.render_display_list(&list).expect("render nested path clips");
+        gpu_target
+            .render_display_list(&list)
+            .expect("render nested path clips");
         let stats = gpu_target.last_display_list_stats();
         assert_eq!(
             stats.texture_quads, 0,
@@ -14321,7 +14322,9 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             "clipped fills should be emitted as native GPU rectangle instances"
         );
         super::tests::assert_premultiplied_rgba_matches_cpu(
-            &gpu_target.read_pixels().expect("read nested path-clip GPU pixels"),
+            &gpu_target
+                .read_pixels()
+                .expect("read nested path-clip GPU pixels"),
             &cpu_pixels,
             "nested integral rectangular path clips",
         );
@@ -14338,7 +14341,8 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         let mut list = crate::DisplayList::new();
         list.clear_color(clear);
         let mut triangle = crate::Path::new();
-        triangle.move_to(crate::Vector::new(3.0, 3.0))
+        triangle
+            .move_to(crate::Vector::new(3.0, 3.0))
             .line_to(crate::Vector::new(25.0, 5.0))
             .line_to(crate::Vector::new(13.0, 20.0))
             .close();
@@ -14358,20 +14362,31 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         let mut cpu_target = crate::Framebuffer::new(width, height, clear)
             .expect("create triangular path-clip CPU reference");
         crate::DisplayListRenderer::new().replay(&list, &mut cpu_target);
-        let cpu_pixels: Vec<u8> = cpu_target.pixels().iter()
-            .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a]).collect();
+        let cpu_pixels: Vec<u8> = cpu_target
+            .pixels()
+            .iter()
+            .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
+            .collect();
 
         let mut gpu_target = GpuOffscreenTarget::new_with_antialiasing(
-            &context, width, height, GpuAntialiasingMode::CpuCoverage,
-        ).expect("create triangular path-clip GPU target");
-        gpu_target.render_display_list(&list).expect("render triangular path clip");
+            &context,
+            width,
+            height,
+            GpuAntialiasingMode::CpuCoverage,
+        )
+        .expect("create triangular path-clip GPU target");
+        gpu_target
+            .render_display_list(&list)
+            .expect("render triangular path clip");
         assert_eq!(
             gpu_target.last_display_list_stats().texture_quads,
             1,
             "non-rectangular path clips must keep the established CPU mask fallback"
         );
         super::tests::assert_premultiplied_rgba_matches_cpu(
-            &gpu_target.read_pixels().expect("read triangular path-clip GPU pixels"),
+            &gpu_target
+                .read_pixels()
+                .expect("read triangular path-clip GPU pixels"),
             &cpu_pixels,
             "non-rectangular path clip fallback",
         );
