@@ -10000,7 +10000,7 @@ mod tests {
         assert_eq!(output[1].params, [12.0, 2.0, 17.0, 12.0]);
         assert!(output.iter().all(|draw| {
             draw.kind == crate::gpu::GpuGradientKind::Capsule
-                && draw.lookup.as_ref() == [Color::WHITE]
+                && draw.lookup.as_ref() == &[Color::WHITE]
         }));
     }
 
