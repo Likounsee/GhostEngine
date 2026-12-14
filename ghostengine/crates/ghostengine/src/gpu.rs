@@ -11573,7 +11573,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         for y in 0..28_usize {
             for x in 0..32_usize {
                 let offset = (y * 32 + x) * 4;
-                let inside_clip = x >= 10 && x < 26 && y >= 6 && y < 22;
+                let inside_clip = (10..26).contains(&x) && (6..22).contains(&y);
                 if !inside_clip {
                     assert_eq!(
                         &gpu_pixels[offset..offset + 4],
