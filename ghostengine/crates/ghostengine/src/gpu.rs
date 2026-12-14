@@ -14352,9 +14352,9 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             gradient,
         );
         list.fill_triangle(
-            crate::Point::new(8, 8),
-            crate::Point::new(18, 9),
-            crate::Point::new(12, 17),
+            crate::Point::new(20, 12),
+            crate::Point::new(30, 13),
+            crate::Point::new(24, 23),
             crate::Color::rgb(245, 210, 35),
         )
         .expect("record triangle under nested rectangular path clips");
