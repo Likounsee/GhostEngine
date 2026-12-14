@@ -9446,7 +9446,7 @@ mod compute_pipeline_tests {
             Err(error) => panic!("GPU adapter could not initialize: {error}"),
         }
     }
- 
+
     /// Physical-only validation for the currently gated 2x MSAA path.
     ///
     /// Run explicitly on Windows (D3D12) or macOS (Metal):
@@ -9593,8 +9593,7 @@ mod compute_pipeline_tests {
             let gpu = pixel(&gpu_pixels, x, y);
             let cpu = pixel(&cpu_pixels, x, y);
             for channel in 0..3 {
-                let expected =
-                    ((u16::from(cpu[channel]) * u16::from(cpu[3]) + 127) / 255) as u8;
+                let expected = ((u16::from(cpu[channel]) * u16::from(cpu[3]) + 127) / 255) as u8;
                 assert!(
                     gpu[channel].abs_diff(expected) <= 1,
                     "2x-MSAA pixel ({x}, {y}) channel {channel}: GPU={} CPU-premultiplied={expected}",
@@ -9615,7 +9614,6 @@ mod compute_pipeline_tests {
             stats.cpu_coverage_batches,
         );
     }
-
 
     #[test]
     fn mixed_display_list_texture_cache_retains_shared_cpu_asset() {
