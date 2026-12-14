@@ -11093,6 +11093,111 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     }
 
     #[test]
+    fn analytic_round_join_polyline_capsules_msaa_match_cpu_for_interior_and_exterior_pixels() {
+        let Some(context) = test_context() else {
+            return;
+        };
+        let format_flags = context
+            ._adapter
+            .get_texture_format_features(wgpu::TextureFormat::Rgba8Unorm)
+            .flags;
+        if !format_flags.contains(
+            wgpu::TextureFormatFeatureFlags::MULTISAMPLE_X4
+                | wgpu::TextureFormatFeatureFlags::MULTISAMPLE_RESOLVE,
+        ) {
+            return;
+        }
+
+        let background = crate::Color::rgb(13, 19, 27);
+        let mut list = crate::DisplayList::new();
+        list.clear_color(background);
+        let mut path = crate::Path::new();
+        path.move_to(crate::Vector::new(6.0, 8.0))
+            .line_to(crate::Vector::new(20.0, 8.0))
+            .line_to(crate::Vector::new(20.0, 22.0));
+        list.stroke_path_aa(
+            path,
+            crate::Transform2D::IDENTITY,
+            crate::StrokeStyle::new(6.0)
+                .with_cap(crate::StrokeCap::Round)
+                .with_join(crate::StrokeJoin::Round),
+            crate::Color::rgb(220, 70, 35),
+            0.1,
+        )
+        .expect("record opaque round-join polyline");
+
+        let mut cpu =
+            crate::Framebuffer::new(32, 30, background).expect("create CPU polyline reference");
+        crate::DisplayListRenderer::new().replay(&list, &mut cpu);
+        let cpu_pixels: Vec<u8> = cpu
+            .pixels()
+            .iter()
+            .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
+            .collect();
+
+        let mut target = GpuOffscreenTarget::new_with_context_and_sample_count(
+            context,
+            32,
+            30,
+            GpuAntialiasingMode::Multisample,
+            4,
+        )
+        .expect("create 4x MSAA round-join target");
+        target
+            .render_display_list(&list)
+            .expect("render analytic round-join capsules");
+        let stats = target.last_display_list_stats();
+        assert_eq!(stats.gradient_instances, 2);
+        assert_eq!(stats.native_capsule_instances, 2);
+        assert!(stats.gpu_multisample_batches > 0);
+        let gpu_pixels = target
+            .read_pixels()
+            .expect("read analytic round-join output");
+
+        fn distance_to_segment(
+            point: (f32, f32),
+            start: (f32, f32),
+            end: (f32, f32),
+        ) -> f32 {
+            let segment = (end.0 - start.0, end.1 - start.1);
+            let relative = (point.0 - start.0, point.1 - start.1);
+            let length_squared = segment.0 * segment.0 + segment.1 * segment.1;
+            let projection = ((relative.0 * segment.0 + relative.1 * segment.1)
+                / length_squared)
+                .clamp(0.0, 1.0);
+            let nearest = (
+                start.0 + projection * segment.0,
+                start.1 + projection * segment.1,
+            );
+            (point.0 - nearest.0).hypot(point.1 - nearest.1)
+        }
+
+        let segments = [((6.0, 8.0), (20.0, 8.0)), ((20.0, 8.0), (20.0, 22.0))];
+        let radius = 3.0_f32;
+        let mut compared = 0_usize;
+        for y in 0..30_usize {
+            for x in 0..32_usize {
+                let center = (x as f32 + 0.5, y as f32 + 0.5);
+                let distance = segments
+                    .iter()
+                    .map(|(start, end)| distance_to_segment(center, *start, *end))
+                    .fold(f32::INFINITY, f32::min);
+                if (distance - radius).abs() < 1.0 {
+                    continue;
+                }
+                let offset = (y * 32 + x) * 4;
+                super::tests::assert_premultiplied_rgba_matches_cpu(
+                    &gpu_pixels[offset..offset + 4],
+                    &cpu_pixels[offset..offset + 4],
+                    &format!("round-join capsule interior/exterior ({x}, {y})"),
+                );
+                compared += 1;
+            }
+        }
+        assert!(compared > (32 * 30) / 2);
+    }
+
+    #[test]
     fn offscreen_resize_preserves_resources_and_rejects_invalid_dimensions_atomically() {
         let Some(context) = test_context() else {
             return;
