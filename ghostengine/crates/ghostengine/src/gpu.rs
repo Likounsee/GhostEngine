@@ -9633,6 +9633,66 @@ mod compute_pipeline_tests {
             pixel
         }
 
+        // Isolate the triangle pipeline from DisplayList batching and coverage
+        // run selection. A passing 1x draw plus an empty 2x resolve localizes
+        // the failure to the native multisample attachment/resolve path.
+        let direct_triangle = GpuTriangle::new(
+            [
+                crate::Vector::new(8.25, 5.25),
+                crate::Vector::new(27.25, 7.25),
+                crate::Vector::new(17.25, 22.25),
+            ],
+            GpuColor::from(crate::Color::rgb(25, 175, 225)),
+        );
+        let direct_clear = GpuColor::from(clear);
+        let mut direct_1x = GpuOffscreenTarget::new_with_context_and_sample_count(
+            context.clone(),
+            width,
+            height,
+            GpuAntialiasingMode::Multisample,
+            1,
+        )
+        .expect("create direct 1x triangle diagnostic target");
+        direct_1x
+            .render_triangles(&[direct_triangle], direct_clear)
+            .expect("render direct 1x triangle diagnostic");
+        let direct_1x_pixels = direct_1x
+            .read_pixels()
+            .expect("read direct 1x triangle diagnostic");
+        let direct_1x_geometry = pixel_rgba_at(&direct_1x_pixels, width, 17, 12);
+        println!(
+            "2x isolation: direct 1x triangle interior (17, 12) = {direct_1x_geometry:?}"
+        );
+        assert_eq!(
+            direct_1x_geometry,
+            [25, 175, 225, 255],
+            "the single-sample triangle pipeline must render the diagnostic geometry"
+        );
+
+        let mut direct_2x = GpuOffscreenTarget::new_with_context_and_sample_count(
+            context.clone(),
+            width,
+            height,
+            GpuAntialiasingMode::Multisample,
+            2,
+        )
+        .expect("create direct 2x triangle diagnostic target");
+        direct_2x
+            .render_triangles(&[direct_triangle], direct_clear)
+            .expect("render direct 2x triangle diagnostic");
+        let direct_2x_pixels = direct_2x
+            .read_pixels()
+            .expect("read direct 2x triangle diagnostic");
+        let direct_2x_overlay = direct_2x
+            ._multisample_resolve_texture
+            .as_ref()
+            .map(|texture| texture_pixel_at(&context, texture, 17, 12));
+        println!(
+            "2x isolation: direct 2x triangle interior (17, 12) = {:?}; resolved overlay = {:?}",
+            pixel_rgba_at(&direct_2x_pixels, width, 17, 12),
+            direct_2x_overlay,
+        );
+
         let mut clear_only = crate::DisplayList::new();
         clear_only.clear_color(clear);
         let mut clear_target = GpuOffscreenTarget::new_with_context_and_sample_count(
