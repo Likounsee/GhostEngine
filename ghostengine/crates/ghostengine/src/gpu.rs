@@ -9455,6 +9455,7 @@ mod compute_pipeline_tests {
     /// This test is intentionally ignored by hosted CI. It forces the native
     /// backend and 2x sample count, then compares fully covered pixels against
     /// the CPU reference. It does not change production sample-count selection.
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
     #[test]
     #[ignore = "requires a physical D3D12 or Metal adapter; run explicitly on the target machine"]
     fn physical_backend_2x_msaa_validation() {
@@ -9462,9 +9463,6 @@ mod compute_pipeline_tests {
         let (backends, expected_backend) = (wgpu::Backends::DX12, "Dx12");
         #[cfg(target_os = "macos")]
         let (backends, expected_backend) = (wgpu::Backends::METAL, "Metal");
-        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-        panic!("this physical validation test targets Windows/D3D12 or macOS/Metal");
-
         let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
             backends,
             ..Default::default()
@@ -9582,16 +9580,16 @@ mod compute_pipeline_tests {
         );
 
         let gpu_pixels = target.read_pixels().expect("read 2x-MSAA output");
-        let pixel = |pixels: &[u8], x: usize, y: usize| {
+        fn pixel(pixels: &[u8], width: u32, x: usize, y: usize) -> &[u8] {
             let offset = (y * width as usize + x) * 4;
             &pixels[offset..offset + 4]
-        };
+        }
         // Pixel centers are deliberately away from antialiased boundaries.
         // GPU render targets store premultiplied RGB; the CPU reference stores
         // straight-alpha colors, so compare after applying the same conversion.
         for (x, y) in [(1, 1), (6, 6), (17, 12), (17, 20), (31, 26)] {
-            let gpu = pixel(&gpu_pixels, x, y);
-            let cpu = pixel(&cpu_pixels, x, y);
+            let gpu = pixel(&gpu_pixels, width, x, y);
+            let cpu = pixel(&cpu_pixels, width, x, y);
             for channel in 0..3 {
                 let expected = ((u16::from(cpu[channel]) * u16::from(cpu[3]) + 127) / 255) as u8;
                 assert!(
