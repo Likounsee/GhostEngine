@@ -14272,4 +14272,54 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         );
     }
 
+
+    #[test]
+    fn non_rectangular_path_clips_keep_the_cpu_mask_fallback() {
+        let Some(context) = test_context() else {
+            return;
+        };
+        let (width, height) = (28, 22);
+        let clear = crate::Color::rgb(7, 11, 19);
+        let mut list = crate::DisplayList::new();
+        list.clear_color(clear);
+        let mut triangle = crate::Path::new();
+        triangle.move_to(crate::Vector::new(3.0, 3.0))
+            .line_to(crate::Vector::new(25.0, 5.0))
+            .line_to(crate::Vector::new(13.0, 20.0))
+            .close();
+        list.push_clip_path(
+            triangle,
+            crate::Transform2D::IDENTITY,
+            0.25,
+            crate::ClipFillRule::NonZero,
+        )
+        .expect("record triangular path clip");
+        list.fill_rect(
+            crate::Rect::new(0, 0, width, height),
+            crate::Color::rgba(220, 70, 30, 180),
+        );
+        assert!(list.pop_clip_path());
+
+        let mut cpu_target = crate::Framebuffer::new(width, height, clear)
+            .expect("create triangular path-clip CPU reference");
+        crate::DisplayListRenderer::new().replay(&list, &mut cpu_target);
+        let cpu_pixels: Vec<u8> = cpu_target.pixels().iter()
+            .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a]).collect();
+
+        let mut gpu_target = GpuOffscreenTarget::new_with_antialiasing(
+            &context, width, height, GpuAntialiasingMode::CpuCoverage,
+        ).expect("create triangular path-clip GPU target");
+        gpu_target.render_display_list(&list).expect("render triangular path clip");
+        assert_eq!(
+            gpu_target.last_display_list_stats().texture_quads,
+            1,
+            "non-rectangular path clips must keep the established CPU mask fallback"
+        );
+        assert_premultiplied_rgba_matches_cpu(
+            &gpu_target.read_pixels().expect("read triangular path-clip GPU pixels"),
+            &cpu_pixels,
+            "non-rectangular path clip fallback",
+        );
+    }
+
 }
