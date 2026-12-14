@@ -9405,7 +9405,8 @@ mod compute_pipeline_tests {
     use super::{
         gpu_device_loss_reason, take_uncaptured_error, GpuAntialiasingMode, GpuComputeBuffer,
         GpuComputeError, GpuComputePipeline, GpuContext, GpuDeviceStatus, GpuInitError,
-        GpuOffscreenTarget, GpuRenderError, GpuRequestOptions, GpuStorageAccess,
+        GpuColor, GpuOffscreenTarget, GpuRenderError, GpuRequestOptions, GpuStorageAccess,
+        GpuTriangle,
     };
 
     struct ThreadWake(std::thread::Thread);
