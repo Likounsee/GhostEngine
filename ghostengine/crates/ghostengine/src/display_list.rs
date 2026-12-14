@@ -14057,27 +14057,27 @@ mod tests {
     #[test]
     fn rectangular_path_clip_fast_path_accepts_integral_axis_aligned_paths() {
         let mut path = Path::new();
-        path.move_to(crate::Vector::new(4.0, 3.0))
-            .line_to(crate::Vector::new(24.0, 3.0))
+        path.move_to(crate::Vector::new(4.0, 2.0))
+            .line_to(crate::Vector::new(24.0, 2.0))
             .line_to(crate::Vector::new(24.0, 18.0))
             .line_to(crate::Vector::new(4.0, 18.0))
             .close();
         assert_eq!(
             super::gpu_rectangular_path_clip(&path, Transform2D::IDENTITY, 0.25, 32, 24),
-            Some(Rect::new(4, 3, 20, 15))
+            Some(Rect::new(4, 2, 20, 16))
         );
         let translated = Transform2D::translation(3.0, 2.0);
         assert_eq!(
             super::gpu_rectangular_path_clip(&path, translated, 0.25, 32, 24),
-            Some(Rect::new(7, 5, 20, 15))
+            Some(Rect::new(7, 4, 20, 16))
         );
         let quarter_turn = Transform2D::around(
-            crate::Vector::new(14.0, 10.5),
+            crate::Vector::new(14.0, 10.0),
             Transform2D::rotation(core::f32::consts::FRAC_PI_2),
         );
         assert_eq!(
             super::gpu_rectangular_path_clip(&path, quarter_turn, 0.25, 32, 24),
-            Some(Rect::new(8, 0, 15, 20))
+            Some(Rect::new(6, 0, 16, 20))
         );
     }
 
