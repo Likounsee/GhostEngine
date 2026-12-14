@@ -30,6 +30,7 @@ use crate::texture::{
     draw_texture_region_clipped_with_scratch, draw_texture_transformed_clipped, NineSliceMargins,
     Texture, TextureDrawScratch, TextureFilter,
 };
+use crate::clip_mask::{ClipFillRule, ClipMask};
 use crate::{Color, Framebuffer, Point, Rect, Transform2D};
 use std::sync::Arc;
 
@@ -64,6 +65,13 @@ enum Command {
         color: Color,
         clip: Rect,
     },
+    PushClipPath {
+        path: Path,
+        transform: Transform2D,
+        tolerance: f32,
+        fill_rule: ClipFillRule,
+    },
+    PopClipPath,
     StrokeRect {
         geometry: FlattenedPath,
         color: Color,
@@ -159,7 +167,7 @@ enum Command {
 impl Command {
     fn clip(&self) -> Option<Rect> {
         match self {
-            Self::Clear(_) => None,
+            Self::Clear(_) | Self::PushClipPath { .. } | Self::PopClipPath => None,
             Self::FillRects { clip, .. }
             | Self::StrokeRect { clip, .. }
             | Self::Line { clip, .. }
@@ -184,6 +192,8 @@ pub enum DisplayListError {
     AllocationFailed,
     /// A transform contains non-finite values or composes to a non-finite matrix.
     InvalidTransform,
+    /// A path clip has an invalid transform or flattening tolerance.
+    InvalidClipPath,
 }
 
 impl std::fmt::Display for DisplayListError {
@@ -194,6 +204,9 @@ impl std::fmt::Display for DisplayListError {
             }
             Self::InvalidTransform => {
                 formatter.write_str("display-list transform must contain finite values")
+            }
+            Self::InvalidClipPath => {
+                formatter.write_str("clip path requires a finite transform and positive tolerance")
             }
         }
     }
@@ -266,6 +279,7 @@ pub struct DisplayList {
     commands: Vec<Command>,
     clips: Vec<Rect>,
     transforms: Vec<Transform2D>,
+    path_clip_depth: usize,
 }
 
 impl DisplayList {
@@ -276,6 +290,7 @@ impl DisplayList {
             commands: Vec::new(),
             clips: Vec::new(),
             transforms: Vec::new(),
+            path_clip_depth: 0,
         }
     }
 
@@ -290,6 +305,7 @@ impl DisplayList {
             commands,
             clips: Vec::new(),
             transforms: Vec::new(),
+            path_clip_depth: 0,
         })
     }
 
@@ -301,6 +317,7 @@ impl DisplayList {
             commands: Vec::with_capacity(command_capacity),
             clips: Vec::new(),
             transforms: Vec::new(),
+            path_clip_depth: 0,
         }
     }
 
@@ -404,6 +421,7 @@ impl DisplayList {
         self.commands.clear();
         self.clips.clear();
         self.transforms.clear();
+        self.path_clip_depth = 0;
     }
 
     /// Drops all retained command and stack allocations.
@@ -463,6 +481,41 @@ impl DisplayList {
     /// Removes the most recently pushed clip. Returns false for an empty stack.
     pub fn pop_clip(&mut self) -> bool {
         self.clips.pop().is_some()
+    }
+
+    /// Records a non-rectangular path clip for subsequent CPU replay commands.
+    /// The clip is rasterized at replay time for the destination dimensions.
+    /// Nested path clips intersect their antialiased coverage. The GPU mixed
+    /// batch renderer reports this command as unsupported until mask sampling
+    /// is implemented by that backend.
+    pub fn push_clip_path(
+        &mut self,
+        path: Path,
+        transform: Transform2D,
+        tolerance: f32,
+        fill_rule: ClipFillRule,
+    ) -> Result<(), DisplayListError> {
+        if !transform.is_finite() || !tolerance.is_finite() || tolerance <= 0.0 {
+            return Err(DisplayListError::InvalidClipPath);
+        }
+        let transform = transform.then(self.active_transform());
+        if !transform.is_finite() {
+            return Err(DisplayListError::InvalidTransform);
+        }
+        self.commands.try_reserve(1).map_err(|_| DisplayListError::AllocationFailed)?;
+        self.path_clip_depth = self.path_clip_depth.saturating_add(1);
+        self.commands.push(Command::PushClipPath { path, transform, tolerance, fill_rule });
+        Ok(())
+    }
+
+    /// Ends the most recently recorded path clip.
+    pub fn pop_clip_path(&mut self) -> bool {
+        if self.path_clip_depth == 0 || self.commands.try_reserve(1).is_err() {
+            return false;
+        }
+        self.path_clip_depth -= 1;
+        self.commands.push(Command::PopClipPath);
+        true
     }
 
     /// Pushes an affine transform for subsequent geometric drawing commands.
@@ -1665,6 +1718,7 @@ impl DisplayList {
         };
 
         let target_bounds = Rect::new(0, 0, target.width(), target.height());
+        let mut clip_masks: Vec<Option<ClipMask>> = Vec::new();
 
         for command in commands {
             // Commands retain the clip that was active when they were recorded.
@@ -1678,7 +1732,35 @@ impl DisplayList {
                 continue;
             }
 
+            let mask_applies = !clip_masks.is_empty()
+                && !matches!(command, Command::Clear(_) | Command::PushClipPath { .. } | Command::PopClipPath);
+            if mask_applies && clip_masks.last().is_none_or(Option::is_none) {
+                stats.commands_skipped += 1;
+                continue;
+            }
+            let before_masked_draw = if mask_applies {
+                match target.try_clone() {
+                    Ok(snapshot) => Some(snapshot),
+                    Err(_) => {
+                        stats.commands_skipped += 1;
+                        continue;
+                    }
+                }
+            } else { None };
+
             let executed = match command {
+                Command::PushClipPath { path, transform, tolerance, fill_rule } => {
+                    let mut mask = ClipMask::from_path(target.width(), target.height(), path, *transform, *tolerance, *fill_rule).ok();
+                    if let Some(parent) = clip_masks.last() {
+                        if let (Some(parent), Some(current)) = (parent, mask.as_mut()) {
+                            if current.intersect(parent).is_err() { mask = None; }
+                        } else { mask = None; }
+                    }
+                    let valid = mask.is_some();
+                    clip_masks.push(mask);
+                    valid
+                }
+                Command::PopClipPath => clip_masks.pop().is_some(),
                 Command::Clear(color) => {
                     target.clear(*color);
                     true
@@ -1940,6 +2022,22 @@ impl DisplayList {
                     *clip,
                 ),
             };
+            if let Some(snapshot) = before_masked_draw {
+                if let Some(Some(mask)) = clip_masks.last() {
+                    let width = target.width() as usize;
+                    for (index, (destination, original)) in target.pixels_mut().iter_mut().zip(snapshot.pixels()).enumerate() {
+                        let coverage = u16::from(mask.coverage_at((index % width) as u32, (index / width) as u32).unwrap_or(0));
+                        if coverage == 0 { *destination = *original; continue; }
+                        if coverage == 255 { continue; }
+                        let inverse = 255 - coverage;
+                        let blend = |old: u8, new: u8| ((u16::from(old) * inverse + u16::from(new) * coverage + 127) / 255) as u8;
+                        destination.r = blend(original.r, destination.r);
+                        destination.g = blend(original.g, destination.g);
+                        destination.b = blend(original.b, destination.b);
+                        destination.a = blend(original.a, destination.a);
+                    }
+                }
+            }
             if executed {
                 stats.commands_executed += 1;
             } else {
@@ -2771,6 +2869,9 @@ impl DisplayList {
                             antialias_scratch,
                         )?;
                     }
+                }
+                Command::PushClipPath { .. } | Command::PopClipPath => {
+                    return Err(crate::gpu::GpuRenderError::UnsupportedDisplayListCommand);
                 }
                 Command::ConicGradient {
                     rect,
