@@ -11154,16 +11154,11 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             .read_pixels()
             .expect("read analytic round-join output");
 
-        fn distance_to_segment(
-            point: (f32, f32),
-            start: (f32, f32),
-            end: (f32, f32),
-        ) -> f32 {
+        fn distance_to_segment(point: (f32, f32), start: (f32, f32), end: (f32, f32)) -> f32 {
             let segment = (end.0 - start.0, end.1 - start.1);
             let relative = (point.0 - start.0, point.1 - start.1);
             let length_squared = segment.0 * segment.0 + segment.1 * segment.1;
-            let projection = ((relative.0 * segment.0 + relative.1 * segment.1)
-                / length_squared)
+            let projection = ((relative.0 * segment.0 + relative.1 * segment.1) / length_squared)
                 .clamp(0.0, 1.0);
             let nearest = (
                 start.0 + projection * segment.0,
