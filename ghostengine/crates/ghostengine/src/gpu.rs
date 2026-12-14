@@ -14328,7 +14328,6 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         );
     }
 
-
     #[test]
     fn non_rectangular_path_clips_keep_the_cpu_mask_fallback() {
         let Some(context) = test_context() else {
