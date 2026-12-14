@@ -7004,7 +7004,9 @@ fn gpu_append_cpu_rasterized_text_run(
         false,
         false,
         TextureFilter::Nearest,
-        target_bounds.intersection(path_clip).unwrap_or(Rect::new(0, 0, 0, 0)),
+        target_bounds
+            .intersection(path_clip)
+            .unwrap_or(Rect::new(0, 0, 0, 0)),
         target_bounds,
         output,
     )?;
