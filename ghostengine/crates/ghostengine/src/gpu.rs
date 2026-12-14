@@ -9573,6 +9573,63 @@ mod compute_pipeline_tests {
                 .try_into()
                 .expect("pixel slice has four channels")
         }
+        fn texture_pixel_at(
+            context: &GpuContext,
+            texture: &wgpu::Texture,
+            x: u32,
+            y: u32,
+        ) -> [u8; 4] {
+            let buffer = context._device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("GhostEngine 2x diagnostic texture pixel readback"),
+                size: 256,
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                mapped_at_creation: false,
+            });
+            let mut encoder = context._device.create_command_encoder(
+                &wgpu::CommandEncoderDescriptor {
+                    label: Some("GhostEngine 2x diagnostic texture pixel encoder"),
+                },
+            );
+            encoder.copy_texture_to_buffer(
+                wgpu::TexelCopyTextureInfo {
+                    texture,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d { x, y, z: 0 },
+                    aspect: wgpu::TextureAspect::All,
+                },
+                wgpu::TexelCopyBufferInfo {
+                    buffer: &buffer,
+                    layout: wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(256),
+                        rows_per_image: Some(1),
+                    },
+                },
+                wgpu::Extent3d {
+                    width: 1,
+                    height: 1,
+                    depth_or_array_layers: 1,
+                },
+            );
+            context._queue.submit(Some(encoder.finish()));
+            let slice = buffer.slice(..256);
+            let (sender, receiver) = std::sync::mpsc::channel();
+            slice.map_async(wgpu::MapMode::Read, move |result| {
+                let _ = sender.send(result);
+            });
+            let _ = context._device.poll(wgpu::Maintain::Wait);
+            receiver
+                .recv()
+                .expect("receive diagnostic texture pixel map result")
+                .expect("map diagnostic texture pixel");
+            let mapped = slice.get_mapped_range();
+            let pixel = mapped[..4]
+                .try_into()
+                .expect("diagnostic texture pixel has four channels");
+            drop(mapped);
+            buffer.unmap();
+            pixel
+        }
         let mut clear_only = crate::DisplayList::new();
         clear_only.clear_color(clear);
         let mut clear_target = GpuOffscreenTarget::new_with_context_and_sample_count(
@@ -9632,6 +9689,27 @@ mod compute_pipeline_tests {
             crate::Color::rgba(225, 35, 55, 137),
         );
         stage_lists.push(("initial hard-edge rectangle", rect_stage));
+
+        let mut unclipped_path_stage = crate::DisplayList::new();
+        unclipped_path_stage.clear_color(clear);
+        unclipped_path_stage.fill_rect(
+            crate::Rect::new(2, 2, 30, 25),
+            crate::Color::rgba(225, 35, 55, 137),
+        );
+        let mut unclipped_triangle = crate::Path::new();
+        unclipped_triangle
+            .move_to(crate::Vector::new(8.25, 5.25))
+            .line_to(crate::Vector::new(27.25, 7.25))
+            .line_to(crate::Vector::new(17.25, 22.25))
+            .close();
+        unclipped_path_stage.fill_path_aa(
+            unclipped_triangle,
+            crate::Transform2D::IDENTITY,
+            crate::Color::rgba(25, 175, 225, 163),
+            0.2,
+        )
+        .expect("record incremental unclipped antialiased fill");
+        stage_lists.push(("unclipped AA fill", unclipped_path_stage));
 
         let mut path_stage = crate::DisplayList::new();
         path_stage.clear_color(clear);
@@ -9706,9 +9784,19 @@ mod compute_pipeline_tests {
             let stage_pixels = stage_target
                 .read_pixels()
                 .expect("read incremental 2x diagnostic stage");
+            let resolved_background = stage_target
+                ._multisample_resolve_texture
+                .as_ref()
+                .map(|texture| texture_pixel_at(&context, texture, 1, 1));
+            let resolved_geometry = stage_target
+                ._multisample_resolve_texture
+                .as_ref()
+                .map(|texture| texture_pixel_at(&context, texture, 17, 12));
             println!(
-                "2x stage {stage_name}: untouched background pixel (1, 1) = {:?}",
-                pixel_rgba_at(&stage_pixels, width, 1, 1)
+                "2x stage {stage_name}: authoritative background (1, 1) = {:?}; resolved overlay background = {:?}; resolved overlay geometry (17, 12) = {:?}",
+                pixel_rgba_at(&stage_pixels, width, 1, 1),
+                resolved_background,
+                resolved_geometry,
             );
         }
 
