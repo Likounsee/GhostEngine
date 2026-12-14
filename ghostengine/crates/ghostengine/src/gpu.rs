@@ -11387,6 +11387,85 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     }
 
     #[test]
+    fn analytic_capsule_msaa_clip_matches_cpu_for_stable_pixels() {
+        let Some(context) = test_context() else {
+            return;
+        };
+        let flags = context
+            ._adapter
+            .get_texture_format_features(wgpu::TextureFormat::Rgba8Unorm)
+            .flags;
+        if !flags.contains(
+            wgpu::TextureFormatFeatureFlags::MULTISAMPLE_X4
+                | wgpu::TextureFormatFeatureFlags::MULTISAMPLE_RESOLVE,
+        ) {
+            return;
+        }
+
+        let (width, height) = (32_usize, 24_usize);
+        let background = crate::Color::rgb(17, 23, 31);
+        let stroke = crate::Color::rgb(231, 71, 43);
+        let clip = crate::Rect::new(10, 7, 12, 10);
+        let mut list = crate::DisplayList::new();
+        list.clear_color(background);
+        list.push_clip(clip);
+        list.line_aa(
+            crate::Point::new(3, 12),
+            crate::Point::new(29, 12),
+            stroke,
+        );
+        assert!(list.pop_clip());
+
+        let mut cpu = crate::Framebuffer::new(width as u32, height as u32, background)
+            .expect("create clipped CPU reference");
+        crate::DisplayListRenderer::new().replay(&list, &mut cpu);
+        let cpu_pixels: Vec<u8> = cpu
+            .pixels()
+            .iter()
+            .flat_map(|p| [p.r, p.g, p.b, p.a])
+            .collect();
+
+        let mut target = GpuOffscreenTarget::new_with_context_and_sample_count(
+            context,
+            width as u32,
+            height as u32,
+            GpuAntialiasingMode::Multisample,
+            4,
+        )
+        .expect("create clipped 4x MSAA target");
+        target.render_display_list(&list).expect("render clipped capsule");
+        let stats = target.last_display_list_stats();
+        assert!(stats.native_capsule_instances > 0, "clipped opaque line should retain native capsule geometry");
+        let gpu_pixels = target.read_pixels().expect("read clipped GPU pixels");
+
+        let mut compared = 0_usize;
+        for y in 0..height {
+            for x in 0..width {
+                let px = x as f32 + 0.5;
+                let py = y as f32 + 0.5;
+                // Ignore stroke and clip boundaries: this checks stable pixels,
+                // not backend-specific edge antialiasing.
+                if (py - 12.0).abs() <= 3.0
+                    || (px - 10.0).abs() < 1.0
+                    || (px - 22.0).abs() < 1.0
+                    || (py - 7.0).abs() < 1.0
+                    || (py - 17.0).abs() < 1.0
+                {
+                    continue;
+                }
+                let offset = (y * width + x) * 4;
+                super::tests::assert_premultiplied_rgba_matches_cpu(
+                    &gpu_pixels[offset..offset + 4],
+                    &cpu_pixels[offset..offset + 4],
+                    &format!("clipped capsule stable pixel ({x},{y})"),
+                );
+                compared += 1;
+            }
+        }
+        assert!(compared > width * height / 2);
+    }
+
+    #[test]
     fn analytic_acute_round_join_capsules_msaa_match_cpu_for_stable_pixels() {
         let Some(context) = test_context() else {
             return;
