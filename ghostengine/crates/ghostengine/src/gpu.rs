@@ -9567,6 +9567,12 @@ mod compute_pipeline_tests {
         // overlay path. If either baseline fails, the later pixel mismatch
         // cannot be attributed specifically to MSAA composition.
         let background_offset = (width as usize + 1) * 4;
+        fn pixel_rgba_at(pixels: &[u8], width: u32, x: usize, y: usize) -> [u8; 4] {
+            let offset = (y * width as usize + x) * 4;
+            pixels[offset..offset + 4]
+                .try_into()
+                .expect("pixel slice has four channels")
+        }
         let mut clear_only = crate::DisplayList::new();
         clear_only.clear_color(clear);
         let mut clear_target = GpuOffscreenTarget::new_with_context_and_sample_count(
@@ -9615,6 +9621,96 @@ mod compute_pipeline_tests {
             "2x hard-edge baseline must preserve the background outside geometry"
         );
         println!("2x diagnostics: clear-only and hard-edge-only background baselines passed");
+
+        // Incremental full-fixture probes identify which ordered stage first
+        // changes an untouched background pixel on a physical adapter.
+        let mut stage_lists = Vec::new();
+        let mut rect_stage = crate::DisplayList::new();
+        rect_stage.clear_color(clear);
+        rect_stage.fill_rect(
+            crate::Rect::new(2, 2, 30, 25),
+            crate::Color::rgba(225, 35, 55, 137),
+        );
+        stage_lists.push(("initial hard-edge rectangle", rect_stage));
+
+        let mut path_stage = crate::DisplayList::new();
+        path_stage.clear_color(clear);
+        path_stage.fill_rect(
+            crate::Rect::new(2, 2, 30, 25),
+            crate::Color::rgba(225, 35, 55, 137),
+        );
+        path_stage.push_clip(crate::Rect::new(4, 3, 24, 21));
+        let mut stage_triangle = crate::Path::new();
+        stage_triangle
+            .move_to(crate::Vector::new(8.25, 5.25))
+            .line_to(crate::Vector::new(27.25, 7.25))
+            .line_to(crate::Vector::new(17.25, 22.25))
+            .close();
+        path_stage.fill_path_aa(
+            stage_triangle,
+            crate::Transform2D::IDENTITY,
+            crate::Color::rgba(25, 175, 225, 163),
+            0.2,
+        )
+        .expect("record incremental clipped antialiased fill");
+        assert!(path_stage.pop_clip());
+        stage_lists.push(("clipped AA fill", path_stage));
+
+        let mut stroke_stage = crate::DisplayList::new();
+        stroke_stage.clear_color(clear);
+        stroke_stage.fill_rect(
+            crate::Rect::new(2, 2, 30, 25),
+            crate::Color::rgba(225, 35, 55, 137),
+        );
+        stroke_stage.push_clip(crate::Rect::new(4, 3, 24, 21));
+        let mut stage_triangle = crate::Path::new();
+        stage_triangle
+            .move_to(crate::Vector::new(8.25, 5.25))
+            .line_to(crate::Vector::new(27.25, 7.25))
+            .line_to(crate::Vector::new(17.25, 22.25))
+            .close();
+        stroke_stage.fill_path_aa(
+            stage_triangle,
+            crate::Transform2D::IDENTITY,
+            crate::Color::rgba(25, 175, 225, 163),
+            0.2,
+        )
+        .expect("record incremental clipped antialiased fill");
+        let mut stage_stroke = crate::Path::new();
+        stage_stroke
+            .move_to(crate::Vector::new(7.0, 19.5))
+            .line_to(crate::Vector::new(27.0, 19.5));
+        stroke_stage.stroke_path_aa(
+            stage_stroke,
+            crate::Transform2D::IDENTITY,
+            crate::StrokeStyle::new(3.0),
+            crate::Color::rgba(35, 210, 105, 119),
+            0.2,
+        )
+        .expect("record incremental clipped antialiased stroke");
+        assert!(stroke_stage.pop_clip());
+        stage_lists.push(("clipped AA fill plus stroke", stroke_stage));
+
+        for (stage_name, stage_list) in stage_lists {
+            let mut stage_target = GpuOffscreenTarget::new_with_context_and_sample_count(
+                context.clone(),
+                width,
+                height,
+                GpuAntialiasingMode::Multisample,
+                2,
+            )
+            .expect("create incremental 2x diagnostic target");
+            stage_target
+                .render_display_list(&stage_list)
+                .expect("render incremental 2x diagnostic stage");
+            let stage_pixels = stage_target
+                .read_pixels()
+                .expect("read incremental 2x diagnostic stage");
+            println!(
+                "2x stage {stage_name}: untouched background pixel (1, 1) = {:?}",
+                pixel_rgba_at(&stage_pixels, width, 1, 1)
+            );
+        }
 
         target
             .render_display_list(&list)
