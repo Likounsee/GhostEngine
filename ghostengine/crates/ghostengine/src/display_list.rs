@@ -485,9 +485,10 @@ impl DisplayList {
 
     /// Records a non-rectangular path clip for subsequent CPU replay commands.
     /// The clip is rasterized at replay time for the destination dimensions.
-    /// Nested path clips intersect their antialiased coverage. The GPU mixed
-    /// batch renderer reports this command as unsupported until mask sampling
-    /// is implemented by that backend.
+    /// Nested path clips intersect their antialiased coverage. GPU translation
+    /// currently uses a full-frame CPU-composited texture fallback for lists
+    /// containing path clips; this preserves semantics but is not GPU-native
+    /// mask sampling.
     pub fn push_clip_path(
         &mut self,
         path: Path,
@@ -2139,7 +2140,11 @@ impl DisplayList {
         // fallback. The resulting full-frame texture enters the normal GPU
         // texture path as one ordered batch, so alpha compositing and Clear
         // semantics match CPU replay and prepared frames remain self-contained.
-        if self.commands.iter().any(|command| matches!(command, Command::PushClipPath { .. })) {
+        if self
+            .commands
+            .iter()
+            .any(|command| matches!(command, Command::PushClipPath { .. }))
+        {
             let mut framebuffer = Framebuffer::new(width, height, Color::TRANSPARENT)
                 .map_err(|_| crate::gpu::GpuRenderError::AllocationFailed {
                     requested_bytes: (width as usize)
