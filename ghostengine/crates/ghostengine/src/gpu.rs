@@ -11503,19 +11503,29 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         assert_eq!(stats.native_capsule_instances,2);
         let gpu_pixels=target.read_pixels().expect("read retraced GPU pixels");
 
-        // For this retraced geometry the union is a single capsule. Compare
-        // every stable pixel, including the two cap interiors and stroke body.
+        // The two retraced segments form one horizontal capsule. Check both
+        // fully covered and fully empty pixels away from the antialiased edge.
+        let mut compared = 0_usize;
         for y in 0..24_usize {
             for x in 0..30_usize {
-                let distance=(y as f32+0.5-12.0).abs();
-                if (distance-2.0).abs()<1.0 { continue; }
-                let offset=(y*30+x)*4;
+                let center_y = y as f32 + 0.5;
+                let center_x = x as f32 + 0.5;
+                let distance = (center_y - 12.0).abs();
+                let nearest_x = center_x.clamp(4.0, 24.0);
+                let distance_to_capsule = (center_x - nearest_x).hypot(distance);
+                if (distance_to_capsule - 2.0).abs() < 1.0 {
+                    continue;
+                }
+                let offset = (y * 30 + x) * 4;
                 super::tests::assert_premultiplied_rgba_matches_cpu(
-                    &gpu_pixels[offset..offset+4],&cpu_pixels[offset..offset+4],
+                    &gpu_pixels[offset..offset + 4],
+                    &cpu_pixels[offset..offset + 4],
                     &format!("retraced capsule stable pixel ({x},{y})"),
                 );
+                compared += 1;
             }
         }
+        assert!(compared > 30 * 24 / 2);
     }
 
     #[test]
