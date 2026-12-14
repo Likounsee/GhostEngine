@@ -13694,6 +13694,7 @@ mod tests {
             !super::gpu_append_shaped_text_run(
                 &list.commands,
                 target_bounds,
+                target_bounds,
                 &mut output,
                 &mut retained,
                 &mut texture_scratch,
@@ -13751,6 +13752,7 @@ mod tests {
             !super::gpu_append_shaped_text_run(
                 &list.commands,
                 target_bounds,
+                target_bounds,
                 &mut output,
                 &mut retained,
                 &mut texture_scratch,
@@ -13794,6 +13796,7 @@ mod tests {
             !super::gpu_append_shaped_text_run(
                 &list.commands,
                 target_bounds,
+                target_bounds,
                 &mut output,
                 &mut retained,
                 &mut texture_scratch,
@@ -13833,6 +13836,7 @@ mod tests {
         assert!(
             !super::gpu_append_shaped_text_run(
                 &transformed.commands,
+                target_bounds,
                 target_bounds,
                 &mut output,
                 &mut retained,
