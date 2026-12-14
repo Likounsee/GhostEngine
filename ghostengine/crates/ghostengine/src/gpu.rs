@@ -6797,6 +6797,20 @@ mod tests {
         );
         list.pop_clip();
         list.push_clip(crate::Rect::new(6, 4, 54, 28));
+        let mut rectangular_glyph_clip = crate::Path::new();
+        rectangular_glyph_clip
+            .move_to(crate::Vector::new(12.0, 7.0))
+            .line_to(crate::Vector::new(42.0, 7.0))
+            .line_to(crate::Vector::new(42.0, 27.0))
+            .line_to(crate::Vector::new(12.0, 27.0))
+            .close();
+        list.push_clip_path(
+            rectangular_glyph_clip,
+            crate::Transform2D::IDENTITY,
+            0.25,
+            crate::ClipFillRule::EvenOdd,
+        )
+        .expect("record rectangular text path clip");
         list.draw_text(
             Arc::clone(&font),
             "שָׁלוֹם עוֹלָם",
@@ -6804,6 +6818,7 @@ mod tests {
             18.0,
             crate::Color::rgba(220, 80, 40, 210),
         );
+        assert!(list.pop_clip_path());
         list.pop_clip();
         list.push_clip(crate::Rect::new(8, 30, 64, 28));
         list.draw_text(
