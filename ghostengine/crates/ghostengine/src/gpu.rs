@@ -9338,10 +9338,9 @@ mod compute_pipeline_tests {
     use std::task::{Context, Poll, Wake, Waker};
 
     use super::{
-        gpu_device_loss_reason, take_uncaptured_error, GpuAntialiasingMode, GpuColor,
-        GpuComputeBuffer, GpuComputeError, GpuComputePipeline, GpuContext, GpuDeviceStatus,
-        GpuInitError, GpuOffscreenTarget, GpuRenderError, GpuRequestOptions, GpuStorageAccess,
-        GpuTriangle,
+        gpu_device_loss_reason, take_uncaptured_error, GpuAntialiasingMode, GpuComputeBuffer,
+        GpuComputeError, GpuComputePipeline, GpuContext, GpuDeviceStatus, GpuInitError,
+        GpuOffscreenTarget, GpuRenderError, GpuRequestOptions, GpuStorageAccess,
     };
 
     struct ThreadWake(std::thread::Thread);
@@ -9382,6 +9381,9 @@ mod compute_pipeline_tests {
             Err(error) => panic!("GPU adapter could not initialize: {error}"),
         }
     }
+
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    use super::{GpuColor, GpuTriangle};
 
     /// Physical-only validation for the supported 4x MSAA path.
     ///
