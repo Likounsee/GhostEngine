@@ -9743,7 +9743,7 @@ mod compute_pipeline_tests {
         rect_stage.clear_color(clear);
         rect_stage.fill_rect(
             crate::Rect::new(2, 2, 30, 25),
-            crate::Color::rgba(225, 35, 55, 137),
+            crate::Color::rgb(225, 35, 55),
         );
         stage_lists.push(("initial hard-edge rectangle", rect_stage));
 
@@ -9751,7 +9751,7 @@ mod compute_pipeline_tests {
         unclipped_path_stage.clear_color(clear);
         unclipped_path_stage.fill_rect(
             crate::Rect::new(2, 2, 30, 25),
-            crate::Color::rgba(225, 35, 55, 137),
+            crate::Color::rgb(225, 35, 55),
         );
         let mut unclipped_triangle = crate::Path::new();
         unclipped_triangle
@@ -9773,7 +9773,7 @@ mod compute_pipeline_tests {
         path_stage.clear_color(clear);
         path_stage.fill_rect(
             crate::Rect::new(2, 2, 30, 25),
-            crate::Color::rgba(225, 35, 55, 137),
+            crate::Color::rgb(225, 35, 55),
         );
         path_stage.push_clip(crate::Rect::new(4, 3, 24, 21));
         let mut stage_triangle = crate::Path::new();
@@ -9797,7 +9797,7 @@ mod compute_pipeline_tests {
         stroke_stage.clear_color(clear);
         stroke_stage.fill_rect(
             crate::Rect::new(2, 2, 30, 25),
-            crate::Color::rgba(225, 35, 55, 137),
+            crate::Color::rgb(225, 35, 55),
         );
         stroke_stage.push_clip(crate::Rect::new(4, 3, 24, 21));
         let mut stage_triangle = crate::Path::new();
