@@ -9627,7 +9627,7 @@ mod compute_pipeline_tests {
 
         // Isolate the triangle pipeline from DisplayList batching and coverage
         // run selection. A passing 1x draw plus a matching 4x resolve validates
-        // the failure to the native multisample attachment/resolve path.
+        // the native multisample attachment and resolve path.
         let direct_triangle = GpuTriangle::new(
             [
                 crate::Vector::new(8.25, 5.25),
@@ -9664,7 +9664,7 @@ mod compute_pipeline_tests {
             width,
             height,
             GpuAntialiasingMode::Multisample,
-             4,
+            4,
         )
         .expect("create direct 4x triangle diagnostic target");
         direct_4x
