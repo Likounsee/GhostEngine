@@ -11752,6 +11752,78 @@ mod tests {
 
     #[cfg(feature = "gpu-wgpu")]
     #[test]
+    fn gpu_path_clip_fallback_matches_cpu_for_nested_transforms_and_alpha() {
+        let mut outer = Path::new();
+        outer
+            .move_to(crate::Vector::new(1.0, 1.0))
+            .line_to(crate::Vector::new(14.0, 1.0))
+            .line_to(crate::Vector::new(14.0, 14.0))
+            .line_to(crate::Vector::new(1.0, 14.0))
+            .close();
+
+        let mut inner = Path::new();
+        inner
+            .move_to(crate::Vector::new(0.0, 0.0))
+            .line_to(crate::Vector::new(9.0, 1.0))
+            .line_to(crate::Vector::new(4.0, 10.0))
+            .close();
+
+        let mut list = DisplayList::new();
+        list.fill_rect(Rect::new(0, 0, 16, 16), Color::rgba(20, 40, 220, 180));
+        list.push_clip_path(outer, Transform2D::IDENTITY, 0.1, ClipFillRule::NonZero)
+            .unwrap();
+        list.push_clip_path(
+            inner,
+            Transform2D::translation(3.0, 2.0),
+            0.1,
+            ClipFillRule::EvenOdd,
+        )
+        .unwrap();
+        list.fill_rect(Rect::new(0, 0, 16, 16), Color::rgba(230, 30, 60, 137));
+        assert!(list.pop_clip_path());
+        assert!(list.pop_clip_path());
+
+        let mut cpu = Framebuffer::new(16, 16, Color::TRANSPARENT).unwrap();
+        DisplayListRenderer::new().replay(&list, &mut cpu);
+
+        let mut rectangles = Vec::new();
+        let mut triangles = Vec::new();
+        let mut textures = Vec::new();
+        let mut gradients = Vec::new();
+        let mut batches = Vec::new();
+        let mut tessellation_scratch = crate::gpu_tessellation::TessellationScratch::default();
+        let mut antialias_scratch = super::GpuAntialiasScratch::default();
+        let clear = list
+            .gpu_mixed_batches_into(
+                16,
+                16,
+                false,
+                &mut rectangles,
+                &mut triangles,
+                &mut textures,
+                &mut gradients,
+                &mut batches,
+                &mut tessellation_scratch,
+                &mut antialias_scratch,
+                &mut None,
+                &mut None,
+                &mut None,
+                &mut super::TextureDrawScratch::default(),
+                &mut super::StrokeScratch::default(),
+            )
+            .unwrap();
+
+        assert_eq!(clear, crate::gpu::GpuColor::from(Color::TRANSPARENT));
+        assert!(rectangles.is_empty());
+        assert!(triangles.is_empty());
+        assert!(gradients.is_empty());
+        assert_eq!(textures.len(), 1);
+        assert_eq!(batches.len(), 1);
+        assert_eq!(textures[0].texture.pixels(), cpu.pixels());
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
     fn gpu_mixed_translation_supports_stroke_rect_with_clipping() {
         let mut list = DisplayList::new();
         // Intersect the clip with the top and left half-pixel-centered
