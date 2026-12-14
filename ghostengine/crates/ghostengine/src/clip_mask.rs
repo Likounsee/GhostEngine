@@ -180,7 +180,7 @@ mod tests {
         mask.apply(&mut target, Rect::new(0, 0, 5, 5)).unwrap();
         assert_eq!(target.get_pixel(2, 2), Some(Color::rgba(30, 60, 90, 200)));
         assert_eq!(target.get_pixel(8, 8), Some(Color::rgba(30, 60, 90, 200)));
-        assert_eq!(target.get_pixel(7, 2), Some(Color::rgba(30, 60, 90, 0)));
+        assert_eq!(target.get_pixel(4, 4), Some(Color::rgba(30, 60, 90, 0)));
     }
 
     #[test]
