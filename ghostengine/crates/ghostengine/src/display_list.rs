@@ -2135,6 +2135,53 @@ impl DisplayList {
         gradients.clear();
         batches.clear();
 
+        // Path clips currently use the CPU rasterizer as a correctness-first
+        // fallback. The resulting full-frame texture enters the normal GPU
+        // texture path as one ordered batch, so alpha compositing and Clear
+        // semantics match CPU replay and prepared frames remain self-contained.
+        if self.commands.iter().any(|command| matches!(command, Command::PushClipPath { .. })) {
+            let mut framebuffer = Framebuffer::new(width, height, Color::TRANSPARENT)
+                .map_err(|_| crate::gpu::GpuRenderError::AllocationFailed {
+                    requested_bytes: (width as usize)
+                        .saturating_mul(height as usize)
+                        .saturating_mul(core::mem::size_of::<Color>()),
+                })?;
+            let mut renderer = DisplayListRenderer::new();
+            renderer.replay(self, &mut framebuffer);
+            let texture = Arc::new(
+                Texture::try_from_framebuffer(&framebuffer).map_err(|_| {
+                    crate::gpu::GpuRenderError::AllocationFailed {
+                        requested_bytes: (width as usize)
+                            .saturating_mul(height as usize)
+                            .saturating_mul(core::mem::size_of::<Color>()),
+                    }
+                })?,
+            );
+            let target_bounds = Rect::new(0, 0, width, height);
+            gpu_append_texture_draw(
+                &texture,
+                [0.0, 0.0, width as f32, height as f32],
+                crate::gpu::GpuRect::new(0.0, 0.0, width as f32, height as f32),
+                false,
+                false,
+                TextureFilter::Nearest,
+                target_bounds,
+                target_bounds,
+                textures,
+            )?;
+            if !textures.is_empty() {
+                gpu_record_display_list_batch(
+                    batches,
+                    crate::gpu::GpuDisplayListBatch::Textures {
+                        start: 0,
+                        count: textures.len(),
+                        coverage: crate::gpu::GpuBatchCoverage::HardEdge,
+                    },
+                )?;
+            }
+            return Ok(crate::gpu::GpuColor::from(Color::TRANSPARENT));
+        }
+
         // Pre-size the mixed replay streams from recorded command shapes.
         // Emitters still reserve fallibly for clipping and raster output whose
         // exact size depends on geometry.
