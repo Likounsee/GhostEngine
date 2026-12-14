@@ -65,6 +65,15 @@ fn gpu_rectangular_path_clip(
     let x1 = right.max(0.0).min(width as f32) as u32;
     let y0 = top.max(0.0).min(height as f32) as u32;
     let y1 = bottom.max(0.0).min(height as f32) as u32;
+    let mut corner_mask = 0_u8;
+    for point in &points {
+        let x_corner = if point.x == left { 0 } else if point.x == right { 1 } else { return None };
+        let y_corner = if point.y == top { 0 } else if point.y == bottom { 1 } else { return None };
+        let bit = 1_u8 << (x_corner + 2 * y_corner);
+        if corner_mask & bit != 0 { return None; }
+        corner_mask |= bit;
+    }
+    if corner_mask != 0b1111 { return None; }
     Some(Rect::new(x0, y0, x1.saturating_sub(x0), y1.saturating_sub(y0)))
 }
 
@@ -14040,6 +14049,68 @@ mod tests {
         );
         assert_eq!(
             rect(&contour([(2.0, 3.0), (10.0, 4.0), (10.0, 8.0), (2.0, 8.0)])),
+            None
+        );
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
+    fn rectangular_path_clip_fast_path_accepts_integral_axis_aligned_paths() {
+        let mut path = Path::new();
+        path.move_to(crate::Vector::new(4.0, 3.0))
+            .line_to(crate::Vector::new(24.0, 3.0))
+            .line_to(crate::Vector::new(24.0, 18.0))
+            .line_to(crate::Vector::new(4.0, 18.0))
+            .close();
+        assert_eq!(
+            super::gpu_rectangular_path_clip(&path, Transform2D::IDENTITY, 0.25, 32, 24),
+            Some(Rect::new(4, 3, 20, 15))
+        );
+        let translated = Transform2D::translation(3.0, 2.0);
+        assert_eq!(
+            super::gpu_rectangular_path_clip(&path, translated, 0.25, 32, 24),
+            Some(Rect::new(7, 5, 20, 15))
+        );
+        let quarter_turn = Transform2D::around(
+            crate::Vector::new(14.0, 10.5),
+            Transform2D::rotation(core::f32::consts::FRAC_PI_2),
+        );
+        assert_eq!(
+            super::gpu_rectangular_path_clip(&path, quarter_turn, 0.25, 32, 24),
+            Some(Rect::new(8, 0, 15, 20))
+        );
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
+    fn rectangular_path_clip_fast_path_rejects_fractional_and_non_rectangular_paths() {
+        let mut fractional = Path::new();
+        fractional.move_to(crate::Vector::new(4.5, 3.0))
+            .line_to(crate::Vector::new(24.5, 3.0))
+            .line_to(crate::Vector::new(24.5, 18.0))
+            .line_to(crate::Vector::new(4.5, 18.0))
+            .close();
+        assert_eq!(
+            super::gpu_rectangular_path_clip(&fractional, Transform2D::IDENTITY, 0.25, 32, 24),
+            None
+        );
+        let mut triangle = Path::new();
+        triangle.move_to(crate::Vector::new(4.0, 3.0))
+            .line_to(crate::Vector::new(24.0, 3.0))
+            .line_to(crate::Vector::new(12.0, 18.0))
+            .close();
+        assert_eq!(
+            super::gpu_rectangular_path_clip(&triangle, Transform2D::IDENTITY, 0.25, 32, 24),
+            None
+        );
+        let mut malformed = Path::new();
+        malformed.move_to(crate::Vector::new(4.0, 3.0))
+            .line_to(crate::Vector::new(24.0, 3.0))
+            .line_to(crate::Vector::new(24.0, 18.0))
+            .line_to(crate::Vector::new(24.0, 3.0))
+            .close();
+        assert_eq!(
+            super::gpu_rectangular_path_clip(&malformed, Transform2D::IDENTITY, 0.25, 32, 24),
             None
         );
     }
