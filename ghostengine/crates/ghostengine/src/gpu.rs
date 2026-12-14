@@ -11670,6 +11670,123 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     }
 
     #[test]
+    fn analytic_transformed_self_intersection_capsules_msaa_match_cpu_for_stable_pixels() {
+        let Some(context) = test_context() else {
+            return;
+        };
+        let flags = context
+            ._adapter
+            .get_texture_format_features(wgpu::TextureFormat::Rgba8Unorm)
+            .flags;
+        if !flags.contains(
+            wgpu::TextureFormatFeatureFlags::MULTISAMPLE_X4
+                | wgpu::TextureFormatFeatureFlags::MULTISAMPLE_RESOLVE,
+        ) {
+            return;
+        }
+
+        let (width, height) = (36_u32, 34_u32);
+        let background = crate::Color::rgb(17, 23, 31);
+        let transform = crate::Transform2D::translation(17.0, 16.0)
+            .then(crate::Transform2D::rotation(0.22))
+            .then(crate::Transform2D::translation(-17.0, -16.0));
+        let points = [
+            crate::Vector::new(4.0, 5.0),
+            crate::Vector::new(29.0, 29.0),
+            crate::Vector::new(4.0, 29.0),
+            crate::Vector::new(29.0, 5.0),
+        ];
+        let mut list = crate::DisplayList::new();
+        list.clear_color(background);
+        assert!(list.push_transform(transform));
+        let mut path = crate::Path::new();
+        path.move_to(points[0])
+            .line_to(points[1])
+            .line_to(points[2])
+            .line_to(points[3]);
+        list.stroke_path_aa(
+            path,
+            crate::Transform2D::IDENTITY,
+            crate::StrokeStyle::new(4.0)
+                .with_cap(crate::StrokeCap::Round)
+                .with_join(crate::StrokeJoin::Round),
+            crate::Color::rgb(231, 71, 43),
+            0.1,
+        )
+        .expect("record transformed self-intersecting round stroke");
+        assert!(list.pop_transform());
+
+        let mut cpu = crate::Framebuffer::new(width, height, background)
+            .expect("create transformed intersection CPU reference");
+        crate::DisplayListRenderer::new().replay(&list, &mut cpu);
+        let cpu_pixels: Vec<u8> = cpu
+            .pixels()
+            .iter()
+            .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
+            .collect();
+
+        let mut target = GpuOffscreenTarget::new_with_context_and_sample_count(
+            context,
+            width,
+            height,
+            GpuAntialiasingMode::Multisample,
+            4,
+        )
+        .expect("create transformed intersection 4x MSAA target");
+        target
+            .render_display_list(&list)
+            .expect("render transformed self-intersecting capsules");
+        let stats = target.last_display_list_stats();
+        assert_eq!(stats.native_capsule_instances, 3);
+        assert!(stats.gpu_multisample_batches > 0);
+        let gpu_pixels = target
+            .read_pixels()
+            .expect("read transformed intersection GPU pixels");
+
+        let transformed = points.map(|point| transform.transform_point(point));
+        let segments = [
+            (transformed[0], transformed[1]),
+            (transformed[1], transformed[2]),
+            (transformed[2], transformed[3]),
+        ];
+        let radius = 2.0_f32;
+        let mut compared = 0_usize;
+        for y in 0..height as usize {
+            for x in 0..width as usize {
+                let center = (x as f32 + 0.5, y as f32 + 0.5);
+                let distance = segments
+                    .iter()
+                    .map(|(start, end)| {
+                        let dx = end.x - start.x;
+                        let dy = end.y - start.y;
+                        let length_squared = dx * dx + dy * dy;
+                        let projection = (((center.0 - start.x) * dx
+                            + (center.1 - start.y) * dy)
+                            / length_squared)
+                            .clamp(0.0, 1.0);
+                        let nearest = (start.x + projection * dx, start.y + projection * dy);
+                        (center.0 - nearest.0).hypot(center.1 - nearest.1)
+                    })
+                    .fold(f32::INFINITY, f32::min);
+                if (distance - radius).abs() < 1.0 {
+                    continue;
+                }
+                let offset = (y * width as usize + x) * 4;
+                super::tests::assert_premultiplied_rgba_matches_cpu(
+                    &gpu_pixels[offset..offset + 4],
+                    &cpu_pixels[offset..offset + 4],
+                    &format!("transformed self-intersection stable pixel ({x}, {y})"),
+                );
+                compared += 1;
+            }
+        }
+        assert!(
+            compared > width as usize * height as usize / 2,
+            "insufficient stable pixels compared: {compared}",
+        );
+    }
+
+    #[test]
     fn analytic_round_join_polyline_capsules_msaa_match_cpu_for_interior_and_exterior_pixels() {
         let Some(context) = test_context() else {
             return;
