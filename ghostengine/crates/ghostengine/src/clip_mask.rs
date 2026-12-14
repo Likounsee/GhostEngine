@@ -5,7 +5,10 @@
 //! framebuffer without changing the destination RGB channels.
 
 use crate::path::{fill_transformed_path_even_odd_aa, fill_transformed_path_non_zero_aa};
-use crate::{apply_alpha_mask_clipped, Color, Framebuffer, FramebufferError, Path, PathError, Point, Rect, Transform2D};
+use crate::{
+    apply_alpha_mask_clipped, Color, Framebuffer, FramebufferError, Path, PathError, Point, Rect,
+    Transform2D,
+};
 
 /// Winding rule used to rasterize a path into a clip mask.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -35,7 +38,12 @@ impl core::fmt::Display for ClipMaskError {
         match self {
             Self::Framebuffer(error) => write!(formatter, "could not allocate clip mask: {error}"),
             Self::Path(error) => write!(formatter, "could not rasterize clip path: {error:?}"),
-            Self::DimensionMismatch { mask_width, mask_height, target_width, target_height } => write!(
+            Self::DimensionMismatch {
+                mask_width,
+                mask_height,
+                target_width,
+                target_height,
+            } => write!(
                 formatter,
                 "clip mask dimensions {mask_width}x{mask_height} do not match target {target_width}x{target_height}"
             ),
@@ -46,11 +54,15 @@ impl core::fmt::Display for ClipMaskError {
 impl std::error::Error for ClipMaskError {}
 
 impl From<FramebufferError> for ClipMaskError {
-    fn from(error: FramebufferError) -> Self { Self::Framebuffer(error) }
+    fn from(error: FramebufferError) -> Self {
+        Self::Framebuffer(error)
+    }
 }
 
 impl From<PathError> for ClipMaskError {
-    fn from(error: PathError) -> Self { Self::Path(error) }
+    fn from(error: PathError) -> Self {
+        Self::Path(error)
+    }
 }
 
 /// A full-frame, antialiased alpha mask generated from vector path geometry.
@@ -79,7 +91,11 @@ impl ClipMask {
         let mut coverage = Framebuffer::new(width, height, Color::TRANSPARENT)?;
         match fill_rule {
             ClipFillRule::EvenOdd => fill_transformed_path_even_odd_aa(
-                &mut coverage, path, transform, Color::WHITE, tolerance,
+                &mut coverage,
+                path,
+                transform,
+                Color::WHITE,
+                tolerance,
             )?,
             ClipFillRule::NonZero => fill_transformed_path_non_zero_aa(
                 &mut coverage, path, transform, Color::WHITE, tolerance,
@@ -96,7 +112,9 @@ impl ClipMask {
 
     /// Returns the mask's logical pixel-buffer allocation in bytes.
     #[must_use]
-    pub fn allocated_bytes(&self) -> usize { self.coverage.allocated_bytes() }
+    pub fn allocated_bytes(&self) -> usize {
+        self.coverage.allocated_bytes()
+    }
 
     /// Returns the 0-255 coverage at a pixel, or None outside the mask.
     #[must_use]
@@ -117,8 +135,14 @@ impl ClipMask {
                 target_height: other.coverage.height(),
             });
         }
-        for (destination, source) in self.coverage.pixels_mut().iter_mut().zip(other.coverage.pixels()) {
-            destination.a = ((u16::from(destination.a) * u16::from(source.a) + 127) / 255) as u8;
+        for (destination, source) in self
+            .coverage
+            .pixels_mut()
+            .iter_mut()
+            .zip(other.coverage.pixels())
+        {
+            destination.a =
+                ((u16::from(destination.a) * u16::from(source.a) + 127) / 255) as u8;
         }
         Ok(())
     }
@@ -157,7 +181,15 @@ mod tests {
 
     #[test]
     fn rasterizes_transformed_triangle_with_antialiased_coverage() {
-        let mask = ClipMask::from_path(10, 10, &triangle(), Transform2D::IDENTITY, 0.1, ClipFillRule::EvenOdd).unwrap();
+        let mask = ClipMask::from_path(
+            10,
+            10,
+            &triangle(),
+            Transform2D::IDENTITY,
+            0.1,
+            ClipFillRule::EvenOdd,
+        )
+        .unwrap();
         assert_eq!(mask.coverage_at(2, 2), Some(255));
         assert_eq!(mask.coverage_at(7, 7), Some(0));
         assert_eq!(mask.dimensions(), (10, 10));
@@ -165,8 +197,24 @@ mod tests {
 
     #[test]
     fn nested_masks_multiply_coverage() {
-        let mut outer = ClipMask::from_path(10, 10, &triangle(), Transform2D::IDENTITY, 0.1, ClipFillRule::EvenOdd).unwrap();
-        let inner = ClipMask::from_path(10, 10, &triangle(), Transform2D::translation(1.0, 0.0), 0.1, ClipFillRule::NonZero).unwrap();
+        let mut outer = ClipMask::from_path(
+            10,
+            10,
+            &triangle(),
+            Transform2D::IDENTITY,
+            0.1,
+            ClipFillRule::EvenOdd,
+        )
+        .unwrap();
+        let inner = ClipMask::from_path(
+            10,
+            10,
+            &triangle(),
+            Transform2D::translation(1.0, 0.0),
+            0.1,
+            ClipFillRule::NonZero,
+        )
+        .unwrap();
         let before = outer.coverage_at(2, 2).unwrap();
         outer.intersect(&inner).unwrap();
         assert!(outer.coverage_at(2, 2).unwrap() <= before);
@@ -175,7 +223,15 @@ mod tests {
 
     #[test]
     fn applying_mask_preserves_rgb_and_respects_clip_rectangle() {
-        let mask = ClipMask::from_path(10, 10, &triangle(), Transform2D::IDENTITY, 0.1, ClipFillRule::EvenOdd).unwrap();
+        let mask = ClipMask::from_path(
+            10,
+            10,
+            &triangle(),
+            Transform2D::IDENTITY,
+            0.1,
+            ClipFillRule::EvenOdd,
+        )
+        .unwrap();
         let mut target = Framebuffer::new(10, 10, Color::rgba(30, 60, 90, 200)).unwrap();
         mask.apply(&mut target, Rect::new(0, 0, 5, 5)).unwrap();
         assert_eq!(target.get_pixel(2, 2), Some(Color::rgba(30, 60, 90, 200)));
@@ -185,10 +241,21 @@ mod tests {
 
     #[test]
     fn rejects_dimension_mismatches_without_mutating_target() {
-        let mask = ClipMask::from_path(10, 10, &triangle(), Transform2D::IDENTITY, 0.1, ClipFillRule::EvenOdd).unwrap();
+        let mask = ClipMask::from_path(
+            10,
+            10,
+            &triangle(),
+            Transform2D::IDENTITY,
+            0.1,
+            ClipFillRule::EvenOdd,
+        )
+        .unwrap();
         let mut target = Framebuffer::new(9, 10, Color::WHITE).unwrap();
         let before = target.clone();
-        assert!(matches!(mask.apply(&mut target, Rect::new(0, 0, 9, 10)), Err(ClipMaskError::DimensionMismatch { .. })));
+        assert!(matches!(
+            mask.apply(&mut target, Rect::new(0, 0, 9, 10)),
+            Err(ClipMaskError::DimensionMismatch { .. })
+        ));
         assert_eq!(target, before);
     }
 }
