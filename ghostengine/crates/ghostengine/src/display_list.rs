@@ -11691,6 +11691,68 @@ mod tests {
 
     #[cfg(feature = "gpu-wgpu")]
     #[test]
+    fn gpu_translation_uses_composited_texture_for_path_clips() {
+        let mut path = Path::new();
+        path.move_to(crate::Vector::new(1.0, 1.0))
+            .line_to(crate::Vector::new(7.0, 1.0))
+            .line_to(crate::Vector::new(1.0, 7.0))
+            .close();
+
+        let mut list = DisplayList::new();
+        list.fill_rect(Rect::new(0, 0, 8, 8), Color::BLUE);
+        list.push_clip_path(path, Transform2D::IDENTITY, 0.1, ClipFillRule::EvenOdd)
+            .unwrap();
+        list.fill_rect(Rect::new(0, 0, 8, 8), Color::RED);
+        assert!(list.pop_clip_path());
+
+        let mut rectangles = Vec::new();
+        let mut triangles = Vec::new();
+        let mut textures = Vec::new();
+        let mut gradients = Vec::new();
+        let mut batches = Vec::new();
+        let mut tessellation_scratch = crate::gpu_tessellation::TessellationScratch::default();
+        let mut antialias_scratch = super::GpuAntialiasScratch::default();
+        let clear = list
+            .gpu_mixed_batches_into(
+                8,
+                8,
+                false,
+                &mut rectangles,
+                &mut triangles,
+                &mut textures,
+                &mut gradients,
+                &mut batches,
+                &mut tessellation_scratch,
+                &mut antialias_scratch,
+                &mut None,
+                &mut None,
+                &mut None,
+                &mut super::TextureDrawScratch::default(),
+                &mut super::StrokeScratch::default(),
+            )
+            .unwrap();
+
+        assert_eq!(clear, crate::gpu::GpuColor::from(Color::TRANSPARENT));
+        assert!(rectangles.is_empty());
+        assert!(triangles.is_empty());
+        assert!(gradients.is_empty());
+        assert_eq!(textures.len(), 1);
+        assert_eq!(batches.len(), 1);
+        assert!(matches!(
+            batches[0],
+            crate::gpu::GpuDisplayListBatch::Textures {
+                start: 0,
+                count: 1,
+                ..
+            }
+        ));
+        let pixels = textures[0].texture.pixels();
+        assert_eq!(pixels[2 * 8 + 2], Color::RED);
+        assert_eq!(pixels[7 * 8 + 7], Color::BLUE);
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
     fn gpu_mixed_translation_supports_stroke_rect_with_clipping() {
         let mut list = DisplayList::new();
         // Intersect the clip with the top and left half-pixel-centered
