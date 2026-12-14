@@ -4,6 +4,7 @@
 //! framebuffer. Each command captures the active clip rectangle, so later
 //! clip-stack changes cannot affect commands that were already recorded.
 
+use crate::clip_mask::{ClipFillRule, ClipMask};
 use crate::path::{
     fill_flattened_path_even_odd_aa_clipped, fill_flattened_path_even_odd_clipped,
     fill_flattened_path_non_zero_aa_clipped, fill_flattened_path_non_zero_clipped, FlattenedPath,
@@ -30,7 +31,6 @@ use crate::texture::{
     draw_texture_region_clipped_with_scratch, draw_texture_transformed_clipped, NineSliceMargins,
     Texture, TextureDrawScratch, TextureFilter,
 };
-use crate::clip_mask::{ClipFillRule, ClipMask};
 use crate::{Color, Framebuffer, Point, Rect, Transform2D};
 use std::sync::Arc;
 
@@ -502,9 +502,16 @@ impl DisplayList {
         if !transform.is_finite() {
             return Err(DisplayListError::InvalidTransform);
         }
-        self.commands.try_reserve(1).map_err(|_| DisplayListError::AllocationFailed)?;
+        self.commands
+            .try_reserve(1)
+            .map_err(|_| DisplayListError::AllocationFailed)?;
         self.path_clip_depth = self.path_clip_depth.saturating_add(1);
-        self.commands.push(Command::PushClipPath { path, transform, tolerance, fill_rule });
+        self.commands.push(Command::PushClipPath {
+            path,
+            transform,
+            tolerance,
+            fill_rule,
+        });
         Ok(())
     }
 
