@@ -9888,6 +9888,19 @@ mod compute_pipeline_tests {
             let offset = (y * width as usize + x) * 4;
             &pixels[offset..offset + 4]
         }
+        // Keep the hard-edge fixture and the final mixed fixture side by side:
+        // a mismatch at (6, 6) must be attributed to rectangle blending or to
+        // a later MSAA batch/composite, not guessed from the final image alone.
+        let hard_edge_interior = pixel(&hard_edge_pixels, width, 6, 6);
+        let cpu_interior = pixel(&cpu_pixels, width, 6, 6);
+        let gpu_interior = pixel(&gpu_pixels, width, 6, 6);
+        let resolved_overlay_interior = target
+            ._multisample_resolve_texture
+            .as_ref()
+            .map(|texture| texture_pixel_at(&context, texture, 6, 6));
+        println!(
+            "4x pixel isolation (6, 6): hard-edge-only GPU={hard_edge_interior:?}; CPU reference={cpu_interior:?}; mixed GPU={gpu_interior:?}; resolved MSAA overlay={resolved_overlay_interior:?}"
+        );
         // Pixel centers are deliberately away from antialiased boundaries.
         // GPU render targets store premultiplied RGB; the CPU reference stores
         // straight-alpha colors, so compare after applying the same conversion.
