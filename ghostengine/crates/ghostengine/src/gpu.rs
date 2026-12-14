@@ -9439,13 +9439,13 @@ mod compute_pipeline_tests {
         }
     }
 
-    /// Physical-only validation for the currently gated 2x MSAA path.
+    /// Physical-only validation for the supported 4x MSAA path.
     ///
     /// Run explicitly on Windows (D3D12) or macOS (Metal):
-    /// cargo test --manifest-path ghostengine/Cargo.toml -p ghostengine --features gpu-wgpu physical_backend_2x_msaa_validation -- --ignored --nocapture
+    /// cargo test --manifest-path ghostengine/Cargo.toml -p ghostengine --features gpu-wgpu physical_backend_4x_msaa_validation -- --ignored --nocapture
     ///
     /// This test is intentionally ignored by hosted CI. It forces the native
-    /// backend and 2x sample count, then compares fully covered pixels against
+    /// backend and supported 4x sample count, then compares fully covered pixels against
     /// the CPU reference. It does not change production sample-count selection.
     #[cfg(any(target_os = "windows", target_os = "macos"))]
     #[test]
@@ -9626,7 +9626,7 @@ mod compute_pipeline_tests {
         }
 
         // Isolate the triangle pipeline from DisplayList batching and coverage
-        // run selection. A passing 1x draw plus an empty 4x resolve localizes
+        // run selection. A passing 1x draw plus a matching 4x resolve validates
         // the failure to the native multisample attachment/resolve path.
         let direct_triangle = GpuTriangle::new(
             [
