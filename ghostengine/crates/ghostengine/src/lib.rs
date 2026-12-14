@@ -5,6 +5,7 @@
 //! Optional host features provide cross-platform window, input and presentation adapters.
 
 pub mod cached_layer;
+pub mod clip_mask;
 pub mod color;
 pub mod components;
 pub mod composition;
@@ -74,6 +75,7 @@ pub use native_window::{NativeWindowError, NativeWindowSurface};
 pub type DesktopHost = NativeWindowSurface;
 
 pub use cached_layer::{CachedLayer, CachedLayerError};
+pub use clip_mask::{ClipFillRule, ClipMask, ClipMaskError};
 pub use color::Color;
 pub use components::{
     ClipboardAction, ComponentEvents, ComponentId, ComponentKey, ComponentKind, ComponentTree,
