@@ -3463,12 +3463,12 @@ fn gpu_append_native_capsule_draw(
     if segment_capacity == 0 {
         return Ok(false);
     }
-    segments
-        .try_reserve(segment_capacity)
-        .map_err(|_| crate::gpu::GpuRenderError::AllocationFailed {
+    segments.try_reserve(segment_capacity).map_err(|_| {
+        crate::gpu::GpuRenderError::AllocationFailed {
             requested_bytes: segment_capacity
                 .saturating_mul(core::mem::size_of::<(crate::Vector, crate::Vector)>()),
-        })?;
+        }
+    })?;
 
     for subpath in &geometry.subpaths {
         if subpath.points.len() < 2 || gpu_stroke_subpath_is_degenerate(&subpath.points) {
@@ -3528,14 +3528,14 @@ fn gpu_append_native_capsule_draw(
     };
 
     let lookup: std::sync::Arc<[Color]> = std::sync::Arc::from(vec![color]);
-    output
-        .try_reserve(segments.len())
-        .map_err(|_| crate::gpu::GpuRenderError::AllocationFailed {
+    output.try_reserve(segments.len()).map_err(|_| {
+        crate::gpu::GpuRenderError::AllocationFailed {
             requested_bytes: output
                 .len()
                 .saturating_add(segments.len())
                 .saturating_mul(core::mem::size_of::<crate::gpu::GpuGradientDraw>()),
-        })?;
+        }
+    })?;
 
     for (start, end) in segments {
         gpu_append_native_capsule_segment(
