@@ -2153,15 +2153,9 @@ impl DisplayList {
                 })?;
             let mut renderer = DisplayListRenderer::new();
             renderer.replay(self, &mut framebuffer);
-            let texture = Arc::new(
-                Texture::try_from_framebuffer(&framebuffer).map_err(|_| {
-                    crate::gpu::GpuRenderError::AllocationFailed {
-                        requested_bytes: (width as usize)
-                            .saturating_mul(height as usize)
-                            .saturating_mul(core::mem::size_of::<Color>()),
-                    }
-                })?,
-            );
+            // Transfer the CPU pixel allocation directly into the immutable
+            // texture instead of copying a full frame a second time.
+            let texture = Arc::new(Texture::from_framebuffer_owned(framebuffer));
             let target_bounds = Rect::new(0, 0, width, height);
             gpu_append_texture_draw(
                 &texture,
