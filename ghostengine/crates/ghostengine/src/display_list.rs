@@ -9750,7 +9750,9 @@ mod tests {
         let mut miter = Vec::new();
         assert!(!super::gpu_append_native_capsule_draw(
             &geometry,
-            StrokeStyle::new(3.0).with_cap(super::StrokeCap::Round),
+            StrokeStyle::new(3.0)
+                .with_cap(super::StrokeCap::Round)
+                .with_join(crate::StrokeJoin::Miter),
             Color::WHITE,
             Rect::new(0, 0, 16, 16),
             16,
