@@ -9973,6 +9973,70 @@ mod tests {
 
     #[cfg(feature = "gpu-wgpu")]
     #[test]
+    fn gpu_analytic_capsule_fast_path_covers_acute_round_joins() {
+        let mut path = Path::new();
+        path.move_to(crate::Vector::new(2.0, 12.0))
+            .line_to(crate::Vector::new(12.0, 2.0))
+            .line_to(crate::Vector::new(17.0, 12.0));
+        let geometry = path.flatten(0.25).unwrap();
+        let mut output = Vec::new();
+
+        let handled = super::gpu_append_native_capsule_draw(
+            &geometry,
+            StrokeStyle::new(3.0)
+                .with_cap(super::StrokeCap::Round)
+                .with_join(crate::StrokeJoin::Round),
+            Color::WHITE,
+            Rect::new(0, 0, 24, 18),
+            24,
+            18,
+            &mut output,
+        )
+        .unwrap();
+
+        assert!(handled);
+        assert_eq!(output.len(), 2);
+        assert_eq!(output[0].params, [2.0, 12.0, 12.0, 2.0]);
+        assert_eq!(output[1].params, [12.0, 2.0, 17.0, 12.0]);
+        assert!(output.iter().all(|draw| {
+            draw.kind == crate::gpu::GpuGradientKind::Capsule
+                && draw.lookup.as_ref() == [Color::WHITE]
+        }));
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
+    fn gpu_analytic_capsule_fast_path_covers_retraced_round_strokes() {
+        let mut path = Path::new();
+        path.move_to(crate::Vector::new(3.0, 8.0))
+            .line_to(crate::Vector::new(15.0, 8.0))
+            .line_to(crate::Vector::new(3.0, 8.0));
+        let geometry = path.flatten(0.25).unwrap();
+        let mut output = Vec::new();
+
+        let handled = super::gpu_append_native_capsule_draw(
+            &geometry,
+            StrokeStyle::new(4.0)
+                .with_cap(super::StrokeCap::Round)
+                .with_join(crate::StrokeJoin::Round),
+            Color::WHITE,
+            Rect::new(0, 0, 20, 16),
+            20,
+            16,
+            &mut output,
+        )
+        .unwrap();
+
+        // The two identical, oppositely directed capsules are safe to overlap
+        // because the fast path is restricted to fully opaque stroke colors.
+        assert!(handled);
+        assert_eq!(output.len(), 2);
+        assert_eq!(output[0].params, [3.0, 8.0, 15.0, 8.0]);
+        assert_eq!(output[1].params, [15.0, 8.0, 3.0, 8.0]);
+    }
+
+    #[cfg(feature = "gpu-wgpu")]
+    #[test]
     fn gpu_analytic_capsule_fast_path_preserves_translucent_and_non_round_fallbacks() {
         let mut path = Path::new();
         path.move_to(crate::Vector::new(2.0, 2.0))
