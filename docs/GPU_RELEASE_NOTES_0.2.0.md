@@ -20,7 +20,7 @@
 ## Known limitations
 
 - Stroke/path tessellation and coverage still perform significant CPU work; a GPU-native capsule/stroke primitive remains planned.
-- GPU-native clipping currently supports rectangular clips only.
+- Rectangular clips are GPU-native. Non-rectangular `DisplayList` path clips use a correctness-first CPU replay into a full-frame texture, followed by one GPU textured draw; this preserves semantics but is not native GPU clipping and adds full-frame CPU/upload cost. Native GPU mask/stencil clipping remains open in [issue #11](https://github.com/Likounsee/GhostEngine/issues/11).
 - MSAA 2x remains disabled on D3D12 and Metal until those backends are validated.
 - Physical GPU validation is limited to the reported NVIDIA GeForce RTX 5080 / Vulkan / Windows run. Hosted CI and software Vulkan tests do not establish compatibility on other physical adapters.
 - The GPU renderer is not yet a complete production-validated implementation for every display-list command or device.

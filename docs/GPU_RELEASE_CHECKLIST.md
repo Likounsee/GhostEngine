@@ -31,3 +31,10 @@ Scope: letting an application pick CPU, GPU or Auto for 2D rendering (`Renderer`
 - Nearest-neighbour texture sampling exactly on a texel boundary is implementation-defined and can differ by one texel between drivers.
 
 See [GPU_ACCELERATION.md](GPU_ACCELERATION.md) for the status table and command inventory.
+
+
+## Path clipping compatibility note (current branch)
+
+Non-rectangular `DisplayList` path clips are currently supported through a correctness-first compatibility route: the complete display list is replayed by the CPU renderer into a framebuffer, that framebuffer is uploaded as a texture, and the GPU submits the resulting full-frame textured draw. This preserves command ordering, nested clip intersections and CPU reference semantics, but it is **not native GPU clipping** and incurs a full-frame CPU render plus upload whenever a path clip is present. The native GPU clip-mask/stencil implementation in issue [#11](https://github.com/Likounsee/GhostEngine/issues/11) remains open and is not an acceptance claim for this draft release.
+
+The path-clip parity regression is present on the `GhostEngine` branch at commit `8fa12bb79be9266adc2431484199a6f86a4d6096`. Exact-commit `GhostEngine CI` and `GPU backend validation` runs are still in progress; do not mark the release gate green until both finish successfully.
