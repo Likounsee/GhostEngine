@@ -9,7 +9,7 @@ must keep the existing CPU fallback.
 
 ## Existing coverage recorded at commit `08f5971` and follow-up parity tests
 
-- Translation-level tests now verify that acute round joins and retraced opaque segments are accepted by the analytic capsule path. These tests assert instance geometry and routing only; adapter-backed pixel parity for those cases remains open.
+- Adapter-backed 4x-MSAA CPU-reference tests now compare stable interior/exterior pixels for acute round joins and retraced opaque segments. A further test covers a transformed self-intersecting three-segment round stroke, asserts all three native capsule instances are selected, and compares stable pixels against CPU replay. These tests are added on the active branch; exact-head CI is pending.
 
 - Straight, single-contour, collinear, round-capped strokes in target-wide MSAA mode.
 - Translation and rectangular clipping for the supported capsule path.
@@ -26,8 +26,8 @@ must keep the existing CPU fallback.
 |---|---|---|---|
 | Acute join | Two segments meeting at a very small interior angle | No gap, spike, or excess coverage at the join; compare fully covered pixels and edge coverage separately | CPU fallback unless exact round-join semantics are preserved |
 | Retraced segment | Consecutive segments overlap in reverse directions | No doubled alpha, dark seam, or missing pixels | CPU fallback for translucent or overlapping instances |
-| Self-intersection | A polyline crosses itself | Stable winding/coverage and no order-dependent artifacts | CPU fallback |
-| Transform | Translation, non-uniform scale, and rotation | Compare transformed bounds and pixel output; include fractional coordinates | Existing transform-safe route only |
+| Self-intersection | A transformed polyline crosses itself | Stable interior/exterior pixels compared against CPU replay; assert native instance count and opaque compositing | Native opaque round-join path covered by adapter-backed test; translucent overlaps remain CPU fallback |
+| Transform | Translation, rotation, and non-uniform scale | Compare transformed bounds and pixel output; include fractional coordinates and stroke-width behavior | Translation/rotation have adapter-backed stable-pixel tests; non-uniform scale and fractional transforms remain open |
 | Clip intersection | Capsule crosses each edge/corner of a rectangular clip | No fragments outside clip; preserve pixels inside | CPU fallback if clip coordinates cannot be represented exactly |
 | Transparency | Multi-segment stroke with partial alpha and overlapping joins | Match CPU compositing; no per-instance overdraw | CPU fallback |
 | Antialiasing | 4x MSAA at joins, caps, and shallow angles | Compare edge coverage within a documented tolerance; test 1x separately | CPU coverage at 1x; MSAA route only for proven cases |
@@ -37,7 +37,9 @@ must keep the existing CPU fallback.
 
 1. Build each case once as a display-list command and render it through both CPU
    and GPU backends with identical target dimensions, transforms, clip stack,
-   blend mode, and clear color.
+   blend mode, and clear color. Current acute, retraced, transformed and
+   self-intersection tests compare stable interior/exterior pixels; edge coverage
+   remains a separate parity gate.
 2. Compare exact pixels in fully covered and fully empty regions. Compare edge
    pixels with an explicit tolerance appropriate to the MSAA mode; do not hide
    interior mismatches behind a whole-image average.
