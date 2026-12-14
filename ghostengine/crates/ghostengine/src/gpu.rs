@@ -9562,6 +9562,60 @@ mod compute_pipeline_tests {
         )
         .expect("create physical 2x MSAA target");
         assert_eq!(target.antialiasing_sample_count(), 2);
+
+        // Separate clear/readback and hard-edge rendering from the MSAA
+        // overlay path. If either baseline fails, the later pixel mismatch
+        // cannot be attributed specifically to MSAA composition.
+        let background_offset = (width as usize + 1) * 4;
+        let mut clear_only = crate::DisplayList::new();
+        clear_only.clear_color(clear);
+        let mut clear_target = GpuOffscreenTarget::new_with_context_and_sample_count(
+            context.clone(),
+            width,
+            height,
+            GpuAntialiasingMode::Multisample,
+            2,
+        )
+        .expect("create 2x clear-only diagnostic target");
+        clear_target
+            .render_display_list(&clear_only)
+            .expect("render 2x clear-only diagnostic");
+        let clear_pixels = clear_target
+            .read_pixels()
+            .expect("read 2x clear-only diagnostic");
+        assert_eq!(
+            &clear_pixels[background_offset..background_offset + 4],
+            &[clear.r, clear.g, clear.b, clear.a],
+            "2x clear-only baseline must preserve the requested opaque background"
+        );
+
+        let mut hard_edge_only = crate::DisplayList::new();
+        hard_edge_only.clear_color(clear);
+        hard_edge_only.fill_rect(
+            crate::Rect::new(2, 2, 30, 25),
+            crate::Color::rgba(225, 35, 55, 137),
+        );
+        let mut hard_edge_target = GpuOffscreenTarget::new_with_context_and_sample_count(
+            context.clone(),
+            width,
+            height,
+            GpuAntialiasingMode::Multisample,
+            2,
+        )
+        .expect("create 2x hard-edge diagnostic target");
+        hard_edge_target
+            .render_display_list(&hard_edge_only)
+            .expect("render 2x hard-edge-only diagnostic");
+        let hard_edge_pixels = hard_edge_target
+            .read_pixels()
+            .expect("read 2x hard-edge-only diagnostic");
+        assert_eq!(
+            &hard_edge_pixels[background_offset..background_offset + 4],
+            &[clear.r, clear.g, clear.b, clear.a],
+            "2x hard-edge baseline must preserve the background outside geometry"
+        );
+        println!("2x diagnostics: clear-only and hard-edge-only background baselines passed");
+
         target
             .render_display_list(&list)
             .expect("render mixed hard-edge/2x-MSAA display list");
