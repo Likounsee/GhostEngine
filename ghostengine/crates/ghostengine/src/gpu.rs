@@ -6797,6 +6797,20 @@ mod tests {
         );
         list.pop_clip();
         list.push_clip(crate::Rect::new(6, 4, 54, 28));
+        let mut rectangular_glyph_clip = crate::Path::new();
+        rectangular_glyph_clip
+            .move_to(crate::Vector::new(12.0, 7.0))
+            .line_to(crate::Vector::new(42.0, 7.0))
+            .line_to(crate::Vector::new(42.0, 27.0))
+            .line_to(crate::Vector::new(12.0, 27.0))
+            .close();
+        list.push_clip_path(
+            rectangular_glyph_clip,
+            crate::Transform2D::IDENTITY,
+            0.25,
+            crate::ClipFillRule::EvenOdd,
+        )
+        .expect("record rectangular text path clip");
         list.draw_text(
             Arc::clone(&font),
             "שָׁלוֹם עוֹלָם",
@@ -6804,6 +6818,7 @@ mod tests {
             18.0,
             crate::Color::rgba(220, 80, 40, 210),
         );
+        assert!(list.pop_clip_path());
         list.pop_clip();
         list.push_clip(crate::Rect::new(8, 30, 64, 28));
         list.draw_text(
@@ -6836,8 +6851,8 @@ mod tests {
             .expect("render shaped text glyph atlas on GPU");
         assert_eq!(
             target.last_display_list_stats().texture_quads,
-            1,
-            "the visible text run must be emitted exactly once after an invisible leading command",
+            2,
+            "the two visible text runs must each be emitted once; the invisible leading run must be skipped",
         );
         assert_premultiplied_rgba_matches_cpu(
             &target.read_pixels().expect("read shaped text GPU pixels"),
@@ -11387,6 +11402,390 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     }
 
     #[test]
+    fn analytic_capsule_msaa_clip_matches_cpu_for_stable_pixels() {
+        let Some(context) = test_context() else {
+            return;
+        };
+        let flags = context
+            ._adapter
+            .get_texture_format_features(wgpu::TextureFormat::Rgba8Unorm)
+            .flags;
+        if !flags.contains(
+            wgpu::TextureFormatFeatureFlags::MULTISAMPLE_X4
+                | wgpu::TextureFormatFeatureFlags::MULTISAMPLE_RESOLVE,
+        ) {
+            return;
+        }
+
+        let (width, height) = (32_usize, 24_usize);
+        let background = crate::Color::rgb(17, 23, 31);
+        let stroke = crate::Color::rgb(231, 71, 43);
+        let clip = crate::Rect::new(10, 7, 12, 10);
+        let mut list = crate::DisplayList::new();
+        list.clear_color(background);
+        list.push_clip(clip);
+        let mut path = crate::Path::new();
+        path.move_to(crate::Vector::new(3.0, 12.0))
+            .line_to(crate::Vector::new(29.0, 12.0));
+        list.stroke_path_aa(
+            path,
+            crate::Transform2D::IDENTITY,
+            crate::StrokeStyle::new(4.0)
+                .with_cap(crate::StrokeCap::Round)
+                .with_join(crate::StrokeJoin::Round),
+            stroke,
+            0.1,
+        )
+        .expect("record clipped native round-cap stroke");
+        assert!(list.pop_clip());
+
+        let mut cpu = crate::Framebuffer::new(width as u32, height as u32, background)
+            .expect("create clipped CPU reference");
+        crate::DisplayListRenderer::new().replay(&list, &mut cpu);
+        let cpu_pixels: Vec<u8> = cpu
+            .pixels()
+            .iter()
+            .flat_map(|p| [p.r, p.g, p.b, p.a])
+            .collect();
+
+        let mut target = GpuOffscreenTarget::new_with_context_and_sample_count(
+            context,
+            width as u32,
+            height as u32,
+            GpuAntialiasingMode::Multisample,
+            4,
+        )
+        .expect("create clipped 4x MSAA target");
+        target
+            .render_display_list(&list)
+            .expect("render clipped capsule");
+        let stats = target.last_display_list_stats();
+        assert!(
+            stats.native_capsule_instances > 0,
+            "clipped round-cap stroke should retain native GPU capsule geometry"
+        );
+        let gpu_pixels = target.read_pixels().expect("read clipped GPU pixels");
+
+        let mut compared = 0_usize;
+        for y in 0..height {
+            for x in 0..width {
+                let px = x as f32 + 0.5;
+                let py = y as f32 + 0.5;
+                // Ignore stroke and clip boundaries: this checks stable pixels,
+                // not backend-specific edge antialiasing.
+                if (py - 12.0).abs() <= 3.0
+                    || (px - 10.0).abs() < 1.0
+                    || (px - 22.0).abs() < 1.0
+                    || (py - 7.0).abs() < 1.0
+                    || (py - 17.0).abs() < 1.0
+                {
+                    continue;
+                }
+                let offset = (y * width + x) * 4;
+                super::tests::assert_premultiplied_rgba_matches_cpu(
+                    &gpu_pixels[offset..offset + 4],
+                    &cpu_pixels[offset..offset + 4],
+                    &format!("clipped capsule stable pixel ({x},{y})"),
+                );
+                compared += 1;
+            }
+        }
+        assert!(compared > width * height / 2);
+    }
+
+    #[test]
+    fn analytic_acute_round_join_capsules_msaa_match_cpu_for_stable_pixels() {
+        let Some(context) = test_context() else {
+            return;
+        };
+        let flags = context
+            ._adapter
+            .get_texture_format_features(wgpu::TextureFormat::Rgba8Unorm)
+            .flags;
+        if !flags.contains(
+            wgpu::TextureFormatFeatureFlags::MULTISAMPLE_X4
+                | wgpu::TextureFormatFeatureFlags::MULTISAMPLE_RESOLVE,
+        ) {
+            return;
+        }
+
+        let background = crate::Color::rgb(17, 23, 31);
+        let mut list = crate::DisplayList::new();
+        list.clear_color(background);
+        let mut path = crate::Path::new();
+        path.move_to(crate::Vector::new(4.0, 20.0))
+            .line_to(crate::Vector::new(16.0, 4.0))
+            .line_to(crate::Vector::new(20.0, 20.0));
+        list.stroke_path_aa(
+            path,
+            crate::Transform2D::IDENTITY,
+            crate::StrokeStyle::new(4.0)
+                .with_cap(crate::StrokeCap::Round)
+                .with_join(crate::StrokeJoin::Round),
+            crate::Color::rgb(231, 71, 43),
+            0.1,
+        )
+        .expect("record acute opaque round-join stroke");
+
+        let mut cpu =
+            crate::Framebuffer::new(28, 26, background).expect("create acute CPU reference");
+        crate::DisplayListRenderer::new().replay(&list, &mut cpu);
+        let cpu_pixels: Vec<u8> = cpu
+            .pixels()
+            .iter()
+            .flat_map(|p| [p.r, p.g, p.b, p.a])
+            .collect();
+
+        let mut target = GpuOffscreenTarget::new_with_context_and_sample_count(
+            context,
+            28,
+            26,
+            GpuAntialiasingMode::Multisample,
+            4,
+        )
+        .expect("create acute 4x MSAA target");
+        target
+            .render_display_list(&list)
+            .expect("render acute analytic capsules");
+        let stats = target.last_display_list_stats();
+        assert_eq!(stats.native_capsule_instances, 2);
+        assert!(stats.gpu_multisample_batches > 0);
+        let gpu_pixels = target.read_pixels().expect("read acute GPU pixels");
+
+        let segments = [
+            ((4.0_f32, 20.0_f32), (16.0_f32, 4.0_f32)),
+            ((16.0_f32, 4.0_f32), (20.0_f32, 20.0_f32)),
+        ];
+        let radius = 2.0_f32;
+        let mut compared = 0;
+        for y in 0..26_usize {
+            for x in 0..28_usize {
+                let p = (x as f32 + 0.5, y as f32 + 0.5);
+                let distance = segments
+                    .iter()
+                    .map(|(a, b)| {
+                        let d = (b.0 - a.0, b.1 - a.1);
+                        let q = (p.0 - a.0, p.1 - a.1);
+                        let len = d.0 * d.0 + d.1 * d.1;
+                        let t = ((q.0 * d.0 + q.1 * d.1) / len).clamp(0.0, 1.0);
+                        (p.0 - (a.0 + t * d.0)).hypot(p.1 - (a.1 + t * d.1))
+                    })
+                    .fold(f32::INFINITY, f32::min);
+                if (distance - radius).abs() < 1.0 {
+                    continue;
+                }
+                let offset = (y * 28 + x) * 4;
+                super::tests::assert_premultiplied_rgba_matches_cpu(
+                    &gpu_pixels[offset..offset + 4],
+                    &cpu_pixels[offset..offset + 4],
+                    &format!("acute round join stable pixel ({x},{y})"),
+                );
+                compared += 1;
+            }
+        }
+        assert!(compared > 28 * 26 / 2);
+    }
+
+    #[test]
+    fn analytic_retraced_round_capsules_msaa_match_cpu_for_stable_pixels() {
+        let Some(context) = test_context() else {
+            return;
+        };
+        let flags = context
+            ._adapter
+            .get_texture_format_features(wgpu::TextureFormat::Rgba8Unorm)
+            .flags;
+        if !flags.contains(
+            wgpu::TextureFormatFeatureFlags::MULTISAMPLE_X4
+                | wgpu::TextureFormatFeatureFlags::MULTISAMPLE_RESOLVE,
+        ) {
+            return;
+        }
+
+        let background = crate::Color::rgb(17, 23, 31);
+        let stroke = crate::Color::rgb(231, 71, 43);
+        let mut list = crate::DisplayList::new();
+        list.clear_color(background);
+        let mut path = crate::Path::new();
+        path.move_to(crate::Vector::new(4.0, 12.0))
+            .line_to(crate::Vector::new(24.0, 12.0))
+            .line_to(crate::Vector::new(4.0, 12.0));
+        list.stroke_path_aa(
+            path,
+            crate::Transform2D::IDENTITY,
+            crate::StrokeStyle::new(4.0)
+                .with_cap(crate::StrokeCap::Round)
+                .with_join(crate::StrokeJoin::Round),
+            stroke,
+            0.1,
+        )
+        .expect("record retraced opaque stroke");
+
+        let mut cpu =
+            crate::Framebuffer::new(30, 24, background).expect("create retraced CPU reference");
+        crate::DisplayListRenderer::new().replay(&list, &mut cpu);
+        let cpu_pixels: Vec<u8> = cpu
+            .pixels()
+            .iter()
+            .flat_map(|p| [p.r, p.g, p.b, p.a])
+            .collect();
+        let mut target = GpuOffscreenTarget::new_with_context_and_sample_count(
+            context,
+            30,
+            24,
+            GpuAntialiasingMode::Multisample,
+            4,
+        )
+        .expect("create retraced 4x MSAA target");
+        target
+            .render_display_list(&list)
+            .expect("render retraced analytic capsules");
+        let stats = target.last_display_list_stats();
+        assert_eq!(stats.native_capsule_instances, 2);
+        let gpu_pixels = target.read_pixels().expect("read retraced GPU pixels");
+
+        // The two retraced segments form one horizontal capsule. Check both
+        // fully covered and fully empty pixels away from the antialiased edge.
+        let mut compared = 0_usize;
+        for y in 0..24_usize {
+            for x in 0..30_usize {
+                let center_y = y as f32 + 0.5;
+                let center_x = x as f32 + 0.5;
+                let distance = (center_y - 12.0).abs();
+                let nearest_x = center_x.clamp(4.0, 24.0);
+                let distance_to_capsule = (center_x - nearest_x).hypot(distance);
+                if (distance_to_capsule - 2.0).abs() < 1.0 {
+                    continue;
+                }
+                let offset = (y * 30 + x) * 4;
+                super::tests::assert_premultiplied_rgba_matches_cpu(
+                    &gpu_pixels[offset..offset + 4],
+                    &cpu_pixels[offset..offset + 4],
+                    &format!("retraced capsule stable pixel ({x},{y})"),
+                );
+                compared += 1;
+            }
+        }
+        assert!(compared > 30 * 24 / 2);
+    }
+
+    #[test]
+    fn analytic_transformed_self_intersection_capsules_msaa_match_cpu_for_stable_pixels() {
+        let Some(context) = test_context() else {
+            return;
+        };
+        let flags = context
+            ._adapter
+            .get_texture_format_features(wgpu::TextureFormat::Rgba8Unorm)
+            .flags;
+        if !flags.contains(
+            wgpu::TextureFormatFeatureFlags::MULTISAMPLE_X4
+                | wgpu::TextureFormatFeatureFlags::MULTISAMPLE_RESOLVE,
+        ) {
+            return;
+        }
+
+        let (width, height) = (36_u32, 34_u32);
+        let background = crate::Color::rgb(17, 23, 31);
+        let transform = crate::Transform2D::translation(17.0, 16.0)
+            .then(crate::Transform2D::rotation(0.22))
+            .then(crate::Transform2D::translation(-17.0, -16.0));
+        let points = [
+            crate::Vector::new(4.0, 5.0),
+            crate::Vector::new(29.0, 29.0),
+            crate::Vector::new(4.0, 29.0),
+            crate::Vector::new(29.0, 5.0),
+        ];
+        let mut list = crate::DisplayList::new();
+        list.clear_color(background);
+        assert!(list.push_transform(transform));
+        let mut path = crate::Path::new();
+        path.move_to(points[0])
+            .line_to(points[1])
+            .line_to(points[2])
+            .line_to(points[3]);
+        list.stroke_path_aa(
+            path,
+            crate::Transform2D::IDENTITY,
+            crate::StrokeStyle::new(4.0)
+                .with_cap(crate::StrokeCap::Round)
+                .with_join(crate::StrokeJoin::Round),
+            crate::Color::rgb(231, 71, 43),
+            0.1,
+        )
+        .expect("record transformed self-intersecting round stroke");
+        assert!(list.pop_transform());
+
+        let mut cpu = crate::Framebuffer::new(width, height, background)
+            .expect("create transformed intersection CPU reference");
+        crate::DisplayListRenderer::new().replay(&list, &mut cpu);
+        let cpu_pixels: Vec<u8> = cpu
+            .pixels()
+            .iter()
+            .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
+            .collect();
+
+        let mut target = GpuOffscreenTarget::new_with_context_and_sample_count(
+            context,
+            width,
+            height,
+            GpuAntialiasingMode::Multisample,
+            4,
+        )
+        .expect("create transformed intersection 4x MSAA target");
+        target
+            .render_display_list(&list)
+            .expect("render transformed self-intersecting capsules");
+        let stats = target.last_display_list_stats();
+        assert_eq!(stats.native_capsule_instances, 3);
+        assert!(stats.gpu_multisample_batches > 0);
+        let gpu_pixels = target
+            .read_pixels()
+            .expect("read transformed intersection GPU pixels");
+
+        let transformed = points.map(|point| transform.transform_point(point));
+        let segments = [
+            (transformed[0], transformed[1]),
+            (transformed[1], transformed[2]),
+            (transformed[2], transformed[3]),
+        ];
+        let radius = 2.0_f32;
+        let mut compared = 0_usize;
+        for y in 0..height as usize {
+            for x in 0..width as usize {
+                let center = (x as f32 + 0.5, y as f32 + 0.5);
+                let distance = segments
+                    .iter()
+                    .map(|(start, end)| {
+                        let dx = end.x - start.x;
+                        let dy = end.y - start.y;
+                        let length_squared = dx * dx + dy * dy;
+                        let projection = (((center.0 - start.x) * dx + (center.1 - start.y) * dy)
+                            / length_squared)
+                            .clamp(0.0, 1.0);
+                        let nearest = (start.x + projection * dx, start.y + projection * dy);
+                        (center.0 - nearest.0).hypot(center.1 - nearest.1)
+                    })
+                    .fold(f32::INFINITY, f32::min);
+                if (distance - radius).abs() < 1.0 {
+                    continue;
+                }
+                let offset = (y * width as usize + x) * 4;
+                super::tests::assert_premultiplied_rgba_matches_cpu(
+                    &gpu_pixels[offset..offset + 4],
+                    &cpu_pixels[offset..offset + 4],
+                    &format!("transformed self-intersection stable pixel ({x}, {y})"),
+                );
+                compared += 1;
+            }
+        }
+        assert!(
+            compared > width as usize * height as usize / 2,
+            "insufficient stable pixels compared: {compared}",
+        );
+    }
+
+    #[test]
     fn analytic_round_join_polyline_capsules_msaa_match_cpu_for_interior_and_exterior_pixels() {
         let Some(context) = test_context() else {
             return;
@@ -11603,6 +12002,95 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             compared > 100,
             "insufficient stable pixels compared: {compared}"
         );
+    }
+
+    #[test]
+    fn rotated_round_capsule_display_list_matches_cpu_on_stable_pixels() {
+        let Some(context) = test_context() else {
+            return;
+        };
+        let flags = context
+            ._adapter
+            .get_texture_format_features(wgpu::TextureFormat::Rgba8Unorm)
+            .flags;
+        if !flags.contains(
+            wgpu::TextureFormatFeatureFlags::MULTISAMPLE_X4
+                | wgpu::TextureFormatFeatureFlags::MULTISAMPLE_RESOLVE,
+        ) {
+            return;
+        }
+
+        let (width, height) = (40_u32, 36_u32);
+        let background = crate::Color::rgb(17, 23, 31);
+        let transform = crate::Transform2D::translation(20.0, 18.0)
+            .then(crate::Transform2D::rotation(0.55))
+            .then(crate::Transform2D::translation(-10.0, -8.0));
+        let mut list = crate::DisplayList::new();
+        list.clear_color(background);
+        assert!(list.push_transform(transform));
+        let mut path = crate::Path::new();
+        path.move_to(crate::Vector::new(4.0, 8.0))
+            .line_to(crate::Vector::new(24.0, 8.0));
+        list.stroke_path_aa(
+            path,
+            crate::Transform2D::IDENTITY,
+            crate::StrokeStyle::new(5.0)
+                .with_cap(crate::StrokeCap::Round)
+                .with_join(crate::StrokeJoin::Round),
+            crate::Color::rgb(231, 71, 43),
+            0.1,
+        )
+        .expect("record rotated round-cap stroke");
+        assert!(list.pop_transform());
+
+        let mut cpu = crate::Framebuffer::new(width, height, background)
+            .expect("create rotated CPU reference");
+        crate::DisplayListRenderer::new().replay(&list, &mut cpu);
+        let cpu_pixels: Vec<u8> = cpu
+            .pixels()
+            .iter()
+            .flat_map(|p| [p.r, p.g, p.b, p.a])
+            .collect();
+        let mut target = GpuOffscreenTarget::new_with_context_and_sample_count(
+            context,
+            width,
+            height,
+            GpuAntialiasingMode::Multisample,
+            4,
+        )
+        .expect("create rotated 4x MSAA target");
+        target
+            .render_display_list(&list)
+            .expect("render rotated stroke");
+        let gpu_pixels = target.read_pixels().expect("read rotated GPU output");
+
+        // Transform the segment endpoints explicitly and compare pixels away
+        // from the analytic stroke boundary; edge-AA parity is a separate gate.
+        let start = transform.transform_point(crate::Vector::new(4.0, 8.0));
+        let end = transform.transform_point(crate::Vector::new(24.0, 8.0));
+        let dx = end.x - start.x;
+        let dy = end.y - start.y;
+        let len2 = dx * dx + dy * dy;
+        let mut compared = 0_usize;
+        for y in 0..height as usize {
+            for x in 0..width as usize {
+                let p = (x as f32 + 0.5, y as f32 + 0.5);
+                let t = (((p.0 - start.x) * dx + (p.1 - start.y) * dy) / len2).clamp(0.0, 1.0);
+                let nearest = (start.x + t * dx, start.y + t * dy);
+                let distance = (p.0 - nearest.0).hypot(p.1 - nearest.1);
+                if (distance - 2.5).abs() < 1.0 {
+                    continue;
+                }
+                let offset = (y * width as usize + x) * 4;
+                super::tests::assert_premultiplied_rgba_matches_cpu(
+                    &gpu_pixels[offset..offset + 4],
+                    &cpu_pixels[offset..offset + 4],
+                    &format!("rotated capsule stable pixel ({x},{y})"),
+                );
+                compared += 1;
+            }
+        }
+        assert!(compared > width as usize * height as usize / 2);
     }
 
     #[test]
@@ -13775,5 +14263,342 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             .render_prepared_frame(&frame_a)
             .expect("A after direct");
         check(&mut target, &expected_a, "A after direct render re-uploads");
+    }
+    #[test]
+    fn gpu_mixed_transformed_textured_gradient_and_translucent_scene_matches_cpu_order() {
+        let Some(context) = test_context() else {
+            return;
+        };
+
+        let (width, height) = (80_u32, 60_u32);
+        let clear = crate::Color::rgb(13, 19, 27);
+        let texture = Arc::new(
+            crate::Texture::new(
+                3,
+                2,
+                vec![
+                    crate::Color::rgb(240, 40, 30),
+                    crate::Color::rgb(30, 220, 70),
+                    crate::Color::rgb(40, 80, 240),
+                    crate::Color::rgb(230, 190, 30),
+                    crate::Color::rgb(190, 40, 210),
+                    crate::Color::rgb(30, 210, 220),
+                ],
+            )
+            .expect("create mixed-scene texture"),
+        );
+        let gradient = crate::Gradient::new(vec![
+            crate::GradientStop {
+                position: 0.0,
+                color: crate::Color::rgba(240, 50, 20, 190),
+            },
+            crate::GradientStop {
+                position: 0.5,
+                color: crate::Color::rgba(30, 210, 80, 150),
+            },
+            crate::GradientStop {
+                position: 1.0,
+                color: crate::Color::rgba(40, 70, 240, 210),
+            },
+        ])
+        .expect("create mixed-scene gradient");
+
+        let mut list = crate::DisplayList::new();
+        list.clear_color(clear);
+        // Start with an opaque backdrop so this fixture isolates the
+        // translucent overlay order instead of comparing transparent-target
+        // alpha behavior at the first covered pixel.
+        list.fill_rect(
+            crate::Rect::new(4, 5, 42, 31),
+            crate::Color::rgb(220, 80, 40),
+        );
+        list.push_clip(crate::Rect::new(8, 7, 62, 45));
+        assert!(list.push_transform(crate::Transform2D::around(
+            crate::Vector::new(34.0, 27.0),
+            crate::Transform2D::rotation(0.23).then(crate::Transform2D::scale(1.1, 0.85)),
+        )));
+        list.fill_rounded_rect(
+            crate::Rect::new(12, 12, 34, 24),
+            5,
+            crate::Color::rgba(40, 170, 230, 175),
+        )
+        .expect("record transformed rounded rectangle");
+        list.fill_linear_gradient(
+            crate::Rect::new(23, 18, 30, 20),
+            crate::Vector::new(23.0, 18.0),
+            crate::Vector::new(53.0, 38.0),
+            gradient,
+        );
+        list.draw_shared_texture(
+            Arc::clone(&texture),
+            crate::Rect::new(35, 22, 18, 12),
+            crate::texture::TextureFilter::Bilinear,
+        );
+        list.fill_triangle(
+            crate::Point::new(17, 40),
+            crate::Point::new(48, 34),
+            crate::Point::new(38, 51),
+            crate::Color::rgba(240, 210, 40, 185),
+        )
+        .expect("record transformed triangle");
+        assert!(list.pop_transform());
+        assert!(list.pop_clip());
+        list.fill_rect(
+            crate::Rect::new(45, 28, 27, 21),
+            crate::Color::rgba(210, 40, 160, 125),
+        );
+
+        let mut cpu_target = crate::Framebuffer::new(width, height, clear)
+            .expect("create CPU mixed-scene reference");
+        crate::DisplayListRenderer::new().replay(&list, &mut cpu_target);
+        let cpu_pixels: Vec<u8> = cpu_target
+            .pixels()
+            .iter()
+            .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
+            .collect();
+
+        let mut gpu_target = GpuOffscreenTarget::new_with_antialiasing(
+            &context,
+            width,
+            height,
+            GpuAntialiasingMode::CpuCoverage,
+        )
+        .expect("create GPU mixed-scene target");
+        gpu_target
+            .render_display_list(&list)
+            .expect("render mixed scene");
+        let gpu_pixels = gpu_target.read_pixels().expect("read mixed-scene pixels");
+        assert_eq!(gpu_pixels.len(), cpu_pixels.len());
+        for (pixel_index, (gpu, cpu)) in gpu_pixels
+            .chunks_exact(4)
+            .zip(cpu_pixels.chunks_exact(4))
+            .enumerate()
+        {
+            for channel in 0..3 {
+                let expected = ((u16::from(cpu[channel]) * u16::from(cpu[3]) + 127) / 255) as u8;
+                let difference = gpu[channel].abs_diff(expected);
+                // This fixture intentionally layers several translucent UNorm
+                // draws; allow small backend blend-rounding differences while
+                // the dedicated compositing tests keep their stricter parity.
+                assert!(
+                    difference <= 12,
+                    "mixed scene pixel {pixel_index}, channel {channel}: GPU={} CPU-premultiplied={} (difference {difference})",
+                    gpu[channel],
+                    expected,
+                );
+            }
+            assert!(
+                gpu[3].abs_diff(cpu[3]) <= 1,
+                "mixed scene pixel {pixel_index}: GPU alpha={} CPU alpha={}",
+                gpu[3],
+                cpu[3],
+            );
+        }
+    }
+
+    #[test]
+    fn nested_integral_rectangular_path_clips_stay_gpu_native_and_match_cpu() {
+        let Some(context) = test_context() else {
+            return;
+        };
+        let (width, height) = (36, 28);
+        let clear = crate::Color::rgb(11, 17, 23);
+        let mut list = crate::DisplayList::new();
+        list.clear_color(clear);
+        list.fill_rect(
+            crate::Rect::new(0, 0, width, height),
+            crate::Color::rgb(30, 60, 90),
+        );
+
+        let mut outer = crate::Path::new();
+        outer
+            .move_to(crate::Vector::new(4.0, 2.0))
+            .line_to(crate::Vector::new(30.0, 2.0))
+            .line_to(crate::Vector::new(30.0, 24.0))
+            .line_to(crate::Vector::new(4.0, 24.0))
+            .close();
+        list.push_clip_path(
+            outer,
+            crate::Transform2D::around(
+                crate::Vector::new(17.0, 13.0),
+                crate::Transform2D::rotation(core::f32::consts::FRAC_PI_2),
+            ),
+            0.25,
+            crate::ClipFillRule::NonZero,
+        )
+        .expect("record outer rectangular path clip");
+        list.fill_rect(
+            crate::Rect::new(1, 1, 34, 26),
+            crate::Color::rgb(220, 40, 30),
+        );
+
+        let mut inner = crate::Path::new();
+        inner
+            .move_to(crate::Vector::new(4.0, 4.0))
+            .line_to(crate::Vector::new(25.0, 4.0))
+            .line_to(crate::Vector::new(25.0, 19.0))
+            .line_to(crate::Vector::new(4.0, 19.0))
+            .close();
+        list.push_clip_path(
+            inner,
+            crate::Transform2D::IDENTITY,
+            0.25,
+            crate::ClipFillRule::EvenOdd,
+        )
+        .expect("record nested rectangular path clip");
+        list.fill_rect(
+            crate::Rect::new(6, 4, 25, 20),
+            crate::Color::rgb(30, 190, 230),
+        );
+        let texture = Arc::new(
+            crate::Texture::new(
+                2,
+                2,
+                vec![
+                    crate::Color::rgb(240, 40, 30),
+                    crate::Color::rgb(30, 220, 70),
+                    crate::Color::rgb(40, 80, 240),
+                    crate::Color::rgb(230, 190, 30),
+                ],
+            )
+            .expect("create clipped texture fixture"),
+        );
+        list.draw_shared_texture(
+            Arc::clone(&texture),
+            crate::Rect::new(20, 14, 10, 10),
+            crate::texture::TextureFilter::Nearest,
+        );
+        let gradient = crate::Gradient::new(vec![
+            crate::GradientStop {
+                position: 0.0,
+                color: crate::Color::rgb(245, 35, 25),
+            },
+            crate::GradientStop {
+                position: 1.0,
+                color: crate::Color::rgb(15, 55, 235),
+            },
+        ])
+        .expect("create clipped gradient fixture");
+        list.fill_linear_gradient(
+            crate::Rect::new(18, 11, 12, 10),
+            crate::Vector::new(18.0, 11.0),
+            crate::Vector::new(30.0, 21.0),
+            gradient,
+        );
+        list.fill_triangle(
+            crate::Point::new(20, 12),
+            crate::Point::new(30, 13),
+            crate::Point::new(24, 23),
+            crate::Color::rgb(245, 210, 35),
+        )
+        .expect("record triangle under nested rectangular path clips");
+        assert!(list.pop_clip_path());
+        list.fill_rect(
+            crate::Rect::new(5, 3, 26, 22),
+            crate::Color::rgb(180, 50, 210),
+        );
+        assert!(list.pop_clip_path());
+        list.fill_rect(crate::Rect::new(0, 0, 3, 3), crate::Color::WHITE);
+
+        let mut cpu_target = crate::Framebuffer::new(width, height, clear)
+            .expect("create nested path-clip CPU reference");
+        crate::DisplayListRenderer::new().replay(&list, &mut cpu_target);
+        let cpu_pixels: Vec<u8> = cpu_target
+            .pixels()
+            .iter()
+            .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
+            .collect();
+
+        let mut gpu_target = GpuOffscreenTarget::new_with_antialiasing(
+            &context,
+            width,
+            height,
+            GpuAntialiasingMode::CpuCoverage,
+        )
+        .expect("create nested path-clip GPU target");
+        gpu_target
+            .render_display_list(&list)
+            .expect("render nested path clips");
+        let stats = gpu_target.last_display_list_stats();
+        assert_eq!(
+            stats.texture_quads, 1,
+            "only the explicit texture draw should produce a GPU texture quad; path clips must not upload a full-frame CPU image"
+        );
+        assert_eq!(
+            stats.gradient_instances, 1,
+            "gradient draws under rectangular path clips must remain native GPU gradients"
+        );
+        assert!(
+            stats.rectangle_instances >= 3,
+            "clipped fills should be emitted as native GPU rectangle instances"
+        );
+        super::tests::assert_premultiplied_rgba_matches_cpu(
+            &gpu_target
+                .read_pixels()
+                .expect("read nested path-clip GPU pixels"),
+            &cpu_pixels,
+            "nested integral rectangular path clips",
+        );
+    }
+
+    #[test]
+    fn non_rectangular_path_clips_keep_the_cpu_mask_fallback() {
+        let Some(context) = test_context() else {
+            return;
+        };
+        let (width, height) = (28, 22);
+        let clear = crate::Color::rgb(7, 11, 19);
+        let mut list = crate::DisplayList::new();
+        list.clear_color(clear);
+        let mut triangle = crate::Path::new();
+        triangle
+            .move_to(crate::Vector::new(3.0, 3.0))
+            .line_to(crate::Vector::new(25.0, 5.0))
+            .line_to(crate::Vector::new(13.0, 20.0))
+            .close();
+        list.push_clip_path(
+            triangle,
+            crate::Transform2D::IDENTITY,
+            0.25,
+            crate::ClipFillRule::NonZero,
+        )
+        .expect("record triangular path clip");
+        list.fill_rect(
+            crate::Rect::new(0, 0, width, height),
+            crate::Color::rgba(220, 70, 30, 180),
+        );
+        assert!(list.pop_clip_path());
+
+        let mut cpu_target = crate::Framebuffer::new(width, height, clear)
+            .expect("create triangular path-clip CPU reference");
+        crate::DisplayListRenderer::new().replay(&list, &mut cpu_target);
+        let cpu_pixels: Vec<u8> = cpu_target
+            .pixels()
+            .iter()
+            .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
+            .collect();
+
+        let mut gpu_target = GpuOffscreenTarget::new_with_antialiasing(
+            &context,
+            width,
+            height,
+            GpuAntialiasingMode::CpuCoverage,
+        )
+        .expect("create triangular path-clip GPU target");
+        gpu_target
+            .render_display_list(&list)
+            .expect("render triangular path clip");
+        assert_eq!(
+            gpu_target.last_display_list_stats().texture_quads,
+            1,
+            "non-rectangular path clips must keep the established CPU mask fallback"
+        );
+        super::tests::assert_premultiplied_rgba_matches_cpu(
+            &gpu_target
+                .read_pixels()
+                .expect("read triangular path-clip GPU pixels"),
+            &cpu_pixels,
+            "non-rectangular path clip fallback",
+        );
     }
 }
