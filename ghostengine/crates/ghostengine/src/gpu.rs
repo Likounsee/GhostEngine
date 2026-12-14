@@ -9586,11 +9586,12 @@ mod compute_pipeline_tests {
                 usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
                 mapped_at_creation: false,
             });
-            let mut encoder = context._device.create_command_encoder(
-                &wgpu::CommandEncoderDescriptor {
-                    label: Some("GhostEngine 2x diagnostic texture pixel encoder"),
-                },
-            );
+            let mut encoder =
+                context
+                    ._device
+                    .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                        label: Some("GhostEngine 2x diagnostic texture pixel encoder"),
+                    });
             encoder.copy_texture_to_buffer(
                 wgpu::TexelCopyTextureInfo {
                     texture,
@@ -9704,13 +9705,14 @@ mod compute_pipeline_tests {
             .line_to(crate::Vector::new(27.25, 7.25))
             .line_to(crate::Vector::new(17.25, 22.25))
             .close();
-        unclipped_path_stage.fill_path_aa(
-            unclipped_triangle,
-            crate::Transform2D::IDENTITY,
-            crate::Color::rgba(25, 175, 225, 163),
-            0.2,
-        )
-        .expect("record incremental unclipped antialiased fill");
+        unclipped_path_stage
+            .fill_path_aa(
+                unclipped_triangle,
+                crate::Transform2D::IDENTITY,
+                crate::Color::rgba(25, 175, 225, 163),
+                0.2,
+            )
+            .expect("record incremental unclipped antialiased fill");
         stage_lists.push(("unclipped AA fill", unclipped_path_stage));
 
         let mut path_stage = crate::DisplayList::new();
@@ -9726,13 +9728,14 @@ mod compute_pipeline_tests {
             .line_to(crate::Vector::new(27.25, 7.25))
             .line_to(crate::Vector::new(17.25, 22.25))
             .close();
-        path_stage.fill_path_aa(
-            stage_triangle,
-            crate::Transform2D::IDENTITY,
-            crate::Color::rgba(25, 175, 225, 163),
-            0.2,
-        )
-        .expect("record incremental clipped antialiased fill");
+        path_stage
+            .fill_path_aa(
+                stage_triangle,
+                crate::Transform2D::IDENTITY,
+                crate::Color::rgba(25, 175, 225, 163),
+                0.2,
+            )
+            .expect("record incremental clipped antialiased fill");
         assert!(path_stage.pop_clip());
         stage_lists.push(("clipped AA fill", path_stage));
 
@@ -9749,25 +9752,27 @@ mod compute_pipeline_tests {
             .line_to(crate::Vector::new(27.25, 7.25))
             .line_to(crate::Vector::new(17.25, 22.25))
             .close();
-        stroke_stage.fill_path_aa(
-            stage_triangle,
-            crate::Transform2D::IDENTITY,
-            crate::Color::rgba(25, 175, 225, 163),
-            0.2,
-        )
-        .expect("record incremental clipped antialiased fill");
+        stroke_stage
+            .fill_path_aa(
+                stage_triangle,
+                crate::Transform2D::IDENTITY,
+                crate::Color::rgba(25, 175, 225, 163),
+                0.2,
+            )
+            .expect("record incremental clipped antialiased fill");
         let mut stage_stroke = crate::Path::new();
         stage_stroke
             .move_to(crate::Vector::new(7.0, 19.5))
             .line_to(crate::Vector::new(27.0, 19.5));
-        stroke_stage.stroke_path_aa(
-            stage_stroke,
-            crate::Transform2D::IDENTITY,
-            crate::StrokeStyle::new(3.0),
-            crate::Color::rgba(35, 210, 105, 119),
-            0.2,
-        )
-        .expect("record incremental clipped antialiased stroke");
+        stroke_stage
+            .stroke_path_aa(
+                stage_stroke,
+                crate::Transform2D::IDENTITY,
+                crate::StrokeStyle::new(3.0),
+                crate::Color::rgba(35, 210, 105, 119),
+                0.2,
+            )
+            .expect("record incremental clipped antialiased stroke");
         assert!(stroke_stage.pop_clip());
         stage_lists.push(("clipped AA fill plus stroke", stroke_stage));
 
