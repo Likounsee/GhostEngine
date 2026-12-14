@@ -2911,6 +2911,7 @@ impl DisplayList {
                         let text_commands = &self.commands[command_index..run_end];
                         if !gpu_append_shaped_text_run(
                             text_commands,
+                            gpu_path_clip,
                             target_bounds,
                             textures,
                             retained_text_texture,
@@ -2920,6 +2921,7 @@ impl DisplayList {
                                 text_commands,
                                 width,
                                 height,
+                                gpu_path_clip,
                                 target_bounds,
                                 textures,
                                 text_layer,
@@ -6711,6 +6713,7 @@ fn gpu_crop_text_layer(
 #[cfg(feature = "gpu-wgpu")]
 fn gpu_append_shaped_text_run(
     commands: &[Command],
+    path_clip: Rect,
     target_bounds: Rect,
     output: &mut Vec<crate::gpu::GpuTextureDraw>,
     retained_text_texture: &mut Option<Arc<Texture>>,
@@ -6749,7 +6752,10 @@ fn gpu_append_shaped_text_run(
         {
             return Ok(false);
         }
-        let Some(effective_clip) = clip.intersection(target_bounds) else {
+        let Some(effective_clip) = clip
+            .intersection(target_bounds)
+            .and_then(|clip| clip.intersection(path_clip))
+        else {
             continue;
         };
 
@@ -6926,6 +6932,7 @@ fn gpu_append_cpu_rasterized_text_run(
     commands: &[Command],
     width: u32,
     height: u32,
+    path_clip: Rect,
     target_bounds: Rect,
     output: &mut Vec<crate::gpu::GpuTextureDraw>,
     reusable_layer: &mut Option<Framebuffer>,
@@ -6997,7 +7004,7 @@ fn gpu_append_cpu_rasterized_text_run(
         false,
         false,
         TextureFilter::Nearest,
-        target_bounds,
+        target_bounds.intersection(path_clip).unwrap_or(Rect::new(0, 0, 0, 0)),
         target_bounds,
         output,
     )?;
