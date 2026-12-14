@@ -240,3 +240,38 @@ Both the per-font glyph caches and the GPU texture cache now maintain timestamp-
 - Do not publish a global completion percentage or claim universal speedups until the coverage matrix, exact-HEAD tests and representative hardware benchmarks support it.
 
 The CPU renderer remains a first-class implementation and correctness reference throughout this work.
+
+
+## Active batch implementation plan — GPU 2D completion
+
+This section tracks the remaining work as cohesive implementation batches rather than isolated one-off changes. Do not mark the renderer complete from routing tests or documentation alone.
+
+### Batch A — native command coverage and fallback accounting
+- [ ] Audit every display-list command against the GPU translation, encoding and CPU fallback paths.
+- [ ] Implement GPU-native execution for remaining supported 2D cases where semantics can be preserved; retain explicit fallback for cases that require CPU coverage or compositing.
+- [ ] Add per-command fallback reason/cost telemetry and regression tests that assert whether native GPU execution or an intentional fallback was selected.
+- [ ] Test ordered mixed batches across clear, rectangles, paths, strokes, text, gradients, textures, transforms and nested clipping.
+
+### Batch B — correctness/parity matrix
+- [ ] Expand adapter-backed CPU/GPU pixel comparisons across transforms, clipping, fill rules, caps/joins, translucent overlap, texture filters/atlas edges, gradients, text and mixed ordering.
+- [ ] Separate exact interior/exterior comparisons from edge-coverage comparisons; do not claim AA parity from tests that intentionally skip boundary pixels.
+- [ ] Add deterministic geometry/property cases for degenerate, self-intersecting, retraced and near-limit input, asserting safe fallback where native GPU geometry is not supported.
+- [ ] Make adapter absence visible in CI summaries rather than treating skipped adapter tests as hardware validation.
+
+### Batch C — preparation, reuse and performance
+- [ ] Profile translation, scratch allocation, resource preparation/upload, encoding, GPU execution and presentation independently where timing support exists.
+- [ ] Reuse frame-to-frame geometry/texture/gradient staging capacity and avoid redundant CPU rasterization on native GPU paths.
+- [ ] Add release-mode mixed-scene benchmarks and CPU/GPU correctness gates; optimize only measured hot paths.
+- [ ] Report workload-specific results and adapter/driver metadata; never infer speedup from source coverage or hosted CI alone.
+
+### Batch D — native presentation and resilience
+- [ ] Validate windowed GPU presentation, resize/minimize/restore, surface reconfiguration, frame pacing and shutdown on real Windows/Linux systems.
+- [ ] Exercise device-loss recovery and resource re-upload with explicit lifecycle tests; document what transient target contents cannot be restored.
+- [ ] Validate physical discrete and integrated GPUs, and hosted Metal/macOS separately from physical runtime claims.
+
+### Batch E — release gate
+- [ ] Run exact-HEAD all-feature, GPU backend, external-consumer, packaging and license CI.
+- [ ] Run the complete pixel parity suite and release benchmarks.
+- [ ] Update this document with evidence and actual remaining limitations; keep GPU acceleration marked in-progress until every mandatory gate is closed.
+
+**Current execution status:** Batches A–E are open. Recent capsule parity work adds coverage but does not close the overall GPU milestone. The latest commit's general CI and GPU backend validation runs were queued when checked; no green result is claimed here.
