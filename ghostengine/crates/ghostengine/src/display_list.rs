@@ -1719,6 +1719,16 @@ impl DisplayList {
 
         let target_bounds = Rect::new(0, 0, target.width(), target.height());
         let mut clip_masks: Vec<Option<ClipMask>> = Vec::new();
+        // Allocate one reusable snapshot for the whole replay instead of
+        // allocating a full framebuffer for every command inside a path clip.
+        let mut masked_snapshot = if commands
+            .iter()
+            .any(|command| matches!(command, Command::PushClipPath { .. }))
+        {
+            target.try_clone().ok()
+        } else {
+            None
+        };
 
         for command in commands {
             // Commands retain the clip that was active when they were recorded.
@@ -1733,28 +1743,54 @@ impl DisplayList {
             }
 
             let mask_applies = !clip_masks.is_empty()
-                && !matches!(command, Command::Clear(_) | Command::PushClipPath { .. } | Command::PopClipPath);
+                && !matches!(
+                    command,
+                    Command::Clear(_) | Command::PushClipPath { .. } | Command::PopClipPath
+                );
             if mask_applies && clip_masks.last().is_none_or(Option::is_none) {
                 stats.commands_skipped += 1;
                 continue;
             }
             let before_masked_draw = if mask_applies {
-                match target.try_clone() {
-                    Ok(snapshot) => Some(snapshot),
-                    Err(_) => {
+                if let Some(snapshot) = masked_snapshot.as_mut() {
+                    if snapshot.copy_pixels_from(target.pixels()).is_ok() {
+                        true
+                    } else {
                         stats.commands_skipped += 1;
                         continue;
                     }
+                } else {
+                    stats.commands_skipped += 1;
+                    continue;
                 }
-            } else { None };
+            } else {
+                false
+            };
 
             let executed = match command {
-                Command::PushClipPath { path, transform, tolerance, fill_rule } => {
-                    let mut mask = ClipMask::from_path(target.width(), target.height(), path, *transform, *tolerance, *fill_rule).ok();
+                Command::PushClipPath {
+                    path,
+                    transform,
+                    tolerance,
+                    fill_rule,
+                } => {
+                    let mut mask = ClipMask::from_path(
+                        target.width(),
+                        target.height(),
+                        path,
+                        *transform,
+                        *tolerance,
+                        *fill_rule,
+                    )
+                    .ok();
                     if let Some(parent) = clip_masks.last() {
                         if let (Some(parent), Some(current)) = (parent, mask.as_mut()) {
-                            if current.intersect(parent).is_err() { mask = None; }
-                        } else { mask = None; }
+                            if current.intersect(parent).is_err() {
+                                mask = None;
+                            }
+                        } else {
+                            mask = None;
+                        }
                     }
                     let valid = mask.is_some();
                     clip_masks.push(mask);
@@ -2022,15 +2058,33 @@ impl DisplayList {
                     *clip,
                 ),
             };
-            if let Some(snapshot) = before_masked_draw {
-                if let Some(Some(mask)) = clip_masks.last() {
+            if before_masked_draw {
+                if let (Some(snapshot), Some(Some(mask))) =
+                    (masked_snapshot.as_ref(), clip_masks.last())
+                {
                     let width = target.width() as usize;
-                    for (index, (destination, original)) in target.pixels_mut().iter_mut().zip(snapshot.pixels()).enumerate() {
-                        let coverage = u16::from(mask.coverage_at((index % width) as u32, (index / width) as u32).unwrap_or(0));
-                        if coverage == 0 { *destination = *original; continue; }
-                        if coverage == 255 { continue; }
+                    for (index, (destination, original)) in target
+                        .pixels_mut()
+                        .iter_mut()
+                        .zip(snapshot.pixels())
+                        .enumerate()
+                    {
+                        let coverage = u16::from(
+                            mask.coverage_at((index % width) as u32, (index / width) as u32)
+                                .unwrap_or(0),
+                        );
+                        if coverage == 0 {
+                            *destination = *original;
+                            continue;
+                        }
+                        if coverage == 255 {
+                            continue;
+                        }
                         let inverse = 255 - coverage;
-                        let blend = |old: u8, new: u8| ((u16::from(old) * inverse + u16::from(new) * coverage + 127) / 255) as u8;
+                        let blend = |old: u8, new: u8| {
+                            ((u16::from(old) * inverse + u16::from(new) * coverage + 127) / 255)
+                                as u8
+                        };
                         destination.r = blend(original.r, destination.r);
                         destination.g = blend(original.g, destination.g);
                         destination.b = blend(original.b, destination.b);
