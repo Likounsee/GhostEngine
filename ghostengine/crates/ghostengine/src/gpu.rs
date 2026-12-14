@@ -14316,6 +14316,41 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             crate::Rect::new(6, 4, 25, 20),
             crate::Color::rgb(30, 190, 230),
         );
+        let texture = Arc::new(
+            crate::Texture::new(
+                2,
+                2,
+                vec![
+                    crate::Color::rgb(240, 40, 30),
+                    crate::Color::rgb(30, 220, 70),
+                    crate::Color::rgb(40, 80, 240),
+                    crate::Color::rgb(230, 190, 30),
+                ],
+            )
+            .expect("create clipped texture fixture"),
+        );
+        list.draw_shared_texture(
+            Arc::clone(&texture),
+            crate::Rect::new(20, 14, 10, 10),
+            crate::texture::TextureFilter::Nearest,
+        );
+        let gradient = crate::Gradient::new(vec![
+            crate::GradientStop {
+                position: 0.0,
+                color: crate::Color::rgb(245, 35, 25),
+            },
+            crate::GradientStop {
+                position: 1.0,
+                color: crate::Color::rgb(15, 55, 235),
+            },
+        ])
+        .expect("create clipped gradient fixture");
+        list.fill_linear_gradient(
+            crate::Rect::new(18, 11, 12, 10),
+            crate::Vector::new(18.0, 11.0),
+            crate::Vector::new(30.0, 21.0),
+            gradient,
+        );
         assert!(list.pop_clip_path());
         list.fill_rect(
             crate::Rect::new(5, 3, 26, 22),
@@ -14345,8 +14380,12 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             .expect("render nested path clips");
         let stats = gpu_target.last_display_list_stats();
         assert_eq!(
-            stats.texture_quads, 0,
-            "integral rectangular path clips must not trigger the full-frame CPU texture fallback"
+            stats.texture_quads, 1,
+            "only the explicit texture draw should produce a GPU texture quad; path clips must not upload a full-frame CPU image"
+        );
+        assert_eq!(
+            stats.gradient_instances, 1,
+            "gradient draws under rectangular path clips must remain native GPU gradients"
         );
         assert!(
             stats.rectangle_instances >= 3,
