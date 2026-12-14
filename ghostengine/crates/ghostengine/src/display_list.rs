@@ -3590,7 +3590,7 @@ impl DisplayList {
                             (i64::from(bottom) - i64::from(top) + 1) as u32,
                         )
                     };
-                    let Some(effective_clip) = clip.intersection(gpu_path_clip) else {
+                    let Some(effective_clip) = clip.intersection(target_bounds) else {
                         continue;
                     };
                     if let Some(clipped) = rect.intersection(effective_clip) {
@@ -3615,7 +3615,7 @@ impl DisplayList {
                     fill_rule,
                     clip,
                 } => {
-                    let Some(effective_clip) = clip.intersection(gpu_path_clip) else {
+                    let Some(effective_clip) = clip.intersection(target_bounds) else {
                         continue;
                     };
                     let gpu_color = crate::gpu::GpuColor::from(*color);
@@ -3708,7 +3708,7 @@ impl DisplayList {
                     color,
                     clip,
                 } => {
-                    let Some(effective_clip) = clip.intersection(gpu_path_clip) else {
+                    let Some(effective_clip) = clip.intersection(target_bounds) else {
                         continue;
                     };
                     let gpu_color = crate::gpu::GpuColor::from(*color);
