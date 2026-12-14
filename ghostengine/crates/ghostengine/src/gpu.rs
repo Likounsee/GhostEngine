@@ -11302,6 +11302,94 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     }
 
     #[test]
+    fn analytic_diagonal_capsule_msaa_matches_cpu_away_from_coverage_edges() {
+        let Some(context) = test_context() else {
+            return;
+        };
+        let flags = context
+            ._adapter
+            .get_texture_format_features(wgpu::TextureFormat::Rgba8Unorm)
+            .flags;
+        if !flags.contains(
+            wgpu::TextureFormatFeatureFlags::MULTISAMPLE_X4
+                | wgpu::TextureFormatFeatureFlags::MULTISAMPLE_RESOLVE,
+        ) {
+            return;
+        }
+
+        let background = crate::Color::rgb(13, 19, 27);
+        let start = (4.0_f32, 4.0_f32);
+        let end = (25.0_f32, 18.0_f32);
+        let radius = 3.0_f32;
+        let mut list = crate::DisplayList::new();
+        list.clear_color(background);
+        let mut path = crate::Path::new();
+        path.move_to(crate::Vector::new(start.0, start.1))
+            .line_to(crate::Vector::new(end.0, end.1));
+        list.stroke_path_aa(
+            path,
+            crate::Transform2D::IDENTITY,
+            crate::StrokeStyle::new(radius * 2.0).with_cap(crate::StrokeCap::Round),
+            crate::Color::rgb(220, 70, 35),
+            0.1,
+        )
+        .expect("record diagonal analytic capsule");
+
+        let mut cpu = crate::Framebuffer::new(32, 24, background)
+            .expect("create diagonal CPU reference");
+        crate::DisplayListRenderer::new().replay(&list, &mut cpu);
+        let cpu_pixels: Vec<u8> = cpu
+            .pixels()
+            .iter()
+            .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
+            .collect();
+
+        let mut target = GpuOffscreenTarget::new_with_context_and_sample_count(
+            context,
+            32,
+            24,
+            GpuAntialiasingMode::Multisample,
+            4,
+        )
+        .expect("create diagonal 4x MSAA target");
+        target
+            .render_display_list(&list)
+            .expect("render diagonal analytic capsule");
+        let stats = target.last_display_list_stats();
+        assert_eq!(stats.native_capsule_instances, 1);
+        assert!(stats.gpu_multisample_batches > 0);
+        assert_eq!(stats.cpu_coverage_batches, 0);
+        let gpu_pixels = target.read_pixels().expect("read diagonal capsule pixels");
+
+        let dx = end.0 - start.0;
+        let dy = end.1 - start.1;
+        let length_squared = dx * dx + dy * dy;
+        let mut compared = 0_usize;
+        for y in 0..24_usize {
+            for x in 0..32_usize {
+                let point = (x as f32 + 0.5, y as f32 + 0.5);
+                let projection = (((point.0 - start.0) * dx
+                    + (point.1 - start.1) * dy)
+                    / length_squared)
+                    .clamp(0.0, 1.0);
+                let nearest = (start.0 + projection * dx, start.1 + projection * dy);
+                let distance = (point.0 - nearest.0).hypot(point.1 - nearest.1);
+                if (distance - radius).abs() < 1.0 {
+                    continue;
+                }
+                let offset = (y * 32 + x) * 4;
+                super::tests::assert_premultiplied_rgba_matches_cpu(
+                    &gpu_pixels[offset..offset + 4],
+                    &cpu_pixels[offset..offset + 4],
+                    &format!("diagonal capsule interior/exterior ({x}, {y})"),
+                );
+                compared += 1;
+            }
+        }
+        assert!(compared > (32 * 24) / 2);
+    }
+
+    #[test]
     fn analytic_round_join_polyline_capsules_msaa_match_cpu_for_interior_and_exterior_pixels() {
         let Some(context) = test_context() else {
             return;
