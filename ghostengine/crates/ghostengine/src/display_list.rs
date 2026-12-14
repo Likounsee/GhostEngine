@@ -34,6 +34,40 @@ use crate::texture::{
 use crate::{Color, Framebuffer, Point, Rect, Transform2D};
 use std::sync::Arc;
 
+#[cfg(feature = "gpu-wgpu")]
+fn gpu_rectangular_path_clip(
+    path: &Path,
+    transform: Transform2D,
+    tolerance: f32,
+    width: u32,
+    height: u32,
+) -> Option<Rect> {
+    if !transform.is_finite() || !tolerance.is_finite() || tolerance <= 0.0 { return None; }
+    let flattened = path.try_flatten(tolerance).ok()?;
+    if flattened.subpaths.len() != 1 { return None; }
+    let contour = &flattened.subpaths[0];
+    if !contour.closed || contour.points.len() != 4 { return None; }
+    let points = contour.points.iter().copied()
+        .map(|point| transform.transform_point(point)).collect::<Vec<_>>();
+    if points.iter().any(|point| !point.x.is_finite() || !point.y.is_finite()) { return None; }
+    for index in 0..4 {
+        let a = points[index];
+        let b = points[(index + 1) % 4];
+        if !((a.y == b.y && a.x != b.x) || (a.x == b.x && a.y != b.y)) { return None; }
+    }
+    let left = points.iter().map(|point| point.x).fold(f32::INFINITY, f32::min);
+    let right = points.iter().map(|point| point.x).fold(f32::NEG_INFINITY, f32::max);
+    let top = points.iter().map(|point| point.y).fold(f32::INFINITY, f32::min);
+    let bottom = points.iter().map(|point| point.y).fold(f32::NEG_INFINITY, f32::max);
+    if [left, right, top, bottom].iter().any(|value| value.fract() != 0.0)
+        || left >= right || top >= bottom { return None; }
+    let x0 = left.max(0.0).min(width as f32) as u32;
+    let x1 = right.max(0.0).min(width as f32) as u32;
+    let y0 = top.max(0.0).min(height as f32) as u32;
+    let y1 = bottom.max(0.0).min(height as f32) as u32;
+    Some(Rect::new(x0, y0, x1.saturating_sub(x0), y1.saturating_sub(y0)))
+}
+
 #[derive(Clone)]
 struct SharedFont(Arc<FontFace>);
 
@@ -2136,15 +2170,56 @@ impl DisplayList {
         gradients.clear();
         batches.clear();
 
-        // Path clips currently use the CPU rasterizer as a correctness-first
-        // fallback. The resulting full-frame texture enters the normal GPU
-        // texture path as one ordered batch, so alpha compositing and Clear
-        // semantics match CPU replay and prepared frames remain self-contained.
-        if self
-            .commands
-            .iter()
-            .any(|command| matches!(command, Command::PushClipPath { .. }))
-        {
+        // Integral axis-aligned rectangular path clips are equivalent to
+        // integer clip rectangles and can remain on the GPU. Complex path clips
+        // retain the CPU mask fallback to preserve fractional edge coverage.
+        let has_path_clips = self.commands.iter()
+            .any(|command| matches!(command, Command::PushClipPath { .. }));
+        let mut path_clip_overrides = Vec::new();
+        let mut unsupported_path_clip = false;
+        if has_path_clips {
+            path_clip_overrides.try_reserve(self.commands.len()).map_err(|_| {
+                crate::gpu::GpuRenderError::AllocationFailed {
+                    requested_bytes: self.commands.len().saturating_mul(core::mem::size_of::<Option<Rect>>()),
+                }
+            })?;
+            let path_clip_count = self.commands.iter()
+                .filter(|command| matches!(command, Command::PushClipPath { .. })).count();
+            let mut path_clip_stack = Vec::new();
+            path_clip_stack.try_reserve(path_clip_count).map_err(|_| {
+                crate::gpu::GpuRenderError::AllocationFailed {
+                    requested_bytes: path_clip_count.saturating_mul(core::mem::size_of::<Option<Rect>>()),
+                }
+            })?;
+            let mut active_path_clip: Option<Rect> = None;
+            for command in &self.commands {
+                match command {
+                    Command::PushClipPath { path, transform, tolerance, .. } => {
+                        path_clip_stack.push(active_path_clip);
+                        let Some(rect) = gpu_rectangular_path_clip(path, *transform, *tolerance, width, height) else {
+                            unsupported_path_clip = true;
+                            break;
+                        };
+                        active_path_clip = Some(match active_path_clip {
+                            Some(previous) => previous.intersection(rect).unwrap_or(Rect::new(0, 0, 0, 0)),
+                            None => rect,
+                        });
+                    }
+                    Command::PopClipPath => {
+                        let Some(previous) = path_clip_stack.pop() else {
+                            unsupported_path_clip = true;
+                            break;
+                        };
+                        active_path_clip = previous;
+                    }
+                    _ => {}
+                }
+                path_clip_overrides.push(active_path_clip);
+            }
+        }
+        // Complex path clips are replayed by the CPU into a texture, then
+        // uploaded as one ordered GPU batch to preserve compositing semantics.
+        if unsupported_path_clip {
             let mut framebuffer = Framebuffer::new(width, height, Color::TRANSPARENT)
                 .map_err(|_| crate::gpu::GpuRenderError::AllocationFailed {
                     requested_bytes: (width as usize)
@@ -2321,6 +2396,7 @@ impl DisplayList {
         let mut clear_color = Color::TRANSPARENT;
 
         for (command_index, command) in self.commands.iter().enumerate() {
+            let gpu_path_clip = path_clip_overrides.get(command_index).copied().flatten().unwrap_or(target_bounds);
             let rectangle_start = rectangles.len();
             let triangle_start = triangles.len();
             let texture_start = textures.len();
@@ -2379,7 +2455,7 @@ impl DisplayList {
                             (i64::from(bottom) - i64::from(top) + 1) as u32,
                         )
                     };
-                    if let Some(effective_clip) = clip.intersection(target_bounds) {
+                    if let Some(effective_clip) = clip.intersection(gpu_path_clip) {
                         if let Some(clipped) = rect.intersection(effective_clip) {
                             rectangles.try_reserve(1).map_err(|_| {
                                 crate::gpu::GpuRenderError::AllocationFailed {
@@ -2411,7 +2487,7 @@ impl DisplayList {
                     antialias,
                     clip,
                 } => {
-                    let Some(effective_clip) = clip.intersection(target_bounds) else {
+                    let Some(effective_clip) = clip.intersection(gpu_path_clip) else {
                         continue;
                     };
                     let native_multisample = *antialias
@@ -2448,7 +2524,7 @@ impl DisplayList {
                     color,
                     clip,
                 } => {
-                    let Some(effective_clip) = clip.intersection(target_bounds) else {
+                    let Some(effective_clip) = clip.intersection(gpu_path_clip) else {
                         continue;
                     };
                     // Reserve the whole batch once (an upper bound: clipped-out
@@ -2485,7 +2561,7 @@ impl DisplayList {
                     fill_rule,
                     clip,
                 } => {
-                    let Some(effective_clip) = clip.intersection(target_bounds) else {
+                    let Some(effective_clip) = clip.intersection(gpu_path_clip) else {
                         continue;
                     };
                     if matches!(
@@ -2622,7 +2698,7 @@ impl DisplayList {
                     color,
                     clip,
                 } => {
-                    let Some(effective_clip) = clip.intersection(target_bounds) else {
+                    let Some(effective_clip) = clip.intersection(gpu_path_clip) else {
                         continue;
                     };
                     for subpath in &geometry.subpaths {
@@ -2887,7 +2963,7 @@ impl DisplayList {
                     gradient,
                     clip,
                 } => {
-                    let Some(effective_clip) = clip.intersection(target_bounds) else {
+                    let Some(effective_clip) = clip.intersection(gpu_path_clip) else {
                         continue;
                     };
                     let dx = end.x - start.x;
@@ -2940,7 +3016,7 @@ impl DisplayList {
                     if !radius.is_finite() || *radius <= 0.0 {
                         continue;
                     }
-                    let Some(effective_clip) = clip.intersection(target_bounds) else {
+                    let Some(effective_clip) = clip.intersection(gpu_path_clip) else {
                         continue;
                     };
                     let radius_squared = *radius * *radius;
@@ -2991,7 +3067,7 @@ impl DisplayList {
                     if !start_angle.is_finite() {
                         continue;
                     }
-                    let Some(effective_clip) = clip.intersection(target_bounds) else {
+                    let Some(effective_clip) = clip.intersection(gpu_path_clip) else {
                         continue;
                     };
                     let native = center.x.is_finite()
@@ -3033,7 +3109,7 @@ impl DisplayList {
                     antialias,
                     clip,
                 } => {
-                    let Some(effective_clip) = clip.intersection(target_bounds) else {
+                    let Some(effective_clip) = clip.intersection(gpu_path_clip) else {
                         continue;
                     };
                     // The CPU stroke rasterizer applies analytic edge coverage
@@ -3185,7 +3261,7 @@ impl DisplayList {
                             (i64::from(bottom) - i64::from(top) + 1) as u32,
                         )
                     };
-                    let Some(effective_clip) = clip.intersection(target_bounds) else {
+                    let Some(effective_clip) = clip.intersection(gpu_path_clip) else {
                         continue;
                     };
                     if let Some(clipped) = rect.intersection(effective_clip) {
@@ -3216,7 +3292,7 @@ impl DisplayList {
                     fill_rule,
                     clip,
                 } => {
-                    let Some(effective_clip) = clip.intersection(target_bounds) else {
+                    let Some(effective_clip) = clip.intersection(gpu_path_clip) else {
                         continue;
                     };
                     if matches!(
@@ -3273,7 +3349,7 @@ impl DisplayList {
                     color,
                     clip,
                 } => {
-                    let Some(effective_clip) = clip.intersection(target_bounds) else {
+                    let Some(effective_clip) = clip.intersection(gpu_path_clip) else {
                         continue;
                     };
                     for rect in batch {
@@ -3305,7 +3381,7 @@ impl DisplayList {
                     antialias,
                     clip,
                 } => {
-                    let Some(effective_clip) = clip.intersection(target_bounds) else {
+                    let Some(effective_clip) = clip.intersection(gpu_path_clip) else {
                         continue;
                     };
                     gpu_append_stroke_path(
@@ -3436,7 +3512,7 @@ impl DisplayList {
                             (i64::from(bottom) - i64::from(top) + 1) as u32,
                         )
                     };
-                    let Some(effective_clip) = clip.intersection(target_bounds) else {
+                    let Some(effective_clip) = clip.intersection(gpu_path_clip) else {
                         continue;
                     };
                     if let Some(clipped) = rect.intersection(effective_clip) {
@@ -3461,7 +3537,7 @@ impl DisplayList {
                     fill_rule,
                     clip,
                 } => {
-                    let Some(effective_clip) = clip.intersection(target_bounds) else {
+                    let Some(effective_clip) = clip.intersection(gpu_path_clip) else {
                         continue;
                     };
                     let gpu_color = crate::gpu::GpuColor::from(*color);
@@ -3554,7 +3630,7 @@ impl DisplayList {
                     color,
                     clip,
                 } => {
-                    let Some(effective_clip) = clip.intersection(target_bounds) else {
+                    let Some(effective_clip) = clip.intersection(gpu_path_clip) else {
                         continue;
                     };
                     let gpu_color = crate::gpu::GpuColor::from(*color);
