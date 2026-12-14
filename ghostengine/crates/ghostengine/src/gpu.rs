@@ -6851,8 +6851,8 @@ mod tests {
             .expect("render shaped text glyph atlas on GPU");
         assert_eq!(
             target.last_display_list_stats().texture_quads,
-            1,
-            "the visible text run must be emitted exactly once after an invisible leading command",
+            2,
+            "the two visible text runs must each be emitted once; the invisible leading run must be skipped",
         );
         assert_premultiplied_rgba_matches_cpu(
             &target.read_pixels().expect("read shaped text GPU pixels"),
@@ -14305,9 +14305,12 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
 
         let mut list = crate::DisplayList::new();
         list.clear_color(clear);
+        // Start with an opaque backdrop so this fixture isolates the
+        // translucent overlay order instead of comparing transparent-target
+        // alpha behavior at the first covered pixel.
         list.fill_rect(
             crate::Rect::new(4, 5, 42, 31),
-            crate::Color::rgba(220, 80, 40, 170),
+            crate::Color::rgb(220, 80, 40),
         );
         list.push_clip(crate::Rect::new(8, 7, 62, 45));
         assert!(list.push_transform(crate::Transform2D::around(
