@@ -11784,7 +11784,7 @@ mod tests {
         assert!(list.pop_clip_path());
 
         let mut cpu = Framebuffer::new(16, 16, Color::TRANSPARENT).unwrap();
-        DisplayListRenderer::new().replay(&list, &mut cpu);
+        list.replay(&mut cpu);
 
         let mut rectangles = Vec::new();
         let mut triangles = Vec::new();
