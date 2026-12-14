@@ -9338,9 +9338,9 @@ mod compute_pipeline_tests {
     use std::task::{Context, Poll, Wake, Waker};
 
     use super::{
-        gpu_device_loss_reason, take_uncaptured_error, GpuAntialiasingMode, GpuComputeBuffer,
-        GpuComputeError, GpuComputePipeline, GpuContext, GpuDeviceStatus, GpuInitError,
-        GpuColor, GpuOffscreenTarget, GpuRenderError, GpuRequestOptions, GpuStorageAccess,
+        gpu_device_loss_reason, take_uncaptured_error, GpuAntialiasingMode, GpuColor,
+        GpuComputeBuffer, GpuComputeError, GpuComputePipeline, GpuContext, GpuDeviceStatus,
+        GpuInitError, GpuOffscreenTarget, GpuRenderError, GpuRequestOptions, GpuStorageAccess,
         GpuTriangle,
     };
 
@@ -9638,7 +9638,7 @@ mod compute_pipeline_tests {
             width,
             height,
             GpuAntialiasingMode::Multisample,
-             4,
+            4,
         )
         .expect("create 4x clear-only diagnostic target");
         clear_target
@@ -9780,7 +9780,7 @@ mod compute_pipeline_tests {
                 width,
                 height,
                 GpuAntialiasingMode::Multisample,
-            4,
+                4,
             )
             .expect("create incremental 4x diagnostic target");
             stage_target
@@ -10950,8 +10950,6 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         }
     }
 
-
-
     #[test]
     fn multisample_texture_draws_preserve_prior_target_content() {
         let Some(context) = test_context() else {
@@ -11036,8 +11034,6 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             );
         }
     }
-
-
 
     #[test]
     fn multisample_interleaved_translucent_textures_and_gradients_match_cpu_reference() {
