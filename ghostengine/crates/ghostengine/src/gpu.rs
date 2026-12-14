@@ -11409,11 +11409,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         let mut list = crate::DisplayList::new();
         list.clear_color(background);
         list.push_clip(clip);
-        list.line_aa(
-            crate::Point::new(3, 12),
-            crate::Point::new(29, 12),
-            stroke,
-        );
+        list.line_aa(crate::Point::new(3, 12), crate::Point::new(29, 12), stroke);
         assert!(list.pop_clip());
 
         let mut cpu = crate::Framebuffer::new(width as u32, height as u32, background)
@@ -11433,9 +11429,14 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             4,
         )
         .expect("create clipped 4x MSAA target");
-        target.render_display_list(&list).expect("render clipped capsule");
+        target
+            .render_display_list(&list)
+            .expect("render clipped capsule");
         let stats = target.last_display_list_stats();
-        assert!(stats.native_capsule_instances > 0, "clipped opaque line should retain native capsule geometry");
+        assert!(
+            stats.native_capsule_instances > 0,
+            "clipped opaque line should retain native capsule geometry"
+        );
         let gpu_pixels = target.read_pixels().expect("read clipped GPU pixels");
 
         let mut compared = 0_usize;
@@ -11499,44 +11500,63 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         )
         .expect("record acute opaque round-join stroke");
 
-        let mut cpu = crate::Framebuffer::new(28, 26, background)
-            .expect("create acute CPU reference");
+        let mut cpu =
+            crate::Framebuffer::new(28, 26, background).expect("create acute CPU reference");
         crate::DisplayListRenderer::new().replay(&list, &mut cpu);
-        let cpu_pixels: Vec<u8> = cpu.pixels().iter()
-            .flat_map(|p| [p.r, p.g, p.b, p.a]).collect();
+        let cpu_pixels: Vec<u8> = cpu
+            .pixels()
+            .iter()
+            .flat_map(|p| [p.r, p.g, p.b, p.a])
+            .collect();
 
         let mut target = GpuOffscreenTarget::new_with_context_and_sample_count(
-            context, 28, 26, GpuAntialiasingMode::Multisample, 4,
-        ).expect("create acute 4x MSAA target");
-        target.render_display_list(&list).expect("render acute analytic capsules");
+            context,
+            28,
+            26,
+            GpuAntialiasingMode::Multisample,
+            4,
+        )
+        .expect("create acute 4x MSAA target");
+        target
+            .render_display_list(&list)
+            .expect("render acute analytic capsules");
         let stats = target.last_display_list_stats();
         assert_eq!(stats.native_capsule_instances, 2);
         assert!(stats.gpu_multisample_batches > 0);
         let gpu_pixels = target.read_pixels().expect("read acute GPU pixels");
 
-        let segments = [((4.0_f32, 20.0_f32), (16.0_f32, 4.0_f32)),
-                        ((16.0_f32, 4.0_f32), (20.0_f32, 20.0_f32))];
+        let segments = [
+            ((4.0_f32, 20.0_f32), (16.0_f32, 4.0_f32)),
+            ((16.0_f32, 4.0_f32), (20.0_f32, 20.0_f32)),
+        ];
         let radius = 2.0_f32;
         let mut compared = 0;
         for y in 0..26_usize {
             for x in 0..28_usize {
                 let p = (x as f32 + 0.5, y as f32 + 0.5);
-                let distance = segments.iter().map(|(a,b)| {
-                    let d=(b.0-a.0,b.1-a.1); let q=(p.0-a.0,p.1-a.1);
-                    let len=d.0*d.0+d.1*d.1;
-                    let t=((q.0*d.0+q.1*d.1)/len).clamp(0.0,1.0);
-                    (p.0-(a.0+t*d.0)).hypot(p.1-(a.1+t*d.1))
-                }).fold(f32::INFINITY,f32::min);
-                if (distance-radius).abs() < 1.0 { continue; }
-                let offset=(y*28+x)*4;
+                let distance = segments
+                    .iter()
+                    .map(|(a, b)| {
+                        let d = (b.0 - a.0, b.1 - a.1);
+                        let q = (p.0 - a.0, p.1 - a.1);
+                        let len = d.0 * d.0 + d.1 * d.1;
+                        let t = ((q.0 * d.0 + q.1 * d.1) / len).clamp(0.0, 1.0);
+                        (p.0 - (a.0 + t * d.0)).hypot(p.1 - (a.1 + t * d.1))
+                    })
+                    .fold(f32::INFINITY, f32::min);
+                if (distance - radius).abs() < 1.0 {
+                    continue;
+                }
+                let offset = (y * 28 + x) * 4;
                 super::tests::assert_premultiplied_rgba_matches_cpu(
-                    &gpu_pixels[offset..offset+4], &cpu_pixels[offset..offset+4],
+                    &gpu_pixels[offset..offset + 4],
+                    &cpu_pixels[offset..offset + 4],
                     &format!("acute round join stable pixel ({x},{y})"),
                 );
                 compared += 1;
             }
         }
-        assert!(compared > 28*26/2);
+        assert!(compared > 28 * 26 / 2);
     }
 
     #[test]
@@ -11564,23 +11584,38 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             .line_to(crate::Vector::new(24.0, 12.0))
             .line_to(crate::Vector::new(4.0, 12.0));
         list.stroke_path_aa(
-            path, crate::Transform2D::IDENTITY,
+            path,
+            crate::Transform2D::IDENTITY,
             crate::StrokeStyle::new(4.0)
                 .with_cap(crate::StrokeCap::Round)
                 .with_join(crate::StrokeJoin::Round),
-            stroke, 0.1,
-        ).expect("record retraced opaque stroke");
+            stroke,
+            0.1,
+        )
+        .expect("record retraced opaque stroke");
 
-        let mut cpu=crate::Framebuffer::new(30,24,background).expect("create retraced CPU reference");
-        crate::DisplayListRenderer::new().replay(&list,&mut cpu);
-        let cpu_pixels:Vec<u8>=cpu.pixels().iter().flat_map(|p|[p.r,p.g,p.b,p.a]).collect();
-        let mut target=GpuOffscreenTarget::new_with_context_and_sample_count(
-            context,30,24,GpuAntialiasingMode::Multisample,4,
-        ).expect("create retraced 4x MSAA target");
-        target.render_display_list(&list).expect("render retraced analytic capsules");
-        let stats=target.last_display_list_stats();
-        assert_eq!(stats.native_capsule_instances,2);
-        let gpu_pixels=target.read_pixels().expect("read retraced GPU pixels");
+        let mut cpu =
+            crate::Framebuffer::new(30, 24, background).expect("create retraced CPU reference");
+        crate::DisplayListRenderer::new().replay(&list, &mut cpu);
+        let cpu_pixels: Vec<u8> = cpu
+            .pixels()
+            .iter()
+            .flat_map(|p| [p.r, p.g, p.b, p.a])
+            .collect();
+        let mut target = GpuOffscreenTarget::new_with_context_and_sample_count(
+            context,
+            30,
+            24,
+            GpuAntialiasingMode::Multisample,
+            4,
+        )
+        .expect("create retraced 4x MSAA target");
+        target
+            .render_display_list(&list)
+            .expect("render retraced analytic capsules");
+        let stats = target.last_display_list_stats();
+        assert_eq!(stats.native_capsule_instances, 2);
+        let gpu_pixels = target.read_pixels().expect("read retraced GPU pixels");
 
         // The two retraced segments form one horizontal capsule. Check both
         // fully covered and fully empty pixels away from the antialiased edge.
@@ -11868,12 +11903,22 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         let mut cpu = crate::Framebuffer::new(width, height, background)
             .expect("create rotated CPU reference");
         crate::DisplayListRenderer::new().replay(&list, &mut cpu);
-        let cpu_pixels: Vec<u8> = cpu.pixels().iter()
-            .flat_map(|p| [p.r, p.g, p.b, p.a]).collect();
+        let cpu_pixels: Vec<u8> = cpu
+            .pixels()
+            .iter()
+            .flat_map(|p| [p.r, p.g, p.b, p.a])
+            .collect();
         let mut target = GpuOffscreenTarget::new_with_context_and_sample_count(
-            context, width, height, GpuAntialiasingMode::Multisample, 4,
-        ).expect("create rotated 4x MSAA target");
-        target.render_display_list(&list).expect("render rotated stroke");
+            context,
+            width,
+            height,
+            GpuAntialiasingMode::Multisample,
+            4,
+        )
+        .expect("create rotated 4x MSAA target");
+        target
+            .render_display_list(&list)
+            .expect("render rotated stroke");
         let gpu_pixels = target.read_pixels().expect("read rotated GPU output");
 
         // Transform the segment endpoints explicitly and compare pixels away
@@ -11887,8 +11932,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         for y in 0..height as usize {
             for x in 0..width as usize {
                 let p = (x as f32 + 0.5, y as f32 + 0.5);
-                let t = (((p.0 - start.x) * dx + (p.1 - start.y) * dy) / len2)
-                    .clamp(0.0, 1.0);
+                let t = (((p.0 - start.x) * dx + (p.1 - start.y) * dy) / len2).clamp(0.0, 1.0);
                 let nearest = (start.x + t * dx, start.y + t * dy);
                 let distance = (p.0 - nearest.0).hypot(p.1 - nearest.1);
                 if (distance - 2.5).abs() < 1.0 {
@@ -14101,9 +14145,18 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             .expect("create mixed-scene texture"),
         );
         let gradient = crate::Gradient::new(vec![
-            crate::GradientStop { position: 0.0, color: crate::Color::rgba(240, 50, 20, 190) },
-            crate::GradientStop { position: 0.5, color: crate::Color::rgba(30, 210, 80, 150) },
-            crate::GradientStop { position: 1.0, color: crate::Color::rgba(40, 70, 240, 210) },
+            crate::GradientStop {
+                position: 0.0,
+                color: crate::Color::rgba(240, 50, 20, 190),
+            },
+            crate::GradientStop {
+                position: 0.5,
+                color: crate::Color::rgba(30, 210, 80, 150),
+            },
+            crate::GradientStop {
+                position: 1.0,
+                color: crate::Color::rgba(40, 70, 240, 210),
+            },
         ])
         .expect("create mixed-scene gradient");
 
@@ -14165,7 +14218,9 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             GpuAntialiasingMode::CpuCoverage,
         )
         .expect("create GPU mixed-scene target");
-        gpu_target.render_display_list(&list).expect("render mixed scene");
+        gpu_target
+            .render_display_list(&list)
+            .expect("render mixed scene");
         let gpu_pixels = gpu_target.read_pixels().expect("read mixed-scene pixels");
         super::tests::assert_premultiplied_rgba_matches_cpu(
             &gpu_pixels,
