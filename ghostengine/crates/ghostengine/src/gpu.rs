@@ -9664,7 +9664,7 @@ mod compute_pipeline_tests {
             width,
             height,
             GpuAntialiasingMode::Multisample,
-             4,
+            4,
         )
         .expect("create 4x hard-edge diagnostic target");
         hard_edge_target
@@ -11331,8 +11331,8 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         )
         .expect("record diagonal analytic capsule");
 
-        let mut cpu = crate::Framebuffer::new(32, 24, background)
-            .expect("create diagonal CPU reference");
+        let mut cpu =
+            crate::Framebuffer::new(32, 24, background).expect("create diagonal CPU reference");
         crate::DisplayListRenderer::new().replay(&list, &mut cpu);
         let cpu_pixels: Vec<u8> = cpu
             .pixels()
@@ -11364,8 +11364,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         for y in 0..24_usize {
             for x in 0..32_usize {
                 let point = (x as f32 + 0.5, y as f32 + 0.5);
-                let projection = (((point.0 - start.0) * dx
-                    + (point.1 - start.1) * dy)
+                let projection = (((point.0 - start.0) * dx + (point.1 - start.1) * dy)
                     / length_squared)
                     .clamp(0.0, 1.0);
                 let nearest = (start.0 + projection * dx, start.1 + projection * dy);
