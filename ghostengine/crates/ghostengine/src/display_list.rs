@@ -2938,6 +2938,9 @@ impl DisplayList {
                     filter,
                     clip,
                 } => {
+                    let Some(effective_clip) = clip.intersection(gpu_path_clip) else {
+                        continue;
+                    };
                     if let Some((transformed_destination, flip_x, flip_y)) =
                         gpu_axis_aligned_texture_destination(*destination, *transform)
                     {
@@ -2948,7 +2951,7 @@ impl DisplayList {
                             flip_x,
                             flip_y,
                             *filter,
-                            *clip,
+                            effective_clip,
                             target_bounds,
                             textures,
                         )?;
@@ -2958,7 +2961,7 @@ impl DisplayList {
                             *destination,
                             *transform,
                             *filter,
-                            *clip,
+                            effective_clip,
                             target_bounds,
                             textures,
                         )?;
@@ -2971,6 +2974,9 @@ impl DisplayList {
                     filter,
                     clip,
                 } => {
+                    let Some(effective_clip) = clip.intersection(gpu_path_clip) else {
+                        continue;
+                    };
                     gpu_append_texture_draw(
                         texture,
                         [source.x as f32, source.y as f32, source.width as f32, source.height as f32],
@@ -2983,7 +2989,7 @@ impl DisplayList {
                         false,
                         false,
                         *filter,
-                        *clip,
+                        effective_clip,
                         target_bounds,
                         textures,
                     )?;
@@ -3007,6 +3013,9 @@ impl DisplayList {
                     {
                         return Err(crate::gpu::GpuRenderError::InvalidRectangle);
                     }
+                    let Some(effective_clip) = clip.intersection(gpu_path_clip) else {
+                        continue;
+                    };
                     let (patches, patch_count) = crate::gpu::build_nine_slice_regions(
                         *source,
                         crate::gpu::GpuRect::new(
@@ -3027,7 +3036,7 @@ impl DisplayList {
                             false,
                             false,
                             *filter,
-                            *clip,
+                            effective_clip,
                             target_bounds,
                             textures,
                         )?;
