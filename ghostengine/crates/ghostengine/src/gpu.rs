@@ -11760,8 +11760,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
                         let dx = end.x - start.x;
                         let dy = end.y - start.y;
                         let length_squared = dx * dx + dy * dy;
-                        let projection = (((center.0 - start.x) * dx
-                            + (center.1 - start.y) * dy)
+                        let projection = (((center.0 - start.x) * dx + (center.1 - start.y) * dy)
                             / length_squared)
                             .clamp(0.0, 1.0);
                         let nearest = (start.x + projection * dx, start.y + projection * dy);
