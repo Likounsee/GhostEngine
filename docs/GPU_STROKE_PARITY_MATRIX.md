@@ -7,7 +7,9 @@ The CPU renderer remains the pixel reference. A GPU case is considered supported
 only after it passes the same geometry and pixel assertions; otherwise translation
 must keep the existing CPU fallback.
 
-## Existing coverage recorded at commit `08f5971`
+## Existing coverage recorded at commit `08f5971` and follow-up parity tests
+
+- Translation-level tests now verify that acute round joins and retraced opaque segments are accepted by the analytic capsule path. These tests assert instance geometry and routing only; adapter-backed pixel parity for those cases remains open.
 
 - Straight, single-contour, collinear, round-capped strokes in target-wide MSAA mode.
 - Translation and rectangular clipping for the supported capsule path.
