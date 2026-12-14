@@ -9338,9 +9338,10 @@ mod compute_pipeline_tests {
     use std::task::{Context, Poll, Wake, Waker};
 
     use super::{
-        gpu_device_loss_reason, take_uncaptured_error, GpuAntialiasingMode, GpuComputeBuffer,
-        GpuComputeError, GpuComputePipeline, GpuContext, GpuDeviceStatus, GpuInitError,
-        GpuOffscreenTarget, GpuRenderError, GpuRequestOptions, GpuStorageAccess,
+        gpu_device_loss_reason, take_uncaptured_error, GpuAntialiasingMode, GpuColor,
+        GpuComputeBuffer, GpuComputeError, GpuComputePipeline, GpuContext, GpuDeviceStatus,
+        GpuInitError, GpuOffscreenTarget, GpuRenderError, GpuRequestOptions, GpuStorageAccess,
+        GpuTriangle,
     };
 
     struct ThreadWake(std::thread::Thread);
