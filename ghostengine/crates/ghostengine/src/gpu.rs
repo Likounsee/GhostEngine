@@ -9446,6 +9446,176 @@ mod compute_pipeline_tests {
             Err(error) => panic!("GPU adapter could not initialize: {error}"),
         }
     }
+ 
+    /// Physical-only validation for the currently gated 2x MSAA path.
+    ///
+    /// Run explicitly on Windows (D3D12) or macOS (Metal):
+    /// cargo test --manifest-path ghostengine/Cargo.toml -p ghostengine --features gpu-wgpu physical_backend_2x_msaa_validation -- --ignored --nocapture
+    ///
+    /// This test is intentionally ignored by hosted CI. It forces the native
+    /// backend and 2x sample count, then compares fully covered pixels against
+    /// the CPU reference. It does not change production sample-count selection.
+    #[test]
+    #[ignore = "requires a physical D3D12 or Metal adapter; run explicitly on the target machine"]
+    fn physical_backend_2x_msaa_validation() {
+        #[cfg(target_os = "windows")]
+        let (backends, expected_backend) = (wgpu::Backends::DX12, "Dx12");
+        #[cfg(target_os = "macos")]
+        let (backends, expected_backend) = (wgpu::Backends::METAL, "Metal");
+        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+        panic!("this physical validation test targets Windows/D3D12 or macOS/Metal");
+
+        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
+            backends,
+            ..Default::default()
+        });
+        let context = block_on(GpuContext::request_with_surface(
+            instance,
+            GpuRequestOptions::default(),
+            None,
+        ))
+        .expect("initialize the requested physical graphics backend");
+
+        println!(
+            "physical adapter: {} | backend: {} | type: {} | driver: {} {}",
+            context.adapter_info.name,
+            context.adapter_info.backend,
+            context.adapter_info.device_type,
+            context.adapter_info.driver,
+            context.adapter_info.driver_info,
+        );
+        assert_eq!(
+            context.adapter_info.backend, expected_backend,
+            "the test must execute on the requested native backend"
+        );
+        assert_ne!(
+            context.adapter_info.device_type, "Cpu",
+            "software adapters are not accepted as physical validation"
+        );
+
+        use wgpu::TextureFormatFeatureFlags as Flags;
+        let flags = context
+            ._adapter
+            .get_texture_format_features(wgpu::TextureFormat::Rgba8Unorm)
+            .flags;
+        assert!(
+            flags.contains(Flags::MULTISAMPLE_X2 | Flags::MULTISAMPLE_RESOLVE),
+            "the physical adapter does not advertise resolvable 2x MSAA for Rgba8Unorm: {flags:?}"
+        );
+
+        let width = 36;
+        let height = 30;
+        let clear = crate::Color::rgb(13, 19, 27);
+        let mut list = crate::DisplayList::new();
+        list.clear_color(clear);
+        list.fill_rect(
+            crate::Rect::new(2, 2, 30, 25),
+            crate::Color::rgba(225, 35, 55, 137),
+        );
+        list.push_clip(crate::Rect::new(4, 3, 24, 21));
+
+        let mut triangle = crate::Path::new();
+        triangle
+            .move_to(crate::Vector::new(8.25, 5.25))
+            .line_to(crate::Vector::new(27.25, 7.25))
+            .line_to(crate::Vector::new(17.25, 22.25))
+            .close();
+        list.fill_path_aa(
+            triangle,
+            crate::Transform2D::IDENTITY,
+            crate::Color::rgba(25, 175, 225, 163),
+            0.2,
+        )
+        .expect("record clipped antialiased fill");
+
+        let mut stroke = crate::Path::new();
+        stroke
+            .move_to(crate::Vector::new(7.0, 19.5))
+            .line_to(crate::Vector::new(27.0, 19.5));
+        list.stroke_path_aa(
+            stroke,
+            crate::Transform2D::IDENTITY,
+            crate::StrokeStyle::new(3.0),
+            crate::Color::rgba(35, 210, 105, 119),
+            0.2,
+        )
+        .expect("record clipped antialiased stroke");
+        assert!(list.pop_clip());
+        list.fill_rect(
+            crate::Rect::new(29, 24, 6, 5),
+            crate::Color::rgb(235, 190, 35),
+        );
+
+        let mut cpu = crate::Framebuffer::new(width, height, clear)
+            .expect("create CPU reference framebuffer");
+        crate::DisplayListRenderer::new().replay(&list, &mut cpu);
+        let cpu_pixels: Vec<u8> = cpu
+            .pixels()
+            .iter()
+            .flat_map(|pixel| [pixel.r, pixel.g, pixel.b, pixel.a])
+            .collect();
+
+        let mut target = GpuOffscreenTarget::new_with_context_and_sample_count(
+            context.clone(),
+            width,
+            height,
+            GpuAntialiasingMode::Multisample,
+            2,
+        )
+        .expect("create physical 2x MSAA target");
+        assert_eq!(target.antialiasing_sample_count(), 2);
+        target
+            .render_display_list(&list)
+            .expect("render mixed hard-edge/2x-MSAA display list");
+        let stats = target.last_display_list_stats();
+        assert!(
+            stats.hard_edge_batches >= 2,
+            "hard-edge commands must remain ordered around the antialiased run: {stats:?}"
+        );
+        assert!(
+            stats.gpu_multisample_batches > 0,
+            "the antialiased path must execute through the native 2x-MSAA pipeline: {stats:?}"
+        );
+        assert_eq!(
+            stats.cpu_coverage_batches, 0,
+            "the supported validation fixture must not silently use CPU coverage: {stats:?}"
+        );
+
+        let gpu_pixels = target.read_pixels().expect("read 2x-MSAA output");
+        let pixel = |pixels: &[u8], x: usize, y: usize| {
+            let offset = (y * width as usize + x) * 4;
+            &pixels[offset..offset + 4]
+        };
+        // Pixel centers are deliberately away from antialiased boundaries.
+        // GPU render targets store premultiplied RGB; the CPU reference stores
+        // straight-alpha colors, so compare after applying the same conversion.
+        for (x, y) in [(1, 1), (6, 6), (17, 12), (17, 20), (31, 26)] {
+            let gpu = pixel(&gpu_pixels, x, y);
+            let cpu = pixel(&cpu_pixels, x, y);
+            for channel in 0..3 {
+                let expected =
+                    ((u16::from(cpu[channel]) * u16::from(cpu[3]) + 127) / 255) as u8;
+                assert!(
+                    gpu[channel].abs_diff(expected) <= 1,
+                    "2x-MSAA pixel ({x}, {y}) channel {channel}: GPU={} CPU-premultiplied={expected}",
+                    gpu[channel],
+                );
+            }
+            assert_eq!(
+                gpu[3], cpu[3],
+                "2x-MSAA alpha mismatch at fully covered pixel ({x}, {y})"
+            );
+        }
+        println!(
+            "2x MSAA PASS: backend={}, adapter={}, hard-edge batches={}, MSAA batches={}, CPU-coverage batches={}",
+            context.adapter_info.backend,
+            context.adapter_info.name,
+            stats.hard_edge_batches,
+            stats.gpu_multisample_batches,
+            stats.cpu_coverage_batches,
+        );
+    }
+
 
     #[test]
     fn mixed_display_list_texture_cache_retains_shared_cpu_asset() {
