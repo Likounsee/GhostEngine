@@ -7843,7 +7843,47 @@ mod tests {
     use crate::texture::TextureDrawScratch;
     #[cfg(feature = "gpu-wgpu")]
     use crate::Path;
-    use crate::{Color, Framebuffer, Point, Rect, StrokeStyle, Transform2D};
+    use crate::{ClipFillRule, Color, Framebuffer, Point, Rect, StrokeStyle, Transform2D};
+
+    #[test]
+    fn path_clip_limits_recorded_draws_and_restores_parent_state() {
+        let mut path = crate::Path::new();
+        path.move_to(crate::Vector::new(1.0, 1.0))
+            .line_to(crate::Vector::new(7.0, 1.0))
+            .line_to(crate::Vector::new(1.0, 7.0))
+            .close();
+
+        let mut list = DisplayList::new();
+        list.fill_rect(Rect::new(0, 0, 8, 8), Color::BLUE);
+        list.push_clip_path(path, Transform2D::IDENTITY, 0.1, ClipFillRule::EvenOdd)
+            .unwrap();
+        list.fill_rect(Rect::new(0, 0, 8, 8), Color::RED);
+        assert!(list.pop_clip_path());
+        list.fill_rect(Rect::new(0, 0, 1, 1), Color::GREEN);
+
+        let mut target = Framebuffer::new(8, 8, Color::BLACK).unwrap();
+        let stats = list.replay(&mut target);
+        assert_eq!(stats.commands_skipped, 0);
+        assert_eq!(target.get_pixel(2, 2), Some(Color::RED));
+        assert_eq!(target.get_pixel(7, 7), Some(Color::BLUE));
+        assert_eq!(target.get_pixel(0, 0), Some(Color::GREEN));
+    }
+
+    #[test]
+    fn path_clip_rejects_invalid_tolerance_and_unmatched_pop() {
+        let mut path = crate::Path::new();
+        path.move_to(crate::Vector::new(1.0, 1.0))
+            .line_to(crate::Vector::new(5.0, 1.0))
+            .line_to(crate::Vector::new(1.0, 5.0))
+            .close();
+        let mut list = DisplayList::new();
+        assert!(!list.pop_clip_path());
+        assert!(matches!(
+            list.push_clip_path(path, Transform2D::IDENTITY, 0.0, ClipFillRule::EvenOdd),
+            Err(super::DisplayListError::InvalidClipPath)
+        ));
+        assert!(list.is_empty());
+    }
 
     #[test]
     fn borrowed_command_replay_matches_display_list_replay() {
