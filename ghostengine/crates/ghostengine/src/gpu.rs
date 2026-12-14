@@ -9630,6 +9630,7 @@ mod compute_pipeline_tests {
             buffer.unmap();
             pixel
         }
+
         let mut clear_only = crate::DisplayList::new();
         clear_only.clear_color(clear);
         let mut clear_target = GpuOffscreenTarget::new_with_context_and_sample_count(
@@ -9781,6 +9782,15 @@ mod compute_pipeline_tests {
             stage_target
                 .render_display_list(&stage_list)
                 .expect("render incremental 2x diagnostic stage");
+            let stage_stats = stage_target.last_display_list_stats();
+            println!(
+                "2x stage {stage_name}: rectangles={}, triangles={}, hard-edge batches={}, MSAA batches={}, CPU-coverage batches={}",
+                stage_stats.rectangle_instances,
+                stage_stats.triangles,
+                stage_stats.hard_edge_batches,
+                stage_stats.gpu_multisample_batches,
+                stage_stats.cpu_coverage_batches,
+            );
             let stage_pixels = stage_target
                 .read_pixels()
                 .expect("read incremental 2x diagnostic stage");
